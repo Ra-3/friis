@@ -14,4 +14,5 @@ from friis.settings import get_settings
 @lru_cache
 def load_policy() -> dict[str, Any]:
     with get_settings().policy_path.open(encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        policy: dict[str, Any] = yaml.safe_load(f)
+    return policy

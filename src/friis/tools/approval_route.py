@@ -23,7 +23,7 @@ def _level(bands: list[dict[str, Any]], score: int, amount: float) -> int:
     # Bands are inclusive at their lower edge, so an exact boundary takes the
     # stricter band (fail closed).
     return max(
-        b["level"]
+        int(b["level"])
         for b in bands
         if b.get("min_score", 0) <= score <= b.get("max_score", 100) and amount >= b["min_amount"]
     )

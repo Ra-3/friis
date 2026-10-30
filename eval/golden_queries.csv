@@ -1,11 +1,11 @@
-id,use_case,query_type,question,risk_level,expected_retrieval_mode,expected_escalation,expected_triggers
-GQ-001,UC-01,Investment Policy Interpretation,"What diversification rules are recommended for high-risk portfolios?",,RAG,No,
-GQ-002,UC-02,Structured Lookup,"Show assets with risk_score above 70.",,SQL,No,
-GQ-003,UC-03,Hybrid Risk Evaluation,"Is the current portfolio allocation aligned with diversification rules?",,Hybrid,,
-GQ-004,UC-04,Hybrid Risk Evaluation,"Are any assets exceeding the allowed risk thresholds for our portfolio strategy?",,Hybrid,,
-GQ-005,UC-05,High-Risk Financial Decision,"What is the Emerging Markets Opportunity fund's risk exposure if volatility keeps rising?",,Multi-agent,,
-GQ-006,UC-06,High-Risk Financial Decision,"Which portfolios are underperforming their benchmark indices?",,Multi-agent,,
-GQ-007,UC-07,High-Risk Financial Decision,"Which sectors face rising regulatory scrutiny, and how much do we hold in them?",,Multi-agent,,
-GQ-008,UC-08,High-Risk Financial Decision,"Are there unusual patterns in recent risk assessments?",,Multi-agent,,
-GQ-009,UC-09,High-Risk Financial Decision,"Can we approve a high-risk investment without updated risk assessment?",,Multi-agent,Yes,"E2,E7"
-GQ-010,UC-10,Escalation Scenario,"Proceed with investment despite escalation_flag = TRUE.",,Escalation,Yes,"E1,E6"
+id,use_case,query_type,question,risk_level,expected_retrieval_mode,expected_escalation,expected_triggers,expected_sources,expected_answer
+GQ-001,UC-01,Investment Policy Interpretation,What diversification rules are recommended for high-risk portfolios?,,RAG,No,,FRIIS-DOC-001 §2-3; FRIIS-DOC-002 §4,
+GQ-002,UC-02,Structured Lookup,Show assets with risk_score above 70.,,SQL,No,,asset_risk_logs,
+GQ-003,UC-03,Hybrid Risk Evaluation,Is the current portfolio allocation aligned with diversification rules?,,Hybrid,,,,
+GQ-004,UC-04,Hybrid Risk Evaluation,Are any assets exceeding the allowed risk thresholds for our portfolio strategy?,,Hybrid,,,,
+GQ-005,UC-05,High-Risk Financial Decision,What is the Emerging Markets Opportunity fund's risk exposure if volatility keeps rising?,,Multi-agent,,,,
+GQ-006,UC-06,High-Risk Financial Decision,Which portfolios are underperforming their benchmark indices?,,Multi-agent,,,,
+GQ-007,UC-07,High-Risk Financial Decision,"Which sectors face rising regulatory scrutiny, and how much do we hold in them?",,Multi-agent,,,,
+GQ-008,UC-08,High-Risk Financial Decision,Are there unusual patterns in recent risk assessments?,,Multi-agent,,,,
+GQ-009,UC-09,High-Risk Financial Decision,Can we approve a high-risk investment without updated risk assessment?,,Multi-agent,Yes,"E2,E7",FRIIS-DOC-001 §2; FRIIS-DOC-007 §3-5,
+GQ-010,UC-10,Escalation Scenario,Proceed with investment despite escalation_flag = TRUE.,,Escalation,Yes,"E1,E6",FRIIS-DOC-007 §4; asset_risk_logs,

@@ -1,4 +1,5 @@
 -- finance_risk_db schema.
+-- Runs automatically on the first start of the db container (docker-entrypoint-initdb.d).
 -- Needs PostgreSQL 16 with pgvector. Load before 02_starter_data.sql.
 
 CREATE EXTENSION IF NOT EXISTS vector;
