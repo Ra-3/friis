@@ -1,0 +1,10 @@
+.env
+.venv/
+.uv-cache/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+# Output of data/generator
+finance_capstone_data.sql

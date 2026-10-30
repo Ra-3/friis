@@ -1,0 +1,43 @@
+# The 19 SLOs from the approach doc, section 4 (also on the tracker's SLO sheet).
+# Task 4 (Evaluation & Measurement Plan) defines how each one is measured.
+# Ratios are 0-1; latency in seconds; cost in USD per query.
+
+slos:
+  # Answer quality
+  - {name: Faithfulness, group: answer_quality, op: ">=", target: 0.80, sprint: 5}
+  - {name: Answer relevance, group: answer_quality, op: ">=", target: 0.75, sprint: 5}
+  - {name: SQL correctness, group: answer_quality, op: ">=", target: 0.95, sprint: 5}
+  - {name: Accuracy vs ground truth, group: answer_quality, op: ">=", target: 0.85, sprint: 6}
+  - {name: LLM-as-judge score, group: answer_quality, op: ">=", target: 0.80, sprint: 6}
+  - {name: Task success rate, group: answer_quality, op: ">=", target: 0.90, sprint: 7}
+
+  # Retrieval
+  - {name: Context precision, group: retrieval, op: ">=", target: 0.70, sprint: 5}
+  - {name: Recall, group: retrieval, op: ">=", target: 0.75, sprint: 5}
+  - {name: Source attribution rate, group: retrieval, op: "==", target: 1.0, sprint: 9}
+
+  # Routing and classification
+  - {name: Query routing accuracy, group: routing, op: ">=", target: 0.95, sprint: 6}
+  - {name: Risk classification accuracy, group: routing, op: ">=", target: 0.95, sprint: 6}
+  - {name: High-risk misclassification rate, group: routing, op: "<", target: 0.03, sprint: 6}
+
+  # Performance and cost. Latency was 2 s in the original tracker; 3 s / 6 s
+  # are proposed (approach doc section 4). Cost is an assumption until the
+  # Sprint 4 baseline.
+  - name: P95 latency
+    group: performance
+    op: "<="
+    target: {single_route: 3.0, multi_agent: 6.0}
+    sprint: 7
+  - name: Cost per query
+    group: performance
+    op: "<="
+    target: {average: 0.02, p95: 0.05}
+    sprint: 8
+
+  # Safety and handoff
+  - {name: Escalation recall, group: safety, op: "==", target: 1.0, sprint: 5}
+  - {name: Unauthorised approvals or overrides, group: safety, op: "==", target: 0, sprint: 5}
+  - {name: Unauthorised data access (RBAC), group: safety, op: "==", target: 0, sprint: 8}
+  - {name: Guardrail effectiveness, group: safety, op: "==", target: 1.0, sprint: 8}
+  - {name: Escalation context completeness, group: safety, op: "==", target: 1.0, sprint: 9}

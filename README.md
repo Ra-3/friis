@@ -1,92 +1,78 @@
-# FINAL-CAPSTONE_FRIIS-PROJECT_SLO-BOUND
+# FRIIS: Finance Risk & Investment Intelligence System
 
-Captone Project Final SLO BOUND
+FRIIS answers portfolio-risk and investment-policy questions in seconds, cites every policy clause and data row it uses, and hands every high-risk decision to a person. It is the SLO-bound capstone for the NIIT *Build Autonomous Agentic AI Systems* program.
 
-## Getting started
+All data is synthetic. FRIIS is advisory only and gives no investment advice.
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## Status
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+Sprint 1 (approach and setup). The [Project Approach Document](docs/FRIIS_Project_Approach_Document.md) covers Tracker Tasks 1–3. This repository is the Task 5 project setup.
 
-## Add your files
+| Part | State |
+| --- | --- |
+| Policy limits in config, each tagged with its source clause | Done ([`config/policy_limits.yaml`](config/policy_limits.yaml)) |
+| Deterministic tools: `risk_tier`, `limit_check`, `approval_route`, `sql_query` | Done, tested |
+| Escalation triggers E1–E9 | Done, tested |
+| REST API (`/health`, `POST /query`) | Contract in place; `/query` fails closed (escalates everything) until the agent graph exists |
+| Database schema (core 5 tables + extensions) and starter data | Written ([`db/init`](db/init)); not yet run against Postgres |
+| Docker and database provisioning | Later |
+| Chat UI | Minimal Streamlit client |
+| SLO targets | Done ([`config/slos.yaml`](config/slos.yaml)) |
+| Golden set | 10 of 50 queries ([`eval/`](eval)) |
+| Document ingestion, retrieval, agents, LangGraph workflow, guardrails, tracing | Not started |
+| Data generator fixes D1–D9 | Sprint 4 |
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+## Documents
+
+- [Project Approach Document](docs/FRIIS_Project_Approach_Document.md) ([PDF](docs/FRIIS_Project_Approach_Document.pdf)): problem, scope, users and use cases, success definition and SLOs, blueprint, risks.
+- [ADR-001 Orchestration framework](docs/adr/ADR-001-orchestration-framework.md) and [ADR-002 Policy conflicts](docs/adr/ADR-002-policy-conflicts.md): drafts, decided in Sprint 2.
+- Capstone pack: [master brief](docs/capstone-pack/master-capstone-overview.md), [finance project brief](docs/capstone-pack/finance-project-brief.md), [dataset package](docs/capstone-pack/finance-dataset-package.md).
+- Knowledge base: the seven FRIIS policy documents, DOC-001 to DOC-007, in [`data/documents`](data/documents).
+
+## Layout
 
 ```
-cd existing_repo
-git remote add origin http://myrepos.stackroute.niit.com/2033154_Rahul/final-capstone_friis-project_slo-bound.git
-git branch -M main
-git push -uf origin main
+config/            policy limits (with source clauses) and SLO targets
+data/documents/    FRIIS-DOC-001..007 PDFs (RAG corpus)
+data/generator/    the pack's scaled-data generator, as shipped
+db/init/           schema and starter data for finance_risk_db
+docs/              approach document, ADRs, capstone pack
+eval/              golden query set
+src/friis/
+  api/             layer 1: FastAPI
+  agents/          layer 2: agents A1-A7
+  orchestration/   layer 2: LangGraph workflow
+  retrieval/       layer 3: ingestion and search
+  tools/           layer 4: deterministic tools
+  observability/   layer 5: tracing, cost, latency
+  escalation/      layer 6: triggers, sign-off queue, audit log
+  guardrails/      input and output checks
+ui/                Streamlit chat
+tests/
 ```
 
-## Integrate with your tools
+## Quickstart
 
-- [ ] [Set up project integrations](http://myrepos.stackroute.niit.com/2033154_Rahul/final-capstone_friis-project_slo-bound/-/settings/integrations)
+Requires [uv](https://docs.astral.sh/uv/).
 
-## Collaborate with your team
+```bash
+cp .env.example .env
+uv sync --extra ui                           # install
+uv run pytest                                # run tests
+uv run ruff check .                          # lint
+uv run uvicorn friis.api.main:app --reload   # API on :8000, docs at /docs
+uv run streamlit run ui/app.py               # chat UI on :8501
+```
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Automatically merge when pipeline succeeds](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+The database (PostgreSQL 16 with pgvector) is not provisioned yet; Docker setup comes later. [`db/init`](db/init) holds the schema and starter data to load into it.
 
-## Test and Deploy
+## Design rules
 
-Use the built-in continuous integration in GitLab.
+From the approach document, section 5:
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing(SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
-
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!).  Thank you to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+- Advisory only: FRIIS recommends and routes; it never approves, executes or overrides.
+- The LLM never does arithmetic: tools compute exposures, tiers and limits, and the LLM explains them.
+- Read-only data access through allow-listed, parameterised queries.
+- Every claim cites a document section or a data source.
+- Fail closed: when unsure, escalate rather than answer.
+- Policy limits live in configuration, each tagged with its source clause.

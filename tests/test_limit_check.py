@@ -1,0 +1,43 @@
+import pytest
+
+from friis.tools.limit_check import Holding, Limit, limit_check
+
+# Global Growth Fund (High risk) from the starter data: the worked example in
+# approach doc section 6.
+GLOBAL_GROWTH = [
+    Holding(asset_name="Apple Inc", sector="Technology", allocation_pct=8.5, risk_score=45),
+    Holding(asset_name="Microsoft Corp", sector="Technology", allocation_pct=7.2),
+]
+
+
+def test_worked_example_technology_sector_is_within_limits():
+    tech = next(r for r in limit_check("High", GLOBAL_GROWTH) if r.check == "sector")
+    assert tech.actual_pct == pytest.approx(15.7)
+    assert tech.passed
+    assert tech.limits[0].limit_pct == 25
+    assert not tech.sources_disagree
+
+
+def test_worked_example_holdings_breach_strictest_limit_and_sources_disagree():
+    holdings = [r for r in limit_check("High", GLOBAL_GROWTH) if r.check == "single_holding"]
+    assert [h.subject for h in holdings] == ["Apple Inc", "Microsoft Corp"]
+    for h in holdings:
+        assert not h.passed
+        assert h.sources_disagree  # P1 -> cite both and escalate (E8)
+        assert h.limits[0] == Limit(limit_pct=5, source="FRIIS-DOC-001 §2")
+        assert h.limits[-1] == Limit(limit_pct=12, source="FRIIS-DOC-002 §4")
+
+
+def test_asset_tier_cap_applies_when_score_is_known():
+    apple = limit_check("High", GLOBAL_GROWTH)[0]
+    assert Limit(limit_pct=10, source="FRIIS-DOC-007 §2 (Tier 2)") in apple.limits
+
+
+def test_generator_label_moderate_is_treated_as_medium():
+    results = limit_check("Moderate", [Holding(asset_name="X", sector="Energy", allocation_pct=7)])
+    assert results[0].limits[0] == Limit(limit_pct=8, source="FRIIS-DOC-002 §4")
+
+
+def test_unknown_category_is_rejected():
+    with pytest.raises(ValueError):
+        limit_check("Very High", GLOBAL_GROWTH)

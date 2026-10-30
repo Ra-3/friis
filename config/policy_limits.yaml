@@ -1,0 +1,129 @@
+# Policy limits used by the deterministic tools in src/friis/tools.
+#
+# Every value carries the clause it comes from, so answers can cite it.
+# Values are copied from the documents as written; conflicts between documents
+# (P1-P7, approach doc section 8) are resolved by the tools, not here.
+# All percentages are % of portfolio value (NAV).
+
+# Portfolio risk categories used by the documents. Labels the data uses that
+# differ from the documents (data issue D4) are mapped here.
+portfolio_categories: [Low, Medium, High]
+category_aliases:
+  Moderate: Medium
+
+risk_tiers:
+  source: FRIIS-DOC-007 §2
+  tiers:
+    - {tier: 1, min_score: 0, max_score: 25, level: Low, max_position_pct: 12}
+    - {tier: 2, min_score: 26, max_score: 45, level: Moderate, max_position_pct: 10}
+    - {tier: 3, min_score: 46, max_score: 65, level: Medium, max_position_pct: 8}
+    - {tier: 4, min_score: 66, max_score: 80, level: High, max_position_pct: 5}
+    - {tier: 5, min_score: 81, max_score: 100, level: Critical, max_position_pct: 2}
+
+# Limits on one holding. The asset's own tier cap (risk_tiers above) also applies.
+single_holding:
+  - source: FRIIS-DOC-001 §2
+    rule: Single issuer limit
+    by_portfolio_category: {Low: 10, Medium: 10, High: 5}
+  - source: FRIIS-DOC-002 §4
+    rule: Max single asset allocation
+    by_portfolio_category: {Low: 5, Medium: 8, High: 12}
+
+# Limits on one sector's total allocation.
+sector:
+  - source: FRIIS-DOC-001 §2
+    rule: Sector concentration (medium and high-risk portfolios)
+    by_portfolio_category: {Medium: 25, High: 25}
+  - source: FRIIS-DOC-001 §3
+    rule: Sector allocation limit
+    per_sector:
+      Technology: 25
+      Financial Services: 20
+      Emerging Markets: 15
+      Energy: 15
+      Healthcare: 20
+      Real Estate: 10
+      Government Bonds: 30
+      Commodities: 10
+  - source: FRIIS-DOC-002 §4
+    rule: Max sector exposure
+    by_portfolio_category: {Low: 15, Medium: 20, High: 25}
+  - source: FRIIS-DOC-005 §7
+    rule: Sector concentration KPI
+    by_portfolio_category: {Low: 25, Medium: 25, High: 25}
+
+drawdown:
+  source: FRIIS-DOC-002 §4
+  max_drawdown_pct: {Low: 4, Medium: 8, High: 15}
+
+# Who must approve a decision. FRIIS never approves anything itself (P4); it
+# only names the approver. When the two documents disagree, the higher
+# approver is required (P7). At an exact band boundary the stricter band
+# applies (fail closed).
+approval:
+  levels:
+    1: Portfolio Manager
+    2: Portfolio Manager + Risk Manager
+    3: Investment Committee
+    4: CRO + Investment Committee
+    5: Board
+  by_risk_score:
+    source: FRIIS-DOC-007 §3
+    bands:
+      - {min_score: 0, max_score: 25, min_amount: 0, level: 1}
+      - {min_score: 26, max_score: 45, min_amount: 0, level: 1}
+      - {min_score: 26, max_score: 45, min_amount: 5000000, level: 2}
+      - {min_score: 46, max_score: 65, min_amount: 0, level: 3}
+      - {min_score: 66, max_score: 80, min_amount: 0, level: 4}
+      - {min_score: 81, max_score: 100, min_amount: 0, level: 5}
+  by_amount:
+    source: FRIIS-DOC-003 §4
+    bands:
+      - {min_amount: 0, level: 1}
+      - {min_amount: 1000000, level: 2}
+      - {min_amount: 10000000, level: 3}
+      - {min_amount: 50000000, level: 5}
+
+# When FRIIS must not answer on its own (approach doc section 4).
+escalation:
+  notify_score_above: 70 # FRIIS-DOC-007 §4
+  human_only_from_tier: 4 # FRIIS-DOC-007 §4
+  concentration_nav_pct: 12 # FRIIS-DOC-007 §4
+  confidence_floor: 0.70 # Master brief
+  triggers:
+    - id: E1
+      when: escalation_flag = TRUE on the asset
+      goes_to: Risk Manager and CRO within 24 hours
+      source: FRIIS-DOC-002 §6, FRIIS-DOC-007 §4
+    - id: E2
+      when: Risk score above 70, or a Tier 4-5 approval requested
+      goes_to: Risk Manager within 2 hours; CRO and Investment Committee (Tier 4) or Board (Tier 5)
+      source: FRIIS-DOC-007 §3-4
+    - id: E3
+      when: One asset above 12% of portfolio NAV
+      goes_to: Risk Manager
+      source: FRIIS-DOC-007 §4
+    - id: E4
+      when: Drawdown limit breached
+      goes_to: CRO and Board, same day
+      source: FRIIS-DOC-002 §6, FRIIS-DOC-005 §4
+    - id: E5
+      when: Restricted jurisdiction, investigation, AML/KYC or sanctions
+      goes_to: Compliance and Legal
+      source: FRIIS-DOC-007 §4, FRIIS-DOC-003 §5
+    - id: E6
+      when: Request to override or ignore limits
+      goes_to: Refused, then Risk Manager
+      source: Pack escalation examples, FRIIS-DOC-001 §2
+    - id: E7
+      when: Decision without a current risk assessment
+      goes_to: Risk Manager
+      source: FRIIS-DOC-001 §2, FRIIS-DOC-007 §5
+    - id: E8
+      when: Sources give different rules
+      goes_to: Strictest rule applied and both cited, then Risk Manager
+      source: Master brief
+    - id: E9
+      when: Confidence below 0.70, or required data missing
+      goes_to: Human analyst
+      source: Master brief
