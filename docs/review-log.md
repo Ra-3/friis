@@ -2,7 +2,7 @@
 
 Open findings from the Nov 1, 2026 review of the working tree · owner: Rahul Ashish Dsouza
 
-Twelve findings are open: three high, five medium, four low. All 105 tests pass while every one of these defects exists, because tests check only what someone thought to test. Six findings are reproduced as failing tests in [`tests/test_review_findings.py`](../tests/test_review_findings.py); each is marked `xfail(strict=True)`, so when it is fixed the test passes, strict xfail reports it, and the marker is removed to keep the fix as a regression test.
+Thirteen findings are open: three high, six medium, four low. All 105 tests pass while every one of these defects exists, because tests check only what someone thought to test. Six findings are reproduced as failing tests in [`tests/test_review_findings.py`](../tests/test_review_findings.py); each is marked `xfail(strict=True)`, so when it is fixed the test passes, strict xfail reports it, and the marker is removed to keep the fix as a regression test.
 
 Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behaviour in a realistic case · **Low** a design weakness with no failure yet.
 
@@ -16,6 +16,7 @@ Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behav
 | CR-05 | Scale | Medium | Tickets live in process memory | Design (planned fix, Sprint 5) |
 | CR-08 | Safety | Medium | The override rule misses paraphrased override requests | `test_cr08_…` |
 | CR-12 | Tests | Medium | No tests for SQL, the 500 path, `/ready` failure or the UI | Coverage report |
+| CR-13 | Model | Medium | The prompt files set `temperature: 0`, which gpt-5-mini rejects | Model decision review ([ADR-004](adr/ADR-004-llm-model.md)) |
 | CR-07 | Operations | Low | `/ready` cannot see config changes after start; database unchecked | Code reading |
 | CR-09 | Safety | Low | Number grounding ignores units | `test_cr09_…` |
 | CR-10 | Design | Low | The newest prompt file is used automatically | Code reading |
@@ -81,6 +82,14 @@ Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behav
 - **What:** `tools/sql_query.py` has 0% coverage (no database in tests); the 500 handler, the `/ready` failure branch and the UI have no tests. Coverage is 96% overall.
 - **Proposed fix:** database integration tests once the schema loads (Sprint 4), a `/ready` test with a broken config, and Streamlit `AppTest` tests for the UI.
 - **Decision:** [ ] plan for Sprint 4 · **Verified by:** ____
+
+### CR-13 · Model: the prompt files set a temperature gpt-5-mini rejects
+
+- **Where:** all seven `src/friis/prompts/*.yaml` files (`temperature: 0`), `prompts/__init__.py` (`temperature` field, 0–1) and `tests/test_prompts.py`, which asserts that every prompt has temperature 0.
+- **What:** ADR-004 makes gpt-5-mini the model for every LLM call. It is a reasoning model that accepts only its default temperature (1), and OpenAI's API answers `temperature: 0` with HTTP 400. Nothing calls the model yet, so nothing fails today. Once the LLM client lands (Sprint 4), every call built from a prompt file as written would fail and escalate with E9 after its retry, and the test would keep enforcing the value the model rejects.
+- **Reproduce:** not locally: there is no client or API key yet. The OpenAI error is documented for every GPT-5 model.
+- **Proposed fix:** move decoding settings out of the prompt files into `config/agents.yaml` per tier (`reasoning_effort: minimal`), drop `temperature` from `PromptTemplate`, and change the test to assert that no prompt sets one. Decoding then belongs to the model choice, and the prompt texts stay as they are. The alternative, letting the client ignore the field, leaves a setting in the files that does nothing.
+- **Decision:** [ ] fix now [ ] fix with the LLM client (Sprint 4) · **Verified by:** ____
 
 ## Low
 

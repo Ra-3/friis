@@ -34,6 +34,7 @@ DOCS = [
     (["docs/solution-architecture.md"], "FRIIS_Solution_Architecture.pdf"),
     (["docs/api.md"], "FRIIS_API_Reference.pdf"),
     (["docs/codebase-guide.md"], "FRIIS_Codebase_Guide.pdf"),
+    (["docs/component-reference.md"], "FRIIS_Component_Reference.pdf"),
     (["docs/review-log.md"], "FRIIS_Code_Review_Log.pdf"),
     (["docs/prompt-engineering.md"], "FRIIS_Prompt_Engineering.pdf"),
     (["docs/evaluation-datasets-plan.md"], "FRIIS_Evaluation_Datasets_Plan.pdf"),
@@ -197,6 +198,19 @@ def export_architecture(ws: websocket.WebSocket) -> None:
     print(f"{'architecture/friis-architecture.png':42} OK")
 
 
+def export_diagrams_pdf(ws: websocket.WebSocket) -> None:
+    """Print the architecture page's paged layout (#print) to its A4 landscape PDF."""
+    page = ROOT / "docs" / "architecture" / "index.html"
+    # A fresh load: export_architecture rearranged the same #print document.
+    cdp(ws, "Page.navigate", {"url": "about:blank"})
+    cdp(ws, "Page.navigate", {"url": page.as_uri() + "#print"})
+    time.sleep(2.5)  # fonts and layout
+    result = cdp(ws, "Page.printToPDF", {"printBackground": True, "preferCSSPageSize": True})
+    out = page.parent / "FRIIS_Solution_Architecture_Diagrams.pdf"
+    out.write_bytes(base64.b64decode(result["data"]))
+    print(f"{'architecture/FRIIS_Solution_Architecture_Diagrams.pdf':42} OK")
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="friis-pdf-"))
@@ -226,6 +240,7 @@ def main() -> None:
         ws = websocket.create_connection(target["webSocketDebuggerUrl"], timeout=60)
         cdp(ws, "Page.enable")
         export_architecture(ws)
+        export_diagrams_pdf(ws)
         failures = 0
         for sources, name in DOCS:
             parts = [(ROOT / s).read_text(encoding="utf-8") for s in sources]

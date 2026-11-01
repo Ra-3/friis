@@ -45,13 +45,13 @@ Every item is a Langfuse dataset item with `input`, `expected_output` and `metad
 | Datasets | The eight names above, suffixed `-v1`, `-v2`; frozen items never change, and a change is a new version |
 | Experiments | One dataset run per (git SHA, prompt keys, model IDs, config hash), named like `gate1-2026-11-05-abc1234` |
 | Code scorers | `route_match`, `risk_match`, `escalation_match`, `triggers_match`, `citation_match`, `numbers_grounded`, `sql_rows_match`, `latency_ms`, `cost_usd` |
-| Model scorers | Faithfulness and answer relevance (judge model differs from the writer model; 10% human spot-check); RAGAS context precision and recall |
+| Model scorers | Faithfulness and answer relevance (the judge model differs from gpt-5-mini, the writer model; 10% human spot-check); RAGAS context precision and recall |
 | Comparisons | Per category, per route and per prompt version; a run that scores below the last gate on any SLO is flagged as a regression |
 | CI | Every merge request runs a 30-item dev smoke set; the full test split runs nightly and at each gate |
 
 ## 5. Determinism protocol (SLO 20)
 
-1. Pin everything: temperature 0, fixed seed where the provider supports it, model snapshot IDs, prompt keys, corpus and data versions.
+1. Pin everything: the model snapshot (`gpt-5-mini-2025-08-07`) and its reasoning effort, prompt keys, corpus and data versions. gpt-5-mini accepts only its default temperature, so wording can vary between runs; repeatability is scored on facts (route, triggers, citations, numbers).
 2. Run each golden item three times with the answer cache off, so the measurement is of the system, not the cache.
 3. Compare route, risk level, triggers, citation set and every number exactly. Compare answer text with a semantic-equivalence judge (≥ 0.9).
 4. Report the repeatability rate (target ≥ 98%) and list unstable items; most instability traces to an ambiguous prompt or a near-tie in ranking.

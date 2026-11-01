@@ -1,6 +1,6 @@
 # FRIIS Solution Architecture
 
-Tracker Tasks 10–11 · Sprint 3 · Rev 3 · Oct 31, 2026
+Tracker Tasks 10–11 · Sprint 3 · Rev 4 · Nov 1, 2026
 
 FRIIS (Finance Risk & Investment Intelligence System) answers portfolio-risk and investment-policy questions with every claim cited. Deterministic tools compute every number, and every high-risk or uncertain case goes to a person. This document is the engineering design for building, reviewing and handing over FRIIS. It supersedes the diagrams in the [Initial System Blueprint](blueprint.md), which remains the Sprint 1 record.
 
@@ -15,11 +15,14 @@ FRIIS (Finance Risk & Investment Intelligence System) answers portfolio-risk and
 | See what makes results refined and repeatable | [5.8](#58-advanced-orchestration-features), [6.3](#63-advanced-retrieval-features), [7](#7-determinism-by-design) |
 | Plan the evaluation datasets | [8](#8-evaluation-with-langfuse-plan), [dataset plan](evaluation-datasets-plan.md) |
 | Check cost and latency controls | [9](#9-efficiency-and-token-budgets) |
+| See which endpoints reach the LLM, and which model | [2.2](#22-containers), [API Reference §1.1](api.md#11-which-endpoints-talk-to-the-llm), [ADR-004](adr/ADR-004-llm-model.md) |
 | Call the API | [API Reference](api.md) |
 | Change a prompt | [Prompt Engineering Framework](prompt-engineering.md) |
 | Pick up the work | [13](#13-handoff-checklist) |
 
-Build status in every diagram: **green** = built and tested · **amber** = partly built · **grey, dashed** = planned.
+Build status in every diagram: **green** = built and tested · **amber** = partly built · **grey, dashed** = planned · **red** = a person decides.
+
+**Agents are marked explicitly.** In Mermaid diagrams every agent is a hexagon whose label starts with **AGENT A<n>** and says whether it calls the LLM, OpenAI gpt-5-mini (router or writer tier), or not; on the architecture drawing each agent box carries a teal **AGENT** tag. Rectangles are deterministic code (tools, retrieval steps, guardrails, services) and cylinders are data or configuration. The eight agents are A1–A8; everything else is not an agent. How each one works is in the [Component Reference](component-reference.md).
 
 ## 1. System at a glance
 
@@ -27,11 +30,12 @@ Build status in every diagram: **green** = built and tested · **amber** = partl
 | --- | --- |
 | Interaction | Chat UI and REST API (`/api/v1`). Advisory only: FRIIS answers, recommends and routes; it approves nothing. |
 | Orchestration | LangGraph `StateGraph`: a router (A2, rules then model), a supervisor that drafts (A1, maker), an independent verifier (A8, checker) and five specialists (A3–A7), all sharing one typed state. |
+| LLM | OpenAI **gpt-5-mini** (snapshot `gpt-5-mini-2025-08-07`) for every LLM call, minimal reasoning effort, strict JSON outputs ([ADR-004](adr/ADR-004-llm-model.md)). Six agents call it; only `POST /api/v1/queries` leads to it, through `QueryService` and the graph. |
 | Knowledge | Seven policy PDFs (RAG over pgvector plus full-text) and `finance_risk_db` (read-only, allow-listed SQL). |
 | Numbers | Only deterministic tools produce numbers: `risk_tier`, `limit_check`, `approval_route`, `sql_query`, `benchmark_compare`. |
 | Safety | Triggers E1–E9 pause the run at `interrupt()` for human sign-off. Policy conflicts take the strictest rule, cite every source and escalate (E8). |
 | Limits | Every agent has hard caps on steps, LLM calls, tool calls and tokens ([`config/agents.yaml`](../config/agents.yaml)). Per query: at most 8 LLM calls, $0.05 and 15 s. |
-| Determinism | Rules-then-model routing, plan templates, temperature 0 with pinned models and prompts, deterministic ranking and confidence, an answer cache and record–replay tests. SLO 20: the same question gives the same route, triggers, citations and numbers in ≥ 98% of repeat runs. |
+| Determinism | Rules-then-model routing, plan templates, a pinned gpt-5-mini snapshot with versioned prompts and strict JSON outputs, deterministic ranking and confidence, an answer cache and record–replay tests. SLO 20: the same question gives the same route, triggers, citations and numbers in ≥ 98% of repeat runs. |
 | Evaluation | 350 items in versioned Langfuse datasets: 120 golden and 230 evaluation items (planned; [dataset plan](evaluation-datasets-plan.md)). |
 | Targets | 20 SLOs, including P95 ≤ 3 s single route and ≤ 6 s multi-agent, 100% source attribution, 100% escalation recall, 0 unauthorised approvals. |
 
@@ -51,7 +55,7 @@ flowchart LR
   analyst["Analyst<br/><small>Portfolio Manager · Risk Manager<br/>Compliance Officer · CIO</small>"]:::person
   reviewer["Reviewer<br/><small>Risk Manager · CRO · Investment<br/>Committee · Board · Compliance</small>"]:::person
   friis["FRIIS<br/><small>cited answers · deterministic tools<br/>human sign-off</small>"]:::system
-  llm["Hosted LLM API<br/><small>provider per Sprint 2 ADR</small>"]:::ext
+  llm["OpenAI API · gpt-5-mini<br/><small>external LLM · ADR-004</small>"]:::ext
   langfuse["Langfuse<br/><small>self-hosted tracing</small>"]:::ext
   trading["Trade execution"]:::never
 
@@ -59,7 +63,7 @@ flowchart LR
   friis -- "cited answer or handoff notice" --> analyst
   friis -- "escalation ticket + context packet" --> reviewer
   reviewer -- "approve / reject" --> friis
-  friis -- "prompts (router + writer tiers)" --> llm
+  friis -- "prompts from 6 agents<br/>at most 8 calls per question" --> llm
   friis -. "spans: tokens, cost, latency" .-> langfuse
   friis -. "never" .-> trading
 ```
@@ -88,15 +92,17 @@ flowchart TB
   subgraph obs["profile: observability"]
     lf["langfuse-web :3000 + worker<br/><small>Postgres, ClickHouse, Redis, MinIO</small>"]:::partial
   end
-  llm["Hosted LLM API"]:::planned
+  llm["OpenAI API · gpt-5-mini"]:::planned
 
   ui -- "POST /api/v1/queries<br/>X-FRIIS-Role, X-Request-ID" --> api
-  api --> svc --> orch
+  api -- "POST /api/v1/queries only" --> svc -- "runs the graph" --> orch
   orch -- "read-only SQL, vector + full-text search" --> pg
   svc -- "tickets, audit rows" --> pg
-  orch -- "HTTPS" --> llm
+  orch -- "HTTPS · from the 6 LLM agents" --> llm
   orch -. "OTel / SDK spans" .-> lf
 ```
+
+Only `POST /api/v1/queries` goes from the API through `QueryService` to the graph, so it is the only request that can reach gpt-5-mini. The other eleven endpoints are answered inside the API container from code, configuration and the ticket store ([API Reference §1.1](api.md#11-which-endpoints-talk-to-the-llm)).
 
 ### 2.3 Components and the dependency rule
 
@@ -110,9 +116,9 @@ flowchart TB
 
   interface["<b>1 · Interface</b> — friis.api<br/>routers: health · queries · escalations · policy · tools<br/>deps (DI) · middleware (request ID, timing) · errors (RFC 9457)"]:::built
   application["<b>2 · Application</b> — friis.services<br/>QueryService: the answer use case, fail-closed until the graph lands"]:::partial
-  orchestration["<b>3 · Orchestration</b> — friis.orchestration · friis.agents · friis.prompts<br/>StateGraph, route_by_intent, route_after_verification, BudgetGuard<br/>A1–A7 node functions · agent budgets · versioned prompts"]:::partial
+  orchestration["<b>3 · Orchestration</b> — friis.orchestration · friis.agents · friis.prompts<br/>StateGraph, route_by_intent, route_after_verification, BudgetGuard<br/>AGENTS A1–A8 (their node functions) · agent budgets · versioned prompts"]:::partial
   domain["<b>4 · Domain</b> — friis.tools · friis.escalation · friis.policy · friis.retrieval · friis.guardrails<br/>risk_tier · limit_check · approval_route · sql_query · triggers E1–E9<br/>ticket repository · hybrid_search · guard_input"]:::built
-  infra["<b>5 · Infrastructure adapters</b><br/>psycopg + pgvector · LLM client (per ADR) · Langfuse callback"]:::partial
+  infra["<b>5 · Infrastructure adapters</b><br/>psycopg + pgvector · LLM client → gpt-5-mini (ADR-004) · Langfuse callback"]:::partial
 
   interface -- "calls services only" --> application
   application -- "runs the graph · opens tickets" --> orchestration
@@ -134,7 +140,7 @@ flowchart TB
 
 ### 2.4 Logical architecture by concern
 
-The same system grouped by concern, one panel per package, with an arrow for every call. The two panels that do the reasoning are the **multi-agent orchestration** (supervisor, router and specialists around one shared state) and the **RAG pipeline** (online retrieval and offline ingestion meeting at one index). Numbers come only from the tools panel; people sign off in the human-in-the-loop panel.
+The same system grouped by concern, one panel per package, with an arrow for every call. The two panels that do the reasoning are the **multi-agent orchestration** (supervisor, router and specialists around one shared state) and the **RAG pipeline** (online retrieval and offline ingestion meeting at one index). Numbers come only from the tools panel; people sign off in the human-in-the-loop panel. The eight boxes with a teal **AGENT** tag are the agents (A1–A8); the tag says whether each one calls the LLM (gpt-5-mini). The input guardrail and `FriisState` sit in the orchestration panel but are not agents.
 
 ![FRIIS logical architecture by concern: clients and the FastAPI interface feed the multi-agent orchestration panel (guard_input, A2 router, A1 supervisor, shared FriisState, A3–A6 specialists), which calls the RAG pipeline (hybrid_search, dense and keyword search, fusion, rerank, over an index built by offline ingestion), the deterministic tools over PostgreSQL, and the human-in-the-loop panel (A7 and reviewers); Langfuse traces every step.](architecture/friis-architecture.png)
 
@@ -143,7 +149,7 @@ The same system grouped by concern, one panel per package, with an arrow for eve
 | Concern | Package | Owns | Talks to |
 | --- | --- | --- | --- |
 | Interface + application | `friis.api`, `friis.services` | HTTP, validation, errors, request IDs; the answer use case | Multi-agent orchestration |
-| Multi-agent orchestration | `friis.orchestration`, `friis.agents`, `friis.prompts` | Routing, delegation through `FriisState`, drafting, reflection, budgets | RAG, tools, human-in-the-loop, LLM |
+| Multi-agent orchestration | `friis.orchestration`, `friis.agents`, `friis.prompts` | Routing, delegation through `FriisState`, drafting, reflection, budgets | RAG, tools, human-in-the-loop, gpt-5-mini |
 | RAG pipeline | `friis.retrieval` | Ingestion (parse, chunk, embed, index) and hybrid retrieval (search, fuse, rerank) | `document_chunks` in PostgreSQL |
 | Deterministic tools | `friis.tools`, `friis.policy` | Every number: SQL facts, tiers, limits, approvers | PostgreSQL, `policy_limits.yaml` |
 | Human-in-the-loop | `friis.escalation` | Triggers E1–E9, tickets, sign-off, audit log | Reviewers, PostgreSQL |
@@ -167,7 +173,7 @@ One identifier per concept, used the same way in code, config, diagrams, traces 
 | JSON field | snake_case | `ticket_id`, `data_provenance` |
 | HTTP header | `X-<Name>` Train-Case | `X-Request-ID`, `X-FRIIS-Role`, `X-Response-Time-ms` |
 | Prompt file | `<prompt_id>.v<version>.yaml` | `a2_intent_classifier.v1.yaml` |
-| Registers | letter + number | triggers `E1–E9`, conflicts `P1–P7`, data issues `D1–D9`, risks `R1–R10` |
+| Registers | letter + number | triggers `E1–E9`, conflicts `P1–P7`, data issues `D1–D9`, risks `R1–R11` |
 | Branches · commits | `feat/…`, `fix/…`, `docs/…` · Conventional Commits | `feat(api): add escalation decision endpoint` |
 
 ## 4. Design patterns
@@ -185,7 +191,7 @@ Each pattern is here because it solves a specific FRIIS problem; the last column
 | **Tool use with an allow-list** | `sql_query` templates; A4 picks a template, never writes SQL | No SQL injection, reproducible numbers, read-only by construction |
 | **Rules engine / specification** | `friis.escalation.triggers.evaluate(EscalationFacts)` | Nine triggers declared as data and tested in isolation |
 | **Externalised configuration** | `policy_limits.yaml` (with source clauses), `agents.yaml`, `slos.yaml` | Change a limit or budget without code; every number is citable |
-| **Strategy** | Model tier per agent (`router`, `writer`, `none`); retrievers composed in `hybrid_search` | Right-sized model per job; swap retrieval strategies independently |
+| **Strategy** | Model tier per agent (`router`, `writer`, `none`): both LLM tiers run gpt-5-mini, so the tier sets caps and timeouts; retrievers composed in `hybrid_search` | Right-sized calls per job; swap retrieval strategies independently |
 | **Pipes and filters** | Ingestion: parse → chunk → enrich → embed → index; retrieval: search → fuse → rerank → pack | Each stage testable and replaceable |
 | **Application factory** | `friis.api.app.create_app(settings)` | Isolated app per test; one place wires the service |
 | **Dependency injection** | FastAPI `Depends` in `friis.api.deps` (settings, repository, service, role) | Routers stay thin; tests swap implementations |
@@ -194,7 +200,7 @@ Each pattern is here because it solves a specific FRIIS problem; the last column
 | **Interceptor (middleware)** | `RequestContextMiddleware`: request ID and response time | Cross-cutting concerns in one place |
 | **State machine** | Ticket: `pending → approved / rejected`, decided once (409 after) | No double decisions; clean audit trail |
 | **Fail closed + bounded retry** | One retry per step, budgets, `hard_stop`, cost cap → E9 | A failure or uncertainty becomes a handoff, never a guess |
-| **Adapter** | LLM client wrapper (Sprint 4) | Provider chosen by ADR can change without touching agents |
+| **Adapter** | LLM client wrapper around the `openai` SDK (Sprint 4) | gpt-5-mini can be replaced (OpenAI retires it on Dec 11, 2026) without touching agents or endpoints |
 | **Observer** | Langfuse callback on every graph node | Tracing without instrumenting each agent by hand |
 | **Maker–checker (four-eyes)** | A1 drafts, A8 verifies independently (`verify_answer`) | The banking control for releasing anything: no agent approves its own work |
 | **Rules-then-model (chain of responsibility)** | `friis.orchestration.routing`: rules decide or set a floor, the model labels the rest | Clear cases cost no LLM call; routing never gets less strict on a rerun |
@@ -217,41 +223,43 @@ Node names are the identifiers used in code, traces and tickets. Every node runs
 
 ```mermaid
 flowchart TD
-  classDef agent fill:#e7f5ff,stroke:#1c7ed6,color:#111
-  classDef det fill:#d3f9d8,stroke:#2b8a3e,color:#111
+  classDef built fill:#d3f9d8,stroke:#2b8a3e,color:#111
+  classDef partial fill:#fff3bf,stroke:#e67700,color:#111
+  classDef planned fill:#f1f3f5,stroke:#868e96,color:#495057,stroke-dasharray:5 4
   classDef human fill:#ffe3e3,stroke:#c92a2a,color:#111
   classDef term fill:#212529,stroke:#212529,color:#fff
-  classDef cache fill:#fff3bf,stroke:#e67700,color:#111
 
-  start([START]):::term --> guard_input["guard_input<br/><small>injection · override · advice</small>"]:::det
+  start(["START<br/><small>POST /api/v1/queries<br/>via QueryService</small>"]):::term --> guard_input["guard_input<br/><small>guardrail, not an agent<br/>injection · override · advice</small>"]:::planned
   guard_input -- "override request (E6)" --> escalate
-  guard_input -- pass --> cache_lookup["cache_lookup<br/><small>answer cache · version-keyed</small>"]:::cache
+  guard_input -- pass --> cache_lookup["cache_lookup<br/><small>answer cache, not an agent</small>"]:::planned
   cache_lookup -- "hit: replay verified answer" --> respond
-  cache_lookup -- miss --> classify_intent{{"classify_intent<br/><small>A2 · rules first, then router model<br/>stricter route wins</small>"}}:::agent
+  cache_lookup -- miss --> classify_intent{{"AGENT A2 · classify_intent<br/><small>gpt-5-mini · router · rules first,<br/>stricter route wins</small>"}}:::partial
 
-  classify_intent -- "route_by_intent = rag" --> retrieve_policy["retrieve_policy<br/><small>A3 · understand → hybrid → grade</small>"]:::agent
-  classify_intent -- "= sql" --> query_portfolio["query_portfolio<br/><small>A4 · sql_query templates</small>"]:::agent
+  classify_intent -- "route_by_intent = rag" --> retrieve_policy{{"AGENT A3 · retrieve_policy<br/><small>gpt-5-mini · router, rewrite only<br/>understand → hybrid → grade</small>"}}:::planned
+  classify_intent -- "= sql" --> query_portfolio{{"AGENT A4 · query_portfolio<br/><small>gpt-5-mini · router · sql_query templates</small>"}}:::planned
   classify_intent -- "= hybrid" --> retrieve_policy & query_portfolio
   classify_intent -- "= multi_agent" --> retrieve_policy & query_portfolio
   classify_intent -- "= escalation" --> escalate
 
-  retrieve_policy & query_portfolio -- "hybrid, multi_agent" --> assess_risk["assess_risk<br/><small>A5 · deterministic tools</small>"]:::det
-  retrieve_policy & query_portfolio -- "multi_agent only" --> validate_compliance["validate_compliance<br/><small>A6 · conflicts P1–P7</small>"]:::agent
+  retrieve_policy & query_portfolio -- "hybrid, multi_agent" --> assess_risk{{"AGENT A5 · assess_risk<br/><small>no LLM · deterministic tools</small>"}}:::planned
+  retrieve_policy & query_portfolio -- "multi_agent only" --> validate_compliance{{"AGENT A6 · validate_compliance<br/><small>gpt-5-mini · router · conflicts P1–P7</small>"}}:::planned
 
   retrieve_policy --> draft_answer
   query_portfolio --> draft_answer
   assess_risk --> draft_answer
   validate_compliance --> draft_answer
-  draft_answer["draft_answer<br/><small>A1 maker · plan template · writer tier</small>"]:::agent --> verify_answer{{"verify_answer<br/><small>A8 checker · numbers, claims, confidence</small>"}}:::agent
+  draft_answer{{"AGENT A1 · draft_answer<br/><small>gpt-5-mini · writer · maker · plan template</small>"}}:::planned --> verify_answer{{"AGENT A8 · verify_answer<br/><small>gpt-5-mini · writer · checker<br/>numbers, claims, confidence</small>"}}:::partial
 
-  verify_answer -- "pass and confidence ≥ 0.70" --> respond([respond]):::term
+  verify_answer -- "pass and confidence ≥ 0.70" --> respond(["respond<br/><small>not an agent</small>"]):::term
   verify_answer -- "fixable (retries < 1)" --> draft_answer
-  verify_answer -- "escalate, or any E1–E9" --> escalate["escalate<br/><small>A7 · ticket + context packet</small>"]:::human
-  escalate --> await_signoff["await_signoff<br/><small>interrupt() · checkpoint</small>"]:::human
+  verify_answer -- "escalate, or any E1–E9" --> escalate{{"AGENT A7 · escalate<br/><small>no LLM · ticket + context packet</small>"}}:::partial
+  escalate --> await_signoff{{"AGENT A7 · await_signoff<br/><small>no LLM · interrupt() · a person decides</small>"}}:::human
   escalate -- "reply: escalation.required = true" --> respond
   await_signoff -- "reviewer decision → resume" --> done([END]):::term
   respond --> done
 ```
+
+Hexagons are agent nodes; `guard_input`, `cache_lookup` and `respond` are plain code. The graph runs only for `POST /api/v1/queries`, and every LLM call in it goes to gpt-5-mini; A5 and A7 make none. Colour is build status: A2 and A8 are partly built (routing rules, the numbers check and the confidence formula exist), A7's triggers and ticket queue exist, and `await_signoff` is red because a person decides there.
 
 ### 5.3 Shared state (`FriisState`)
 
@@ -289,7 +297,7 @@ Budgets are configuration ([`config/agents.yaml`](../config/agents.yaml)), valid
 | A8 Answer Verifier (checker) | `verify_answer` | `draft`, evidence → `code_checks`, `verdict`, `confidence` | writer | 2 | 2 | 4 | 6,000 / 250 | 1.2 s |
 | **Per query (graph)** | | | | `recursion_limit` 12 | **8** | | | 3 s / 6 s P95 · 15 s hard stop |
 
-Run-level caps: one redraft after A8's verdict, one retry per failed step, $0.05 cost cap (SLO 17), 15 s wall-clock `hard_stop`. Agent LLM calls add up to exactly the per-query cap of 8 (a test fails if they ever exceed it); an override request decided by rule uses none.
+Run-level caps: one redraft after A8's verdict, one retry per failed step, $0.05 cost cap (SLO 17), 15 s wall-clock `hard_stop`. Agent LLM calls add up to exactly the per-query cap of 8 (a test fails if they ever exceed it); an override request decided by rule uses none. Both LLM tiers call gpt-5-mini ([ADR-004](adr/ADR-004-llm-model.md)): the tier sets caps and timeouts, not the model. On gpt-5-mini the output caps also count its reasoning tokens.
 
 ### 5.5 A multi-agent run, end to end
 
@@ -299,24 +307,24 @@ The Emerging Markets Opportunity question (UC-05) with values from the starter d
 sequenceDiagram
   autonumber
   actor RM as Risk Manager
-  participant API as friis.api
-  participant A2 as classify_intent (A2)
-  participant G as retrieve_policy ∥ query_portfolio (A3, A4)
-  participant SP as assess_risk ∥ validate_compliance (A5, A6)
-  participant A1 as draft_answer (A1 maker)
-  participant A8 as verify_answer (A8 checker)
-  participant A7 as escalate (A7)
+  participant API as friis.api (not an agent)
+  participant A2 as AGENT A2 · classify_intent
+  participant G as AGENTS A3 ∥ A4 · retrieve_policy ∥ query_portfolio
+  participant SP as AGENTS A5 ∥ A6 · assess_risk ∥ validate_compliance
+  participant A1 as AGENT A1 · draft_answer (maker)
+  participant A8 as AGENT A8 · verify_answer (checker)
+  participant A7 as AGENT A7 · escalate
 
   RM->>API: POST /api/v1/queries "EM fund exposure if volatility rises?"
   Note over API: guard_input passes
   API->>A2: question, role, thread_id
-  A2-->>A1: route = multi_agent, risk_level = high (1 router call)
+  A2-->>A1: route = multi_agent, risk_level = high (1 gpt-5-mini call)
   A1->>G: scatter: hybrid_search top 5 ∥ sql_query templates
   G-->>A1: DOC-001 §2–3, DOC-002 §4, DOC-005 §4 · Reliance 6.3% Energy · decision #2 under review
   A1->>SP: limit_check, risk_tier(78) ∥ duties + conflict register
   SP-->>A1: issuer 5% breached, 12% passed · Tier 4, flagged · conflict P1
-  A1->>A8: draft (writer call 1 of 2)
-  A8->>A8: check_numbers: all grounded · claims 4/4 · confidence 0.74
+  A1->>A8: draft (gpt-5-mini writer call 1 of 2)
+  A8->>A8: ungrounded_numbers: none · claims 4/4 · retrieval ambiguous · confidence 0.88
   A8->>A7: triggers E1, E2, E8
   A7-->>RM: ticket to Risk Manager + CRO, with context packet
   A1-->>API: cited answer, escalation.required = true
@@ -338,12 +346,12 @@ The pack's five query categories map onto nine intents and five routes. When A2 
 ### 5.7 Orchestration rules
 
 1. Agents never call each other. They read and write `FriisState`; only edges move control.
-2. Numbers come from tools. A draft number that matches no tool result fails verification (`check_numbers`).
+2. Numbers come from tools. A draft number that matches no tool result fails verification (`ungrounded_numbers`).
 3. Parallel where independent: A3 ∥ A4, then A5 (hybrid and multi-agent) ∥ A6 (multi-agent only).
 4. One redraft after A8's verdict, one retry per failed step, then `escalate`. There is no third try.
 5. Every node runs under its timeout and budget; hitting a cap is an escalation, not an error page.
 6. `interrupt()` happens only in `await_signoff`. The user still gets an immediate reply that says the case is with a reviewer.
-7. Every node emits one Langfuse span with the prompt key (`a2_intent_classifier.v1`), tokens, cost and latency.
+7. Every node emits one Langfuse span with the model ID, the prompt key (`a2_intent_classifier.v1`), tokens, cost and latency.
 
 ### 5.8 Advanced orchestration features
 
@@ -351,9 +359,9 @@ These features are what lift FRIIS above a single-agent RAG chatbot. "Built" mea
 
 | Feature | How it works | Why it improves results | Status |
 | --- | --- | --- | --- |
-| Rules-then-model router | Rules run first: an override request escalates with no LLM call; other rules set a floor (for example "underperforming" means at least `multi_agent`). The router model labels the rest, and the stricter route wins | Routing accuracy and repeatability; all 10 golden queries keep their labelled routes in tests | Built: `orchestration/routing.py`, `tests/test_routing.py` |
+| Rules-then-model router | Rules run first: an override request escalates with no LLM call; other rules set a floor (for example "underperforming" means at least `multi_agent`). gpt-5-mini labels the rest, and the stricter route wins | Routing accuracy and repeatability; all 10 golden queries keep their labelled routes in tests | Built: `orchestration/routing.py`, `tests/test_routing.py` |
 | Plan templates per intent | Each of the nine intents has one fixed plan (which specialists, which tools, which documents first); A2's entities fill its slots | Same question, same steps; no free-form planning loop to drift or burn tokens | Planned, Sprint 5 |
-| Maker–checker verification | A1 drafts; A8, an agent that never sees A1's reasoning, checks every claim and number and returns pass, fixable or escalate | Catches unsupported claims before release; mirrors the four-eyes control in finance | Built: `guardrails/numbers.py` (`check_numbers`); prompt `a8_answer_verifier.v1` |
+| Maker–checker verification | A1 drafts; A8, an agent that never sees A1's reasoning, checks every claim and number and returns pass, fixable or escalate | Catches unsupported claims before release; mirrors the four-eyes control in finance | Built: `guardrails/numbers.py` (`ungrounded_numbers`); prompt `a8_answer_verifier.v1` |
 | Deterministic confidence | 0.60 × claim coverage + 0.25 × retrieval grade + 0.15 × route agreement; −0.10 for a fixable gap; capped at 0.50 if any number is ungrounded | An explainable, reproducible E9 threshold instead of a model's self-reported confidence | Built: `agents/confidence.py` |
 | Entity carry-over | The thread keeps the last resolved portfolio, asset and sector, so "and its tech exposure?" means the previous fund | Better follow-up answers without a long history in the prompt | Planned, Sprint 4 (Task 18) |
 | Deadline-aware fan-out | Parallel specialists share the route's latency budget; a late A6 gives a partial answer flagged for review instead of a timeout | P95 stays inside 6 s without hiding gaps | Planned, Sprint 6 |
@@ -378,7 +386,7 @@ flowchart LR
   parse["parse_document<br/><small>pdfplumber tables first;<br/>Docling fallback</small>"]:::planned
   chunk["chunk_structure<br/><small>1 clause or 1 table row<br/>+ header row</small>"]:::planned
   enrich["enrich_metadata<br/><small>doc_id · section · page<br/>chunk_type · context header</small>"]:::planned
-  embed["embed_chunks<br/><small>batched; model per ADR</small>"]:::planned
+  embed["embed_chunks<br/><small>batched · embedding model<br/>not chosen yet</small>"]:::planned
   index[("document_chunks<br/><small>pgvector HNSW +<br/>tsvector GIN</small>")]:::planned
   pdfs --> parse --> chunk --> enrich --> embed -- "upsert on (doc_id, content_hash)" --> index
   rules["extract_rules<br/><small>rule → metric → category → value</small>"]:::planned
@@ -400,25 +408,42 @@ flowchart LR
 
 ```mermaid
 flowchart TB
+  classDef built fill:#d3f9d8,stroke:#2b8a3e,color:#111
   classDef planned fill:#f1f3f5,stroke:#868e96,color:#495057,stroke-dasharray:5 4
-  classDef det fill:#d3f9d8,stroke:#2b8a3e,color:#111
   classDef human fill:#ffe3e3,stroke:#c92a2a,color:#111
 
-  q["question<br/><small>+ intent and entities from A2</small>"] --> und["understand_query<br/><small>glossary expansion · portfolio filters · doc hints</small>"]:::det
-  und --> dense["dense_search<br/><small>pgvector · top 20</small>"]:::planned
-  und --> sparse["keyword_search<br/><small>full-text · top 20</small>"]:::planned
-  dense --> rrf["fuse_rrf<br/><small>k = 60 · ties by chunk ID</small>"]:::det
+  q["question<br/><small>+ intent and entities from AGENT A2</small>"]
+  subgraph inside_a3["Inside AGENT A3 · retrieve_policy"]
+    und["understand_query<br/><small>glossary expansion · portfolio filters · doc hints</small>"]:::built
+    dense["dense_search<br/><small>pgvector · top 20</small>"]:::planned
+    sparse["keyword_search<br/><small>full-text · top 20</small>"]:::planned
+    rrf["fuse_rrf<br/><small>k = 60 · ties by chunk ID</small>"]:::built
+    rerank["rerank<br/><small>cross-encoder</small>"]:::planned
+    select["select_context<br/><small>MMR diversity · small-to-big parents</small>"]:::built
+    grade{"grade_retrieval<br/><small>corrective RAG</small>"}:::built
+    pack["pack_context<br/><small>≤ 5 chunks · ≤ 2,500 tokens · cited</small>"]:::planned
+    rewrite["rewrite_query · gpt-5-mini<br/><small>a3_query_rewriter.v1</small>"]:::planned
+  end
+  e9{{"AGENT A7 · escalate<br/><small>E9</small>"}}:::human
+  out["clauses → FriisState"]
+
+  q --> und
+  und --> dense
+  und --> sparse
+  dense --> rrf
   sparse --> rrf
-  rrf --> rerank["rerank<br/><small>cross-encoder</small>"]:::planned
-  rerank --> select["select_context<br/><small>MMR diversity · small-to-big parents</small>"]:::det
-  select --> grade{"grade_retrieval<br/><small>corrective RAG</small>"}:::det
-  grade -- "correct" --> pack["pack_context<br/><small>≤ 5 chunks · ≤ 2,500 tokens · cited</small>"]:::det
+  rrf --> rerank
+  rerank --> select
+  select --> grade
+  grade -- "correct" --> pack
   grade -- "ambiguous: lower confidence" --> pack
-  grade -- "incorrect (first time)" --> rewrite["rewrite_query<br/><small>a3_query_rewriter.v1</small>"]:::planned
+  grade -- "incorrect (first time)" --> rewrite
   rewrite --> und
-  grade -- "incorrect again" --> e9["escalate · E9"]:::human
-  pack --> out["clauses → FriisState"]
+  grade -- "incorrect again" --> e9
+  pack --> out
 ```
+
+Every step inside the box is code that AGENT A3 runs; AGENT A6 reuses the same steps for DOC-003 and DOC-006. Only `rewrite_query` calls the LLM (gpt-5-mini, router tier), and only when the grade is `incorrect`. Step-by-step detail with real outputs is in the [Component Reference](component-reference.md#13-a3-document-retrieval--retrieve_policy).
 
 | Strategy | Setting | Why |
 | --- | --- | --- |
@@ -453,17 +478,17 @@ FRIIS treats repeatability as a requirement. The same question, under the same v
 | --- | --- | --- |
 | Routing | Rules first; the stricter route wins; no label means escalate | `orchestration/routing.py` (built) |
 | Planning | One fixed plan template per intent | Orchestration, Sprint 5 |
-| Model sampling | Temperature 0, fixed seed where supported, pinned model snapshot IDs | Prompt files (temperature 0, tested); settings |
-| Output shape | JSON output schemas validated with Pydantic; invalid output counts as a failed step | Prompt files, nodes |
+| Model | gpt-5-mini pinned to the snapshot `gpt-5-mini-2025-08-07`, reasoning effort `minimal`. It accepts only its default temperature, so sampling itself cannot be fixed; the other rows carry repeatability | Settings; LLM client (Sprint 4). The prompt files still say `temperature: 0` (CR-13) |
+| Output shape | Strict JSON schemas (OpenAI Structured Outputs), validated again with Pydantic; invalid output counts as a failed step | Prompt files, LLM client, nodes |
 | Retrieval order | Stable sorting with chunk-ID tie-breaks; fixed top-k per stage | `retrieval/ranking.py` (built) |
-| Numbers | Only tools compute them; `check_numbers` rejects any other number | `guardrails/numbers.py` (built) |
+| Numbers | Only tools compute them; `ungrounded_numbers` rejects any other number | `guardrails/numbers.py` (built) |
 | Confidence | A formula, not the model's self-report | `agents/confidence.py` (built) |
 | Data and corpus | Seeded generator (fix D2), versioned SQL dump and corpus | Sprint 4 |
 | Prompts | Versioned files, pinned per release; the prompt key is in every trace | `friis.prompts` (built) |
 | Repeated questions | Answer cache keyed by all of the above | Sprint 7 |
 | Regressions | Record–replay graph tests; the three-run repeatability check on every release candidate | [Dataset plan §5](evaluation-datasets-plan.md) |
 
-What can still vary is the exact wording of the answer text between model versions. It is pinned per release and judged by semantic equivalence, while facts (numbers, citations, triggers) must match exactly.
+What can still vary is the wording of the answer text from one run to the next, because gpt-5-mini cannot run at temperature 0. That is why SLO 20 compares facts: route, triggers, citations and numbers must match exactly, and wording is judged by semantic equivalence. Without temperature 0, SLO 20 leans harder on the controls above; the Sprint 4 baseline measures it.
 
 ## 8. Evaluation with Langfuse (plan)
 
@@ -475,21 +500,21 @@ FRIIS spends tokens only where judgement is needed. Everything that can be compu
 
 | Lever | How | Effect |
 | --- | --- | --- |
-| Deterministic first | Tools compute numbers; triggers are rules; A5 and A7 use no LLM | 2 of 7 agents cost zero tokens |
-| Right-sized models | Router tier for classify, rewrite, template choice and compliance; writer tier only for draft and verify | Most calls go to the cheaper model |
+| Deterministic first | Tools compute numbers; triggers are rules; A5 and A7 use no LLM | 2 of 8 agents cost zero tokens |
+| Right-sized calls | One model, gpt-5-mini, at minimal reasoning effort; router-tier calls (classify, rewrite, template choice, compliance) are capped at 120–300 output tokens, writer-tier calls (draft, verify) at 250–600 | Most calls are short |
 | Hard caps | Per-agent steps, calls and tokens; 8 LLM calls, $0.05 and 15 s per query | No runaway loops |
 | Early exit | `guard_input` refusals, rule-decided overrides and cache hits skip every specialist and the writer | An override request is decided with no LLM call at all |
 | Parallelism | A3 ∥ A4, A5 ∥ A6 | Multi-agent route fits 6 s |
 | Small context | Row-level chunks, top 5, ≤ 2,500 tokens; history = last 5 turns + summary | Writer input ≤ 6,000 tokens |
 | Short, structured output | JSON schemas, `max_output_tokens`, no chain of thought on router calls | Fewer output tokens, easier checks |
-| Caching | `lru_cache` for policy, budgets and prompts; embedding cache for repeated questions; provider prompt caching for static system prompts | Repeat work is skipped |
+| Caching | `lru_cache` for policy, budgets and prompts; embedding cache for repeated questions; OpenAI prompt caching for static system prompts (cached input costs a tenth) | Repeat work is skipped |
 | Measure | One Langfuse span per node with tokens, cost and latency; SLO 17 reports average and P95 | Regressions are visible per agent |
 
-Token envelope per query, from the budgets: typical single route about 8,500 tokens (A2 plus one draft and one reflection); worst case about 33,000 tokens (every LLM agent at its cap, including the redraft and its second verification). The cost per query follows once the provider is fixed in the Sprint 2 ADR.
+Token envelope per query, from the budgets: typical single route about 8,500 tokens (A2 plus one draft and one reflection); worst case about 33,000 tokens (every LLM agent at its cap, including the redraft and its second verification). At gpt-5-mini list prices ($0.25 per million input tokens, $2.00 per million output tokens) the worst case, 30,800 input and 2,470 output tokens, costs about $0.013 per question, inside SLO 17 ($0.02 average, $0.05 at P95). The output caps include reasoning tokens, so the bound holds once the budget guard enforces the caps; embedding calls are extra.
 
 ## 10. API layer
 
-Twelve live endpoints under one versioned prefix, with RFC 9457 errors and a request ID on every response. The full table, schemas and examples are in the [API Reference](api.md).
+Twelve live endpoints under one versioned prefix, with RFC 9457 errors and a request ID on every response. Only `POST /api/v1/queries` will reach the LLM, through `QueryService` and the graph; the other eleven never call it ([API Reference §1.1](api.md#11-which-endpoints-talk-to-the-llm)). The full table, schemas and examples are in the [API Reference](api.md).
 
 ```mermaid
 sequenceDiagram
@@ -509,6 +534,7 @@ sequenceDiagram
     D-->>C: 422 application/problem+json (request_id)
   else valid
     R->>S: answer(request, role, request_id)
+    Note right of S: Sprint 5: runs the graph instead.<br/>The only path to gpt-5-mini.
     S->>E: create ticket (E9 until the graph exists)
     S-->>R: QueryResponse (escalation.ticket_id)
     R-->>M: 200 JSON
@@ -532,7 +558,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | Injection, override or advice request | `guard_input` | Refuse; override also opens a ticket (E6) |
 | No relevant chunk, or data missing | A3 / A4 return nothing | Escalate (E9) |
-| Tool, DB or LLM error or timeout | Node wrapper | Retry once, then escalate (E9) |
+| Tool, DB or LLM error or timeout (including an OpenAI outage) | Node wrapper | Retry once, then escalate (E9) |
 | Budget cap, cost cap or `hard_stop` | Budget guard | Stop and escalate (E9) with partial context |
 | Draft disagrees with tool results or sources | `verify_answer` (A8) | One redraft, then escalate (E8 / E9) |
 | Policies disagree | `limit_check.sources_disagree` | Strictest rule, cite all, escalate (E8) |
@@ -567,7 +593,7 @@ stateDiagram-v2
 | `langgraph-checkpoint-postgres` | Durable thread state for interrupt/resume | 4–5 |
 | `docling` | Fallback parser for complex PDF layouts | 4 |
 | `sentence-transformers` (cross-encoder) | Reranking | 4 |
-| LLM provider SDK | Router and writer models (ADR in Sprint 2) | 4 |
+| `openai` | OpenAI SDK for gpt-5-mini, used only by the LLM client ([ADR-004](adr/ADR-004-llm-model.md)) | 4 |
 | `PyJWT` | JWT login and role claims | 8 |
 | Bandit, Semgrep, Trivy | Code, dependency and image scanning | 6 |
 | Locust or k6 | Load tests for P95 latency | 7–8 |
@@ -587,11 +613,13 @@ stateDiagram-v2
 | Change a budget | `config/agents.yaml` | Tests check the caps add up |
 | Change a prompt | Add `<id>.v<n+1>.yaml` in `src/friis/prompts/` | Loader picks the newest; tests check budgets and tags |
 | Add an endpoint | New router in `friis/api/routers/`, include it in `create_app`, add a row to `docs/api.md` | Convention in [3](#3-naming-conventions) |
-| Decisions | `docs/adr/` | ADR-001, ADR-002 drafts; ADR-003 (API) accepted |
+| Change the LLM model | `FRIIS_CLASSIFIER_MODEL`, `FRIIS_WRITER_MODEL` in `.env`, recorded in a new ADR | Run the full evaluation first (FR-33) |
+| Decisions | `docs/adr/` | ADR-001, ADR-002 drafts; ADR-003 (API) and ADR-004 (LLM: gpt-5-mini) accepted |
 
 ## 14. Open items
 
-- Choose the LLM provider and models (Sprint 2 ADR); this fixes the cost per query.
+- Choose the embedding model and the judge model; the LLM is decided (gpt-5-mini, [ADR-004](adr/ADR-004-llm-model.md)).
+- Settle CR-13 (`temperature: 0` in the prompt files) before the LLM client lands in Sprint 4.
 - Decide ADR-001 and ADR-002 (orchestration framework, policy-conflict rule).
 - Load the schema and seeded data (`docker compose up`, Sprint 4), then point readiness at the database.
 - Replace the fail-closed `QueryService` path with the LangGraph run (Sprint 5); routes and schemas stay as they are.

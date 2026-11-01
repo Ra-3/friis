@@ -219,6 +219,12 @@ svg text { font-family: var(--body); }
 .burst { fill: none; stroke: var(--human); stroke-width: 2; }
 .badge circle { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; }
 .badge text { font: 600 10px var(--mono); fill: var(--surface); text-anchor: middle; }
+/* Agents: an AGENT tag on A-01 boxes (colour stays build status); teal agent nodes on A-02 */
+.atag rect { fill: var(--accent); stroke: var(--surface); stroke-width: 1.2; }
+.atag text { font: 700 8.5px var(--mono); letter-spacing: 0.02em; fill: var(--surface); }
+.node.wf.agent .box { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.6; }
+.sw.atag { width: auto; height: auto; padding: 1px 7px; border-radius: 8px; background: var(--accent); border-color: var(--accent); color: var(--surface); font: 700 9px/1.4 var(--mono); font-style: normal; letter-spacing: 0.02em; }
+.sw.wfagent { background: var(--accent-soft); border-color: var(--accent); }
 .spans { font: 600 10.5px var(--mono); fill: var(--accent); }
 .bracket { fill: none; stroke: var(--edge); stroke-width: 1.2; stroke-dasharray: 4 3; }
 @keyframes flow { to { stroke-dashoffset: -24; } }
@@ -272,7 +278,7 @@ html.print .wrap { max-width: none; padding: 0; }
       <tr><th>Project</th><td>FRIIS capstone, NIIT (SLO-bound)</td></tr>
       <tr><th>Drawings</th><td>A-01 Architecture · A-02 Workflow</td></tr>
       <tr><th>Tracker</th><td>Tasks 6 + 10 · Sprints 2–3</td></tr>
-      <tr><th>Status as of</th><td>31 Oct 2026 · Rev 3</td></tr>
+      <tr><th>Status as of</th><td>1 Nov 2026 · Rev 5</td></tr>
       <tr><th>Source</th><td>docs/solution-architecture.md</td></tr>
     </table>
   </div>
@@ -281,6 +287,8 @@ html.print .wrap { max-width: none; padding: 0; }
     <span><i class="sw partial"></i>Partly built</span>
     <span><i class="sw planned"></i>Planned</span>
     <span><i class="sw human"></i>A person</span>
+    <span><i class="sw atag">AGENT</i>An agent. AGENT · LLM calls gpt-5-mini; AGENT · NO LLM runs code only</span>
+    <span><i class="sw wfagent"></i>Agent node (A-02)</span>
     <span><i class="sw zagent"></i>Multi-agent panel</span>
     <span><i class="sw zrag"></i>RAG panel</span>
     <span><i class="sw pk"></i>Request moving</span>
@@ -291,11 +299,11 @@ html.print .wrap { max-width: none; padding: 0; }
 <main class="wrap">
   <section id="architecture" aria-labelledby="a01">
     <div class="sec-head"><span class="fig-no">A-01</span><h2 id="a01">Detailed architecture</h2></div>
-    <p class="sec-lede">One panel per concern, each owned by one package, and an arrow for every call between them. The <b>multi-agent orchestration</b> panel holds the router (A2: rules first, then the model; the stricter route wins), the supervisor (A1, maker), the independent verifier (A8, checker) and the specialists, which delegate through the shared FriisState and never call each other. The <b>RAG pipeline</b> panel shows online retrieval (query understanding, hybrid search, fusion, rerank, MMR with small-to-big, corrective grading) and offline ingestion (with rule extraction into a policy rule graph). Box colour is build status; select any box for details.</p>
+    <p class="sec-lede">One panel per concern, each owned by one package, and an arrow for every call between them. The <b>multi-agent orchestration</b> panel holds the router (A2: rules first, then the model; the stricter route wins), the supervisor (A1, maker), the independent verifier (A8, checker) and the specialists, which delegate through the shared FriisState and never call each other. The <b>RAG pipeline</b> panel shows online retrieval (query understanding, hybrid search, fusion, rerank, MMR with small-to-big, corrective grading) and offline ingestion (with rule extraction into a policy rule graph). <b>Boxes tagged AGENT are the eight agents</b> (A1–A8; the tag says whether the agent calls the LLM, OpenAI gpt-5-mini). Only <code>POST /api/v1/queries</code> reaches the LLM: the API calls QueryService, which runs the graph, whose six LLM agents call gpt-5-mini. Every other endpoint is answered from code and configuration. Everything else is deterministic code, data, an external service or a person: the input guardrail and FriisState sit in the multi-agent panel but are not agents. Box colour is build status; select any box for its kind and details.</p>
     <div class="figure" id="arch-fig">
       <div class="controls" id="arch-controls"></div>
       <div class="question" id="arch-q"></div>
-      <div class="diagram-scroll"><svg id="arch-svg" viewBox="0 0 1280 1000" role="img" aria-label="FRIIS architecture by concern: clients call the FastAPI interface and QueryService; the multi-agent orchestration panel (LangGraph supervisor, router and four specialists sharing FriisState) calls the RAG pipeline (hybrid search, fusion, rerank over an index built by offline ingestion) and the deterministic tools over PostgreSQL; the escalation manager hands high-risk cases to human reviewers; Langfuse traces every step."></svg></div>
+      <div class="diagram-scroll"><svg id="arch-svg" viewBox="0 0 1280 1000" role="img" aria-label="FRIIS architecture by concern: clients call the FastAPI interface and QueryService; the multi-agent orchestration panel (eight agents tagged AGENT: router A2, supervisor A1, verifier A8 and specialists A3 to A6 sharing FriisState, with escalation manager A7 in the human-in-the-loop panel) calls the RAG pipeline (hybrid search, fusion, rerank over an index built by offline ingestion) and the deterministic tools over PostgreSQL; the escalation manager hands high-risk cases to human reviewers; Langfuse traces every step."></svg></div>
       <div class="readout two">
         <div class="step-card" id="arch-step" aria-live="polite"></div>
         <div class="inspector" id="arch-insp"></div>
@@ -305,7 +313,7 @@ html.print .wrap { max-width: none; padding: 0; }
 
   <section id="workflow" aria-labelledby="a02">
     <div class="sec-head"><span class="fig-no">A-02</span><h2 id="a02">LangGraph workflow</h2></div>
-    <p class="sec-lede">The same question as a graph run. Each route is a conditional edge out of the classifier, every draft is checked by an independent verifier (A8), and any trigger E1–E9 pauses the thread at <code>interrupt()</code> until a reviewer decides. The table on the right is the shared state each node writes. Box titles are the LangGraph node names used in code and traces.</p>
+    <p class="sec-lede">The same question as a graph run. Each route is a conditional edge out of the classifier, every draft is checked by an independent verifier (A8), and any trigger E1–E9 pauses the thread at <code>interrupt()</code> until a reviewer decides. The table on the right is the shared state each node writes. Box titles are the LangGraph node names used in code and traces; <b>teal boxes are agent nodes</b>, and their second line names the agent. Every LLM call in the graph goes to gpt-5-mini, and the graph runs only for <code>POST /api/v1/queries</code>. <code>guard_input</code> and <code>respond</code> are plain code, not agents.</p>
     <div class="figure" id="wf-fig">
       <div class="controls" id="wf-controls"></div>
       <div class="question" id="wf-q"></div>
@@ -334,7 +342,7 @@ html.print .wrap { max-width: none; padding: 0; }
           <li><code>risk_tier</code>, <code>limit_check</code>, <code>approval_route</code> and <code>sql_query</code>, with tests.</li>
           <li>Escalation triggers E1–E9 in <code>friis.escalation.triggers</code>, with tests.</li>
           <li>FastAPI service with 12 live endpoints: probes, <code>POST /api/v1/queries</code>, the escalation queue, policy and tools (<code>docs/api.md</code>).</li>
-          <li><code>POST /api/v1/queries</code> fails closed until the graph exists: every question opens an E9 ticket for a human analyst.</li>
+          <li><code>POST /api/v1/queries</code> fails closed until the graph exists: every question opens an E9 ticket for a human analyst. No code calls an LLM yet; from Sprint 5 this is the only endpoint that reaches gpt-5-mini.</li>
           <li>Agent budgets (<code>config/agents.yaml</code>) and versioned prompts (<code>src/friis/prompts/</code>), with tests.</li>
           <li>Deterministic building blocks, with tests: rules-then-model routing, rank fusion, MMR, small-to-big, retrieval grading, the numbers check and the confidence formula, glossary query understanding.</li>
         </ul>
@@ -351,9 +359,11 @@ html.print .wrap { max-width: none; padding: 0; }
         <h3>Related documents</h3>
         <ul>
           <li><code>docs/solution-architecture.md</code>: the engineering design, patterns, RAG strategies, budgets.</li>
+          <li><code>docs/component-reference.md</code>: how each agent, service and component does its work, with real outputs.</li>
           <li><code>docs/api.md</code> and <code>docs/prompt-engineering.md</code>: endpoints and prompting techniques.</li>
-          <li><code>docs/evaluation-plan.md</code>: how the 19 SLOs are measured.</li>
-          <li><code>docs/adr/</code>: ADR-001 (LangGraph) and ADR-002 (policy conflicts), drafts.</li>
+          <li><code>docs/evaluation-plan.md</code>: how the 20 SLOs are measured.</li>
+          <li><code>docs/adr/</code>: ADR-001 (LangGraph) and ADR-002 (policy conflicts), drafts; ADR-003 (API design) and ADR-004 (LLM: gpt-5-mini), accepted.</li>
+          <li><code>docs/api.md</code> §1.1: which endpoints talk to the LLM.</li>
           <li>PDF of this page: <code>docs/architecture/FRIIS_Solution_Architecture_Diagrams.pdf</code>.</li>
         </ul>
       </div>
@@ -391,25 +401,25 @@ const NODES = {
     layer: "Clients", code: "—", what: "Four roles ask questions: Portfolio Manager, Risk Manager, Compliance Officer, CIO.", now: "Portfolio Managers will see only their own portfolios (DOC-002 §7)." },
   ui: { x: 248, y: 48, w: 200, h: 48, st: "built", t: "Streamlit chat", s: "ui/app.py · :8501",
     layer: "Clients", code: "ui/app.py", what: "Chat client. Shows the answer, route, confidence, sources and the escalation ticket.", now: "Built: calls POST /api/v1/queries with the caller's role." },
-  llm: { x: 704, y: 48, w: 176, h: 48, st: "planned", t: "Hosted LLM API", s: "router + writer tiers",
-    layer: "External", code: "—", what: "Classifies, picks templates, drafts and verifies. Never computes a number: every figure comes from a tool.", now: "Planned: provider chosen in a Sprint 2 ADR; temperature 0 and pinned model snapshots." },
-  api: { x: 40, y: 156, w: 320, h: 44, st: "built", t: "FastAPI · friis.api", s: "/api/v1 routers · DI · RFC 9457 errors · request IDs",
-    layer: "Interface", code: "src/friis/api/", what: "App factory, dependency injection, request-ID middleware and one error shape. Routers only translate HTTP.", now: "Built and tested: 12 live endpoints (docs/api.md). Auth + RBAC by JWT in Sprint 8." },
+  llm: { x: 704, y: 48, w: 176, h: 48, st: "planned", t: "OpenAI · gpt-5-mini", s: "the LLM · ≤ 8 calls per question",
+    layer: "External", code: ".env: FRIIS_CLASSIFIER_MODEL, FRIIS_WRITER_MODEL", what: "Every LLM call in FRIIS: A2 labels the route, A3 rewrites a weak search, A4 picks SQL templates, A6 lists duties, A1 drafts and A8 verifies. Reached only through POST /api/v1/queries, via QueryService and the graph. Never computes a number: every figure comes from a tool.", now: "Chosen (ADR-004): snapshot gpt-5-mini-2025-08-07, minimal reasoning effort, strict JSON outputs; it cannot run at temperature 0. Client planned for Sprint 4. OpenAI retires the snapshot on 11 Dec 2026." },
+  api: { x: 40, y: 156, w: 320, h: 44, st: "built", t: "FastAPI · friis.api", s: "12 endpoints · only POST /queries reaches the LLM",
+    layer: "Interface", code: "src/friis/api/", what: "App factory, dependency injection, request-ID middleware and one error shape. Routers only translate HTTP. Only POST /api/v1/queries reaches the LLM (gpt-5-mini), through QueryService and the graph; the other 11 endpoints never call it, and no router imports the LLM client.", now: "Built and tested: 12 live endpoints (docs/api.md). Auth + RBAC by JWT in Sprint 8." },
   svc: { x: 400, y: 156, w: 240, h: 44, st: "partial", t: "QueryService", s: "friis.services · answer use case",
-    layer: "Application", code: "src/friis/services/query_service.py", what: "The answer use case between HTTP and the graph, so the graph can change without touching any route.", now: "Partly built: fails closed today, opening an E9 ticket for every question; runs the graph from Sprint 5." },
+    layer: "Application", code: "src/friis/services/query_service.py", what: "The answer use case between HTTP and the graph, so the graph can change without touching any route. The only path from the API to gpt-5-mini.", now: "Partly built: fails closed today, opening an E9 ticket for every question; runs the graph from Sprint 5." },
   cache: { x: 660, y: 156, w: 176, h: 44, st: "planned", t: "Answer cache", s: "verified answers · version-keyed",
     layer: "Application", code: "src/friis/services/", what: "Cache-aside for verified answers, keyed by a hash of prompt keys, model IDs, corpus and data versions, role and question. Any version change is a miss.", now: "Planned for Sprint 7. Identical questions get identical answers." },
   guard: { x: 40, y: 268, w: 130, h: 60, st: "planned", t: "Input guardrail", s: "guard_input",
     layer: "Multi-agent", code: "src/friis/guardrails/", what: "Refuses prompt injection, requests to override limits (E6) and requests for buy or sell advice.", now: "Planned for Sprint 5 (Task 27)." },
   a2: { x: 190, y: 268, w: 240, h: 60, st: "partial", t: "A2 Intent Classifier", s: "",
     inner: [["a2-rules", "rules"], ["a2-llm", "LLM"], ["a2-merge", "stricter wins"]],
-    layer: "Multi-agent", code: "src/friis/orchestration/routing.py", what: "Rules-then-model router: rules decide the clear cases with no LLM call (an override request always escalates) and set a floor for the rest; the router model labels the rest and extracts entities; the stricter route wins.", now: "Partly built: routing rules and the stricter-wins merge are built and tested on all golden queries; prompt a2_intent_classifier.v2 is written." },
+    layer: "Multi-agent", code: "src/friis/orchestration/routing.py", what: "Rules-then-model router: rules decide the clear cases with no LLM call (an override request always escalates) and set a floor for the rest; gpt-5-mini labels the rest and extracts entities; the stricter route wins.", now: "Partly built: routing rules and the stricter-wins merge are built and tested on all golden queries; prompt a2_intent_classifier.v2 is written." },
   a1: { x: 450, y: 268, w: 260, h: 60, st: "planned", t: "A1 Supervisor (maker)", s: "",
     inner: [["a1-plan", "plan template"], ["a1-deleg", "delegate"], ["a1-cite", "draft"]],
     layer: "Multi-agent", code: "src/friis/agents/, src/friis/orchestration/", what: "Maker: picks the fixed plan template for the intent, delegates through the shared state and drafts the cited answer; redrafts once if A8 finds a fixable gap.", now: "Planned. Prompt a1_answer_writer.v1 is written; budget: 2 writer calls." },
   a8: { x: 730, y: 268, w: 150, h: 60, st: "partial", t: "A8 Answer Verifier", s: "",
     inner: [["a8-claims", "claims"], ["a8-numbers", "numbers"]],
-    layer: "Multi-agent", code: "src/friis/guardrails/numbers.py, src/friis/agents/confidence.py", what: "Checker in a maker–checker pair: never sees A1's reasoning; checks every number against the tool results (code), every claim against its cited source, then computes a deterministic confidence score.", now: "Partly built: check_numbers and the confidence formula are built and tested; prompt a8_answer_verifier.v1 is written." },
+    layer: "Multi-agent", code: "src/friis/guardrails/numbers.py, src/friis/agents/confidence.py", what: "Checker in a maker–checker pair: never sees A1's reasoning; checks every number against the tool results (code), every claim against its cited source, then computes a deterministic confidence score.", now: "Partly built: the numbers check (ungrounded_numbers) and the confidence formula are built and tested; prompt a8_answer_verifier.v1 is written." },
   state: { x: 450, y: 338, w: 260, h: 26, st: "planned", t: "FriisState · shared, checkpointed", s: "", pill: true,
     layer: "Multi-agent", code: "src/friis/orchestration/", what: "The blackboard: every agent reads and writes this typed state; agents never call each other. Checkpointed per thread_id in Postgres.", now: "Planned. Fields are specified in the Solution Architecture §5.3." },
   a3: { x: 40, y: 388, w: 195, h: 60, st: "planned", t: "A3 Document Retrieval", s: "retrieve_policy → RAG",
@@ -482,6 +492,27 @@ const NODES = {
     layer: "Evaluation", code: "config/slos.yaml", what: "The 20 SLO targets, each with the sprint it must pass by; SLO 20 is repeatability.", now: "Built." },
 };
 
+// Which boxes are agents, and their model tier (config/agents.yaml). Agents get an AGENT tag;
+// every other box is deterministic code, data, an external service or a person (KIND).
+const AGENT_TIER = { a1: "writer", a2: "router", a3: "router", a4: "router", a5: "none", a6: "router", a7: "none", a8: "writer" };
+const TAG_RIGHT = new Set(["a5"]); // its wider NO LLM tag would touch the arrow entering at the centre
+const KIND = {
+  users: "Person (user)", ui: "Client", llm: "External service (the LLM)", api: "API layer", svc: "Application service",
+  cache: "Application service (cache)", guard: "Guardrail (not an agent)", state: "Shared graph state (not an agent)",
+  und: "Retrieval step", search: "Retrieval step", "srch-vec": "Retrieval step", "srch-kw": "Retrieval step",
+  "srch-rrf": "Retrieval step", "srch-rr": "Retrieval step", "srch-sel": "Retrieval step", "srch-grade": "Retrieval step",
+  pdfs: "Data (source documents)", parse: "Ingestion step", chunk: "Ingestion step", embed: "Ingestion step",
+  rules: "Ingestion step", chunks: "Store (search index)", rulegraph: "Store (rule graph)",
+  sql: "Tool", bench: "Tool", limit: "Tool", tier: "Tool", appr: "Tool", yaml: "Configuration",
+  db: "Store (database)", reviewers: "Person", langfuse: "Observability", datasets: "Evaluation",
+  eval: "Evaluation", gates: "Configuration (SLO targets)",
+};
+function kindOf(id) {
+  const tier = AGENT_TIER[id];
+  if (!tier) return KIND[id] || "Component";
+  return tier === "none" ? "Agent · no LLM (deterministic)" : `Agent · LLM (gpt-5-mini), ${tier} tier`;
+}
+
 // label: [text, x, y, anchor]
 const EDGES = [
   { id: "users-ui", f: "users", to: "ui", d: "M220 64 H248", lb: [["asks", 234, 58, "middle"]] },
@@ -490,12 +521,12 @@ const EDGES = [
   { id: "api-ui", f: "api", to: "ui", d: "M340 156 V96", lb: [["cited answer", 346, 119, "start"]] },
   { id: "api-svc", f: "api", to: "svc", d: "M360 178 H400", lb: [["calls", 380, 172, "middle"]] },
   { id: "svc-cache", f: "svc", to: "cache", d: "M640 178 H660" },
-  { id: "svc-guard", f: "svc", to: "guard", d: "M440 200 V218 H14 V298 H40", lb: [["runs the graph", 230, 214, "middle"]] },
+  { id: "svc-guard", f: "svc", to: "guard", d: "M440 200 V218 H14 V298 H40", lb: [["runs the graph (POST /queries only)", 230, 214, "middle"]] },
   { id: "a1-svc", f: "a1", to: "svc", d: "M600 268 V200", lb: [["QueryResponse", 606, 222, "start"]] },
   { id: "guard-a2", f: "guard", to: "a2", d: "M170 298 H190", lb: [["pass", 180, 292, "middle"]] },
   { id: "a2-a1", f: "a2", to: "a1", d: "M430 298 H450", lb: [["route", 440, 292, "middle"]] },
   { id: "a1-a8", f: "a1", to: "a8", d: "M710 298 H730", both: true },
-  { id: "a1-llm", f: "a1", to: "llm", d: "M690 268 V240 H860 V96", lb: [["prompts · HTTPS", 854, 119, "end"]] },
+  { id: "a1-llm", f: "a1", to: "llm", d: "M690 268 V240 H860 V96", lb: [["gpt-5-mini calls from 6 agents · HTTPS", 854, 119, "end"]] },
   { id: "a1-a3", f: "a1", to: "a3", d: "M580 328 V374 H137 V388" },
   { id: "a1-a6", f: "a1", to: "a6", d: "M580 328 V374 H352 V388" },
   { id: "a1-a4", f: "a1", to: "a4", d: "M580 328 V374 H567 V388" },
@@ -540,15 +571,15 @@ const EDGES = [
 const WF_NODES = {
   start: { x: 300, y: 12, w: 200, h: 34, st: "term", t: "START · question + role", pill: true },
   guard: { x: 300, y: 70, w: 200, h: 48, t: "guard_input", s: "injection · override · advice" },
-  classify: { diamond: true, cx: 400, cy: 186, hw: 120, hh: 42, t: "classify_intent", s: "A2 · rules then model" },
-  rag: { x: 20, y: 280, w: 150, h: 56, t: "retrieve_policy", s: "A3 · hybrid_search" },
-  sql: { x: 186, y: 280, w: 150, h: 56, t: "query_portfolio", s: "A4 · sql_query" },
-  hyb: { x: 352, y: 280, w: 150, h: 56, t: "A3 ∥ A4", s: "retrieve + query" },
-  multi: { x: 518, y: 280, w: 196, h: 72, t: "A3 + A4, then", inner: [["multi-a5", "A5 risk"], ["multi-a6", "A6 compliance"]], s2: "in parallel" },
-  draft: { x: 290, y: 400, w: 220, h: 48, t: "draft_answer", s: "A1 maker · plan template" },
-  reflect: { diamond: true, cx: 400, cy: 520, hw: 130, hh: 44, t: "verify_answer", s: "A8 checker · claims, numbers", s3: "confidence ≥ 0.70?" },
-  a7: { x: 760, y: 496, w: 200, h: 56, st: "human", t: "escalate", s: "A7 · E1–E9 · context packet" },
-  signoff: { x: 760, y: 596, w: 200, h: 56, st: "human", t: "await_signoff", s: "interrupt() · reviewer decides" },
+  classify: { diamond: true, cx: 400, cy: 186, hw: 120, hh: 42, st: "agent", t: "classify_intent", s: "AGENT A2 · rules, then LLM" },
+  rag: { x: 20, y: 280, w: 150, h: 56, st: "agent", t: "retrieve_policy", s: "AGENT A3 · RAG" },
+  sql: { x: 186, y: 280, w: 150, h: 56, st: "agent", t: "query_portfolio", s: "AGENT A4 · sql_query" },
+  hyb: { x: 352, y: 280, w: 150, h: 56, st: "agent", t: "retrieve ∥ query", s: "AGENTS A3 ∥ A4" },
+  multi: { x: 518, y: 280, w: 196, h: 72, st: "agent", t: "AGENTS A3 + A4, then", inner: [["multi-a5", "A5 risk"], ["multi-a6", "A6 compliance"]], s2: "AGENTS A5 ∥ A6, in parallel" },
+  draft: { x: 290, y: 400, w: 220, h: 48, st: "agent", t: "draft_answer", s: "AGENT A1 · maker · LLM writer" },
+  reflect: { diamond: true, cx: 400, cy: 520, hw: 130, hh: 44, st: "agent", t: "verify_answer", s: "AGENT A8 · checker · LLM writer", s3: "confidence ≥ 0.70?" },
+  a7: { x: 760, y: 496, w: 200, h: 56, st: "agent", t: "escalate", s: "AGENT A7 · E1–E9 · no LLM" },
+  signoff: { x: 760, y: 596, w: 200, h: 56, st: "human", t: "await_signoff", s: "AGENT A7 · a person decides" },
   answer: { x: 290, y: 604, w: 220, h: 48, st: "ok", t: "respond", s: "cited QueryResponse" },
   end: { x: 560, y: 670, w: 140, h: 30, st: "term", t: "END", pill: true },
 };
@@ -598,7 +629,7 @@ const SPECIALISTS = [["a1-a5", "a1-a6"], ["a5-limit", "a6-search"], ["lim-yaml",
 const ask = (thread, role) => ({ t: "Question reaches the API", d: "Streamlit posts a QueryRequest to POST /api/v1/queries. The API attaches the caller's role (a JWT from Sprint 8) and the conversation's thread ID.", arch: ASK, wf: ["start"], set: { thread_id: thread + " (example)", user_role: role }, life: "Received", s: 0 });
 const guardOk = { t: "Input guardrail passes", d: "No prompt injection, no request to override a limit, no request for buy or sell advice.", arch: ["api-svc", "svc-guard"], wf: ["e-start-guard", "guard"], life: "Answering", s: 0.1 };
 const classify = (intent, route, risk, why) => ({ t: "A2: rules first, then the model", d: why + " Rules run first and set a floor; the stricter of rule and model wins.", n: ["a2-rules", "a2-llm", "a2-merge"], arch: ["guard-a2", "a2-a1"], wf: ["e-guard-classify", "classify"], set: Object.assign({ intent, route }, risk ? { risk_level: risk } : {}), s: 0.3 });
-const draftStep = (edge, draft, cites, s, d) => ({ t: "A1 drafts the cited answer", d: d || "The LLM writes only from the evidence in the state. Every sentence carries the clause or table it came from.", arch: ["a1-llm", "<a1-llm"], n: ["a1-cite"], wf: [edge, "draft"], set: { draft, citations: cites }, s });
+const draftStep = (edge, draft, cites, s, d) => ({ t: "A1 drafts the cited answer", d: d || "gpt-5-mini writes only from the evidence in the state. Every sentence carries the clause or table it came from.", arch: ["a1-llm", "<a1-llm"], n: ["a1-cite"], wf: [edge, "draft"], set: { draft, citations: cites }, s });
 
 const SCENARIOS = [
   {
@@ -610,7 +641,7 @@ const SCENARIOS = [
       classify("policy_interpretation", "rag", "low", "A policy question that needs no portfolio data, so the classifier takes the RAG edge."),
       { t: "A3 retrieves the clauses", d: "understand_query adds the documents' own wording from the glossary. Dense and keyword search each return 20 chunks; fusion and the reranker order them; MMR drops near-duplicates and small-to-big adds the parent table. The grade is correct, so the top 5 go back, each with document, section and page.", arch: ["a1-a3", ...RAG_STEPS("a3"), "<a1-a3"], n: ["srch-vec", "srch-kw", "srch-rr"], hit: ["document_chunks"], wf: ["e-cls-rag", "rag"], set: { clauses: "DOC-001 §2 sector cap 25% · DOC-001 §3 per-sector caps · DOC-002 §4 limits by category" }, s: 0.5 },
       draftStep("e-rag-draft", "High-risk portfolios: no sector above 25%; Emerging Markets and Energy capped at 15%, Real Estate at 10%.", "FRIIS-DOC-001 §2, §3 · FRIIS-DOC-002 §4", 1.4),
-      { t: "A8 verifies: pass", d: "The checker never sees A1's reasoning. check_numbers finds every number in the tool results, every claim matches its cited clause, and confidence comes from a formula (coverage, retrieval grade, route agreement). No trigger fires.", arch: ["a1-a8", "<a1-a8"], n: ["a8-claims", "a8-numbers"], wf: ["e-draft-reflect", "reflect"], set: { confidence: "0.90 (example)", retries: "0", triggers: "none" }, s: 0.2 },
+      { t: "A8 verifies: pass", d: "The checker never sees A1's reasoning. ungrounded_numbers finds every number in the tool results, every claim matches its cited clause, and confidence comes from a formula (coverage, retrieval grade, route agreement). No trigger fires.", arch: ["a1-a8", "<a1-a8"], n: ["a8-claims", "a8-numbers"], wf: ["e-draft-reflect", "reflect"], set: { confidence: "0.90 (example)", retries: "0", triggers: "none" }, s: 0.2 },
       { t: "Answer returned and logged", d: "QueryResponse goes back with route rag, its citations and escalation.required = false. One audit_log row records the query, sources and tool calls.", arch: REPLY, wf: WF_ANSWER, life: "Answered", s: 0.2 },
     ],
   },
@@ -623,7 +654,7 @@ const SCENARIOS = [
       classify("structured_lookup", "sql", null, "A direct question about rows in the database, so the classifier takes the SQL edge."),
       { t: "A4 runs an allow-listed query", d: "A4 picks the assets_above_risk_score template and fills its one parameter. The LLM never writes SQL, and the query runs in a READ ONLY transaction.", arch: callAndBack(["a1-a4", "a4-sql", "sql-db"]), hit: ["asset_risk_logs"], wf: ["e-cls-sql", "sql"], set: { tool_calls: "sql_query('assets_above_risk_score', {min_score: 70})", sql_results: "1 row: Emerging Market ETF · score 78 · High · escalation_flag TRUE" }, s: 0.5 },
       draftStep("e-sql-draft", "One asset scores above 70: Emerging Market ETF (78, High), already flagged for escalation.", "asset_risk_logs via assets_above_risk_score", 1.4, "The answer restates the row and names its table and template as data provenance."),
-      { t: "A8 verifies: pass", d: "check_numbers finds 78 in the tool row and the claim cites asset_risk_logs. A lookup requests no decision, so no trigger fires.", arch: ["a1-a8", "<a1-a8"], n: ["a8-claims", "a8-numbers"], wf: ["e-draft-reflect", "reflect"], set: { confidence: "0.95 (example)", retries: "0", triggers: "none" }, s: 0.2 },
+      { t: "A8 verifies: pass", d: "ungrounded_numbers finds 78 in the tool row and the claim cites asset_risk_logs. A lookup requests no decision, so no trigger fires.", arch: ["a1-a8", "<a1-a8"], n: ["a8-claims", "a8-numbers"], wf: ["e-draft-reflect", "reflect"], set: { confidence: "0.95 (example)", retries: "0", triggers: "none" }, s: 0.2 },
       { t: "Answer returned and logged", d: "QueryResponse carries data_provenance: tool sql_query, table asset_risk_logs, params {min_score: 70}.", arch: REPLY, wf: WF_ANSWER, life: "Answered", s: 0.2 },
     ],
   },
@@ -653,7 +684,7 @@ const SCENARIOS = [
       { t: "A3 and A4 gather the facts", d: "A3 pulls the High-risk limits, sector caps and volatility guidance. A4 reads portfolio 3's holdings and its pending decisions.", arch: GATHER, n: ["srch-rr"], hit: ["document_chunks", "portfolio_holdings", "investment_decisions"], wf: ["e-cls-multi", "multi"], set: { clauses: "DOC-001 §2–3 limits · DOC-002 §4 limits and stress tests · DOC-005 §4 volatility", sql_results: "Reliance Industries 6.3% (Energy) · decision #2: Emerging Market ETF, Reduce Exposure, Under Review" }, s: 0.9 },
       { t: "A5 and A6 run in parallel", d: "A5: Reliance at 6.3% breaches the 5% issuer limit but passes 12%; Energy at 6.3% is inside its 15% cap; the ETF's latest score of 78 is Tier 4 with the flag set. A6: the issuer limits conflict (P1).", arch: SPECIALISTS, wf: ["multi", "multi-a5", "multi-a6"], set: { tool_calls: "limit_check(\"High\", [Reliance 6.3%]) · risk_tier(78) → Tier 4", compliance_findings: "P1: issuer 5% (DOC-001 §2) vs asset 12% (DOC-002 §4)" }, s: 1.2 },
       draftStep("e-multi-draft", "Energy is 6.3%, within its 15% cap. Reliance exceeds the 5% issuer limit (within 12%). The ETF decision under review is Tier 4 and flagged.", "FRIIS-DOC-001 §2, §3 · FRIIS-DOC-002 §4 · FRIIS-DOC-007 §2, §4", 1.6),
-      { t: "A8 passes; three triggers fire", d: "Numbers and claims check out, but the triggers still fire. E1: the ETF has escalation_flag = TRUE. E2: its score of 78 is above 70. E8: the two issuer limits disagree. Any one is enough to hand off.", arch: ["a1-a8", "<a1-a8"], n: ["a8-claims", "a8-numbers"], wf: ["e-draft-reflect", "reflect"], set: { confidence: "0.74 (example)", retries: "0", triggers: "E1, E2, E8" }, s: 1.2 },
+      { t: "A8 passes; three triggers fire", d: "Numbers and claims check out, but the triggers still fire. E1: the ETF has escalation_flag = TRUE. E2: its score of 78 is above 70. E8: the two issuer limits disagree. Any one is enough to hand off.", arch: ["a1-a8", "<a1-a8"], n: ["a8-claims", "a8-numbers"], wf: ["e-draft-reflect", "reflect"], set: { confidence: "0.88 (example: claims 4/4, retrieval ambiguous)", retries: "0", triggers: "E1, E2, E8" }, s: 1.2 },
       { t: "A7 opens a ticket", d: "E1 goes to the Risk Manager and CRO within 24 hours. E2 notifies the Risk Manager within 2 hours, and a Tier 4 decision needs the CRO and Investment Committee.", arch: HANDOFF, n: A7_PARTS, hit: ["escalations", "audit_log"], wf: WF_ESC, set: { ticket_id: "ESC-0002 → Risk Manager + CRO (example)" }, life: "AwaitingSignOff", s: 0.15 },
       { t: "The manager gets the answer", d: "The cited exposure summary goes back with escalation.required = true and triggers [E1, E2, E8].", arch: REPLY, wf: ["e-a7-answer", "answer"], s: 0.15 },
       { t: "CRO and committee decide", d: "They rule on the Reduce Exposure decision (example: approved). FRIIS only names the approver; it never approves.", arch: ["<a7-rev", "a7-db"], n: ["reviewers"], hit: ["audit_log"], wf: ["signoff", "e-signoff-end", "end"], life: "Approved", s: 0 },
@@ -679,7 +710,7 @@ const SCENARIOS = [
       guardOk,
       classify("structured_lookup", "sql", null, "A row lookup, so the classifier takes the SQL edge."),
       { t: "A4 runs the query", d: "The pending_decisions template returns the one decision still under review.", arch: callAndBack(["a1-a4", "a4-sql", "sql-db"]), hit: ["investment_decisions"], wf: ["e-cls-sql", "sql"], set: { tool_calls: "sql_query('pending_decisions', {})", sql_results: "1 row: decision #2 · Emerging Market ETF · Reduce Exposure · Under Review" }, s: 0.5 },
-      { t: "The LLM call times out", d: "Every graph step has a timeout. The draft call to the hosted LLM does not come back in time.", arch: ["!a1-llm"], wf: ["e-sql-draft", "draft"], set: { draft: "none: LLM timeout" }, s: 1.4 },
+      { t: "The LLM call times out", d: "Every graph step has a timeout. The draft call to gpt-5-mini does not come back in time.", arch: ["!a1-llm"], wf: ["e-sql-draft", "draft"], set: { draft: "none: LLM timeout" }, s: 1.4 },
       { t: "One retry, then stop", d: "FRIIS retries the step once. It times out again, so FRIIS stops rather than guess, and raises E9.", arch: ["!a1-llm"], n: ["a1"], wf: ["draft"], set: { retries: "1", triggers: "E9", confidence: "0.00" }, s: 0.2 },
       { t: "Handed to a human analyst", d: "A7 writes the ticket with the SQL rows already gathered, so the analyst does not start from zero.", arch: HANDOFF, n: A7_PARTS, hit: ["escalations", "audit_log"], wf: ["e-draft-a7", "a7", "e-a7-signoff", "signoff"], set: { ticket_id: "ESC-0004 → Human analyst (example)" }, life: "AwaitingSignOff", s: 0.1 },
       { t: "Fail-closed reply", d: "The user is told the question went to a human analyst. POST /api/v1/queries returns exactly this today, for every question, until the graph is built.", arch: REPLY, wf: ["e-a7-answer", "answer"], s: 0.1 },
@@ -740,7 +771,7 @@ function drawArch(svg) {
   const nLayer = el("g", {}, svg);
   for (const id in NODES) {
     const n = NODES[id];
-    const g = el("g", { class: "node " + n.st, "data-id": id, tabindex: 0, role: "button", "aria-label": `${n.t}: ${STATUS_TEXT[n.st]}` }, nLayer);
+    const g = el("g", { class: "node " + n.st, "data-id": id, tabindex: 0, role: "button", "aria-label": `${n.t}, ${kindOf(id)}: ${STATUS_TEXT[n.st]}` }, nLayer);
     el("rect", { x: n.x, y: n.y, width: n.w, height: n.h, rx: n.pill ? n.h / 2 : 6, class: "box" }, g);
     if (n.pill) {
       textBlock(g, n.x + n.w / 2, n.y + n.h / 2 + 4, "tp", n.t, "middle");
@@ -788,6 +819,15 @@ function drawArch(svg) {
       });
     }
     if (id === "langfuse") R.spans = textBlock(g, n.x + n.w - 12, n.y + 20, "spans", "spans: 0", "end");
+    if (AGENT_TIER[id]) {
+      // AGENT tag on the top border, kept clear of the arrows that enter the box.
+      const label = AGENT_TIER[id] === "none" ? "AGENT · NO LLM" : "AGENT · LLM";
+      const w = label.length * 5.3 + 12;
+      const x = TAG_RIGHT.has(id) ? n.x + n.w - w - 6 : n.x + 8;
+      const tg = el("g", { class: "atag" }, g);
+      el("rect", { x, y: n.y - 8, width: w, height: 16, rx: 8 }, tg);
+      textBlock(tg, x + w / 2, n.y + 3, null, label, "middle");
+    }
     R.nodes[id] = g;
   }
   R.packets = el("g", { "aria-hidden": "true" }, svg);
@@ -1060,7 +1100,7 @@ function inspect(R, id) {
   if (!id) {
     const count = (st) => Object.values(NODES).filter((n) => n.st === st).length;
     box.innerHTML = `<span class="eyebrow">Component details</span><h3>Select a component</h3>
-      <p class="hint">Click or tab to any box in the drawing. Today: ${count("built")} built and tested, ${count("partial")} partly built, ${count("planned")} planned.</p>`;
+      <p class="hint">Click or tab to any box in the drawing. The ${Object.keys(AGENT_TIER).length} boxes tagged AGENT are agents; the rest are deterministic code, data, services or people. Today: ${count("built")} built and tested, ${count("partial")} partly built, ${count("planned")} planned.</p>`;
     return;
   }
   const n = NODES[id];
@@ -1070,7 +1110,8 @@ function inspect(R, id) {
     return other && NODES[other] ? NODES[other].t : null;
   }).filter((v, k, a) => v && a.indexOf(v) === k);
   box.innerHTML = `<span class="eyebrow">${n.layer}</span><h3>${n.t}</h3>
-    <dl><dt>Status</dt><dd><span class="chip ${n.st}">${STATUS_TEXT[n.st]}</span> ${n.now}</dd>
+    <dl><dt>Kind</dt><dd>${kindOf(id)}</dd>
+    <dt>Status</dt><dd><span class="chip ${n.st}">${STATUS_TEXT[n.st]}</span> ${n.now}</dd>
     <dt>Job</dt><dd>${n.what}</dd>
     <dt>Code</dt><dd><code>${n.codePath || n.code}</code></dd>
     ${links.length ? `<dt>Talks to</dt><dd>${links.join(" · ")}</dd>` : ""}</dl>`;
@@ -1120,21 +1161,21 @@ function page(eyebrow, title, right, body) {
   body.forEach((b) => d.appendChild(typeof b === "string" ? Object.assign(document.createElement("div"), { innerHTML: b }) : b));
   return d;
 }
-const LEGEND = `<div class="legend"><span><i class="sw built"></i>Built and tested</span><span><i class="sw partial"></i>Partly built</span><span><i class="sw planned"></i>Planned</span><span><i class="sw human"></i>A person</span><span>Numbered dots: the step at which the request first reaches that component</span></div>`;
+const LEGEND = `<div class="legend"><span><i class="sw built"></i>Built and tested</span><span><i class="sw partial"></i>Partly built</span><span><i class="sw planned"></i>Planned</span><span><i class="sw human"></i>A person</span><span><i class="sw atag">AGENT</i>An agent (LLM = gpt-5-mini)</span><span>Numbered dots: the step at which the request first reaches that component</span></div>`;
 
 function initPrint() {
   document.documentElement.classList.add("print");
   const root = $("print-root");
-  const tag = "FRIIS · Tracker Tasks 6 + 10 · status as of 31 Oct 2026";
+  const tag = "FRIIS · Tracker Tasks 6 + 10 · status as of 1 Nov 2026";
   root.appendChild(page("A-01 · FRIIS Solution Architecture", "Detailed architecture", tag, [
-    `<p>One panel per concern, an arrow for every call. Teal: multi-agent orchestration. Indigo: RAG pipeline (online retrieval, offline ingestion). Red outline: human-in-the-loop. Boxes: green built, amber partly built, grey dashed planned.</p>`,
+    `<p>One panel per concern, an arrow for every call. Teal: multi-agent orchestration. Indigo: RAG pipeline (online retrieval, offline ingestion). Red outline: human-in-the-loop. Boxes: green built, amber partly built, grey dashed planned. <b>A teal AGENT tag marks each of the eight agents</b> and says whether it calls the LLM (OpenAI gpt-5-mini); only POST /api/v1/queries reaches it; untagged boxes are deterministic code, data, services or people.</p>`,
     staticPath("arch", null)]));
-  const rows = Object.entries(NODES).map(([, n]) => `<tr><td>${n.layer}</td><td><b>${n.t}</b></td><td><code>${n.codePath || n.code}</code></td><td>${n.what}</td><td><span class="chip ${n.st}">${STATUS_TEXT[n.st]}</span> ${n.now}</td></tr>`).join("");
-  const comp = page("A-01 · Components", "What each part does and what exists today", tag, [`<table class="tbl"><thead><tr><th>Layer</th><th>Component</th><th>Code</th><th>Job</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>`]);
+  const rows = Object.entries(NODES).map(([id, n]) => `<tr><td>${n.layer}</td><td><b>${n.t}</b></td><td>${kindOf(id)}</td><td><code>${n.codePath || n.code}</code></td><td>${n.what}</td><td><span class="chip ${n.st}">${STATUS_TEXT[n.st]}</span> ${n.now}</td></tr>`).join("");
+  const comp = page("A-01 · Components", "What each part does and what exists today", tag, [`<table class="tbl"><thead><tr><th>Layer</th><th>Component</th><th>Kind</th><th>Code</th><th>Job</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>`]);
   comp.style.height = "auto";
   root.appendChild(comp);
   root.appendChild(page("A-02 · FRIIS Solution Architecture", "LangGraph workflow", tag, [
-    `<p>Each route is a conditional edge out of the classifier. Every draft is checked by the independent verifier A8, with one redraft; any trigger E1–E9 pauses the thread at interrupt() until a reviewer decides. Green: the answer is released. Red: a person decides.</p>`, staticPath("wf", null)]));
+    `<p>Each route is a conditional edge out of the classifier. Every draft is checked by the independent verifier A8, with one redraft; any trigger E1–E9 pauses the thread at interrupt() until a reviewer decides. <b>Teal: agent nodes</b>, with the agent named on the second line. Green: the answer is released. Red: a person decides.</p>`, staticPath("wf", null)]));
   SCENARIOS.forEach((sc, k) => {
     const label = `Scenario ${k + 1} of ${SCENARIOS.length} · ${sc.rt}`;
     const head = `<p><b>“${sc.q}”</b> · ${sc.who}</p>`;

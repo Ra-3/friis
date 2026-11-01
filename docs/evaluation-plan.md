@@ -85,8 +85,8 @@ flowchart LR
 
 - Data is generated with a fixed seed (fix for D2) and the SQL dump is versioned next to the golden set.
 - Model IDs and prompt versions are pinned and logged in every trace and report.
-- Classifier and judge run at temperature 0. LLM-judged metrics (1–4, 6, 7) are the mean of 3 runs.
-- The judge model is never the writer model.
+- The judge runs at temperature 0 where its model allows it. gpt-5-mini, which classifies and writes, accepts only its default temperature ([ADR-004](adr/ADR-004-llm-model.md)). LLM-judged metrics (1–4, 6, 7) are the mean of 3 runs.
+- The judge model is never the writer model, so it cannot be gpt-5-mini.
 
 ## 6. Latency and cost budget
 
@@ -95,7 +95,7 @@ P95 seconds per step, checked against the Sprint 4 baseline. Single-route answer
 | Step | Single route | Multi-agent |
 | --- | --- | --- |
 | Input guardrail | 0.1 | 0.1 |
-| Classifier (small model) | 0.3 | 0.3 |
+| Classifier (gpt-5-mini) | 0.3 | 0.3 |
 | Retrieval and SQL | 0.5 | 0.6, in parallel |
 | Risk and Compliance agents | not used | 1.5, in parallel |
 | Supervisor writes the answer | 1.4 | 1.6 |
@@ -103,7 +103,7 @@ P95 seconds per step, checked against the Sprint 4 baseline. Single-route answer
 | Overhead | 0.2 | 0.3 |
 | **Total (SLO)** | **2.7 (3)** | **5.6 (6)** |
 
-Cost: at most 2 LLM calls on a single route (classifier, writer) and at most 5 on the multi-agent route (classifier, two specialist agents, writer, reflection), plus one retry. A hard cap of $0.05 per query stops the run and escalates (risk R7). Token limits per call are set from the Sprint 4 baseline, once the provider is chosen.
+Cost: every LLM call goes to gpt-5-mini. A rag answer makes 3 calls (classifier, writer, verifier), sql and hybrid 4, multi-agent 5; one search rewrite and one redraft can add up to 3 more, and the budgets in `config/agents.yaml` never allow more than 8. A hard cap of $0.05 per query stops the run and escalates (risk R7). Token limits and timeouts per call are re-measured in the Sprint 4 baseline on gpt-5-mini, whose reasoning tokens count inside each output cap. At its list prices the worst case the budgets allow costs about $0.013 per question.
 
 ## 7. Reporting
 

@@ -15,7 +15,7 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | 4 Evaluation & Measurement Plan | [Evaluation plan](docs/evaluation-plan.md) ([PDF](docs/pdf/FRIIS_Evaluation_Plan.pdf)) | Done |
 | 5 Project Setup Readiness | Docker Compose, pre-commit, CI, [contributing guide](CONTRIBUTING.md) | Done (`docker compose up` not yet run) |
 | 6 High Level Architecture Diagram | [Animated architecture page](docs/architecture/index.html) ([PDF](docs/architecture/FRIIS_Solution_Architecture_Diagrams.pdf)) | Done |
-| 7 ADRs | [ADR-001](docs/adr/ADR-001-orchestration-framework.md), [ADR-002](docs/adr/ADR-002-policy-conflicts.md) drafts; [ADR-003 API design](docs/adr/ADR-003-api-design.md) accepted | In progress |
+| 7 ADRs | [ADR-001](docs/adr/ADR-001-orchestration-framework.md), [ADR-002](docs/adr/ADR-002-policy-conflicts.md) drafts; [ADR-003 API design](docs/adr/ADR-003-api-design.md) and [ADR-004 LLM: gpt-5-mini](docs/adr/ADR-004-llm-model.md) accepted | In progress |
 | 10–11 Detailed Solution Design, Query Categories | [Solution Architecture](docs/solution-architecture.md) ([PDF](docs/pdf/FRIIS_Solution_Architecture.pdf)) | Done |
 | 13 Prompt Engineering Framework | [Framework](docs/prompt-engineering.md) ([PDF](docs/pdf/FRIIS_Prompt_Engineering.pdf)) and [versioned prompts](src/friis/prompts) | Done |
 | 14 FastAPI Service Setup | [API Reference](docs/api.md) ([PDF](docs/pdf/FRIIS_API_Reference.pdf)): 12 live endpoints | Done |
@@ -31,6 +31,7 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | Versioned prompts for every LLM call (A8 verifier, A2 v2 with entities) | Done, tested |
 | Deterministic building blocks: rules-then-model router, rank fusion + MMR + small-to-big + corrective grade, numeric grounding check, confidence formula, glossary query understanding | Done, tested (105 tests); wired into the graph in Sprint 5 |
 | Evaluation datasets: 120 golden + 230 evaluation items in Langfuse | Planned ([plan](docs/evaluation-datasets-plan.md)); built on go-ahead |
+| LLM: OpenAI gpt-5-mini for every LLM call ([ADR-004](docs/adr/ADR-004-llm-model.md)); only `POST /api/v1/queries` reaches it ([API Reference §1.1](docs/api.md#11-which-endpoints-talk-to-the-llm)) | Decided; LLM client in Sprint 4 |
 | Policy limits with source clauses; 20 SLO targets (SLO 20: repeatability) | Done |
 | Database schema and starter data | Written; not yet loaded |
 | Document ingestion, retrieval, LangGraph workflow, guardrails, tracing | Sprints 4–6 |
@@ -41,7 +42,7 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | --- | --- |
 | Orchestration | Rules-then-model routing (stricter route wins), plan templates per intent, an independent **maker–checker** verifier (A8), hard per-agent budgets |
 | RAG | Glossary query understanding, hybrid search with deterministic fusion, MMR diversity, small-to-big context, corrective retrieval grading, a policy rule graph for conflicts |
-| Determinism | Temperature 0 with pinned models and versioned prompts, code checks for every number, a formula for confidence, answer cache, record–replay tests; SLO 20 repeatability ≥ 98% |
+| Determinism | A pinned gpt-5-mini snapshot, versioned prompts and strict JSON outputs, code checks for every number, a formula for confidence, answer cache, record–replay tests; SLO 20 repeatability ≥ 98% |
 | Evaluation | 350 items in versioned Langfuse datasets, experiments per prompt and model version, reviewer decisions fed back as new items |
 | Safety | Advisory only: FRIIS approves nothing; triggers E1–E9 hand every high-risk case to a person with a full context packet |
 
@@ -54,6 +55,8 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | [Evaluation Datasets Plan](docs/evaluation-datasets-plan.md) | 350 Langfuse dataset items: targets, schema, scorers, determinism protocol, build order |
 | [API Reference](docs/api.md) | Endpoints grouped by what they process, conventions, schemas, examples, decisions for mentor approval |
 | [Codebase Guide](docs/codebase-guide.md) | Every Python file, how they import each other, startup and a request traced file by file, patterns, reviewer questions |
+| [Component Reference](docs/component-reference.md) | How each agent (A1–A8), service, tool, retrieval step and guardrail does its work, with real outputs from the code |
+| [ADRs](docs/adr) | ADR-001 orchestration and ADR-002 policy conflicts (drafts), ADR-003 API design, ADR-004 LLM model (gpt-5-mini) |
 | [Code Review Log](docs/review-log.md) | Open review findings with reproductions (`tests/test_review_findings.py`), proposed fixes and decisions |
 | [Prompt Engineering Framework](docs/prompt-engineering.md) | Technique per LLM call, prompt anatomy, versioning, injection defence |
 | [Architecture page](docs/architecture/index.html) | Animated architecture and workflow, six question walkthroughs |
@@ -75,7 +78,7 @@ src/friis/
   api/             interface: app factory, deps, middleware, errors, routers/
   services/        application: QueryService
   orchestration/   LangGraph StateGraph (Sprint 5)
-  agents/          A1-A7 nodes · budgets.py
+  agents/          A1-A8 nodes · budgets.py
   prompts/         versioned prompt templates (<id>.v<n>.yaml)
   tools/           deterministic tools
   escalation/      triggers E1-E9, ticket repository
@@ -91,7 +94,7 @@ tests/
 Requires [uv](https://docs.astral.sh/uv/) and Docker.
 
 ```bash
-cp .env.example .env
+cp .env.example .env                         # add OPENAI_API_KEY for gpt-5-mini (used from Sprint 5)
 uv sync --extra ui --extra observability     # install
 uv run pre-commit install                    # ruff, mypy, gitleaks on every commit
 uv run pytest                                # run tests

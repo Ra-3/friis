@@ -2,28 +2,28 @@
 
 Tracker Task 13 · Sprint 3 · Oct 31, 2026
 
-FRIIS uses the LLM for judgement only: classifying a question, choosing a query template, rewriting a weak search, checking duties, writing the cited answer and verifying it as an independent checker. Numbers, limits, tiers, approvers and escalation decisions come from code. This document says which prompting technique each call uses and why, how prompts are written, versioned and tested, and how they are protected from injection.
+FRIIS uses the LLM, OpenAI gpt-5-mini ([ADR-004](adr/ADR-004-llm-model.md)), for judgement only: classifying a question, choosing a query template, rewriting a weak search, checking duties, writing the cited answer and verifying it as an independent checker. Numbers, limits, tiers, approvers and escalation decisions come from code. This document says which prompting technique each call uses and why, how prompts are written, versioned and tested, and how they are protected from injection.
 
 Prompts live in [`src/friis/prompts/`](../src/friis/prompts/) as `<prompt_id>.v<n>.yaml`. They are loaded and validated by `friis.prompts.load_prompts()` and tested in [`tests/test_prompts.py`](../tests/test_prompts.py).
 
 ## 1. Technique per call
 
-| Prompt | Agent · node | Technique | Why this technique | Tier · temp · max out |
+| Prompt | Agent · node | Technique | Why this technique | Tier · max out (all gpt-5-mini) |
 | --- | --- | --- | --- | --- |
-| `a2_intent_classifier.v2` | A2 · `classify_intent`, after the routing rules | **Few-shot** classification (6 labelled examples) with constrained JSON labels and entity extraction; rule hints are passed in as a floor | Routing accuracy ≥ 95% (SLO 15) needs worked examples at the route boundaries; entities fill A1's plan template without another call; no chain of thought, so it stays under 0.3 s | router · 0 · 150 |
-| `a4_template_selector.v1` | A4 · `query_portfolio` | **Few-shot tool selection** (function-calling style) over the allow-listed SQL templates | The model picks a template and fills parameters; examples teach the parameter format; it never writes SQL | router · 0 · 150 |
-| `a3_query_rewriter.v1` | A3 · `retrieve_policy` | **Zero-shot** query reformulation with domain vocabulary | Called at most once, only on thin recall; a short instruction is enough | router · 0 · 100 |
-| `a6_compliance_check.v1` | A6 · `validate_compliance` | **Zero-shot rubric extraction** with the conflict register (P1–P7) as context | Matches clauses against known conflicts instead of discovering them; cites every item | router · 0 · 300 |
-| `a1_answer_writer.v1` | A1 · `draft_answer` | **One-shot grounded generation**: delimited evidence, one citation-format exemplar, claim-level JSON | Source attribution must be 100% (SLO 10); claim-level output lets reflection check each claim | writer · 0 · 600 |
-| `a8_answer_verifier.v1` | A8 · `verify_answer` | **Maker–checker critique**: a zero-shot rubric applied by an agent that did not write the draft, given code-check facts (ungrounded numbers, missing citations) that it cannot overrule | Faithfulness ≥ 80% (SLO 1); an independent checker catches what a self-review misses, the four-eyes control used in finance | writer · 0 · 250 |
+| `a2_intent_classifier.v2` | A2 · `classify_intent`, after the routing rules | **Few-shot** classification (6 labelled examples) with constrained JSON labels and entity extraction; rule hints are passed in as a floor | Routing accuracy ≥ 95% (SLO 15) needs worked examples at the route boundaries; entities fill A1's plan template without another call; no chain of thought, so it stays under 0.3 s | router · 150 |
+| `a4_template_selector.v1` | A4 · `query_portfolio` | **Few-shot tool selection** (function-calling style) over the allow-listed SQL templates | The model picks a template and fills parameters; examples teach the parameter format; it never writes SQL | router · 150 |
+| `a3_query_rewriter.v1` | A3 · `retrieve_policy` | **Zero-shot** query reformulation with domain vocabulary | Called at most once, only on thin recall; a short instruction is enough | router · 100 |
+| `a6_compliance_check.v1` | A6 · `validate_compliance` | **Zero-shot rubric extraction** with the conflict register (P1–P7) as context | Matches clauses against known conflicts instead of discovering them; cites every item | router · 300 |
+| `a1_answer_writer.v1` | A1 · `draft_answer` | **One-shot grounded generation**: delimited evidence, one citation-format exemplar, claim-level JSON | Source attribution must be 100% (SLO 10); claim-level output lets reflection check each claim | writer · 600 |
+| `a8_answer_verifier.v1` | A8 · `verify_answer` | **Maker–checker critique**: a zero-shot rubric applied by an agent that did not write the draft, given code-check facts (ungrounded numbers, missing citations) that it cannot overrule | Faithfulness ≥ 80% (SLO 1); an independent checker catches what a self-review misses, the four-eyes control used in finance | writer · 250 |
 
 Not used, and why:
 
 | Technique | Decision |
 | --- | --- |
-| Visible chain of thought | Not used on router calls (latency, tokens). Reasoning is recorded as node outputs in the trace, not as free text. |
+| Visible chain of thought | Not used. gpt-5-mini reasons internally at minimal effort and does not return that reasoning; what each node decided is recorded as its output in the trace. |
 | ReAct loops (think → act → observe, repeated) | Not used. The graph decides control flow; agents get one bounded tool step each, so loops cannot burn tokens. |
-| Self-consistency (sample n, vote) | Not used: it multiplies cost by n. Temperature 0 and deterministic tools give stable answers. |
+| Self-consistency (sample n, vote) | Not used: it multiplies cost and latency by n. Rules, strict schemas and deterministic tools keep the facts stable even though gpt-5-mini cannot run at temperature 0. |
 | Fine-tuning | Out of scope for the capstone; few-shot examples and retrieval cover the need. |
 
 ## 2. Anatomy of a prompt file
@@ -34,7 +34,7 @@ version: 1                        # bump to change behaviour; never edit a relea
 agent: a2_intent_classifier       # must match an agent in config/agents.yaml
 technique: Few-shot classification …
 model_tier: router                # must match the agent's tier
-temperature: 0
+temperature: 0                    # not sent: gpt-5-mini accepts only 1 (CR-13)
 max_output_tokens: 120            # must fit the agent's budget
 variables: [question, user_role]  # must equal the {placeholders} in user_template
 system: |                         # role, rules in priority order, refusal rules
@@ -68,14 +68,14 @@ Writing rules:
 
 ## 4. Determinism settings
 
-Prompts are written so the same input gives the same output (SLO 20, repeatability ≥ 98%).
+Prompts are written so the same input gives the same facts (SLO 20, repeatability ≥ 98%). On gpt-5-mini the wording can still vary between runs.
 
 | Setting | Rule |
 | --- | --- |
-| Decoding | `temperature: 0` in every prompt file (tested); fixed seed where the provider supports it; pinned model snapshot IDs per release |
-| Output | A JSON schema per prompt, validated with Pydantic; invalid JSON counts as a failed step (one retry, then E9) |
+| Model and decoding | gpt-5-mini pinned to the snapshot `gpt-5-mini-2025-08-07`, reasoning effort `minimal`. It accepts only its default temperature, so decoding cannot be made greedy; the `temperature: 0` in every prompt file (checked by a test) must not be sent (CR-13) |
+| Output | A JSON schema per prompt, sent as a strict schema (Structured Outputs) and validated again with Pydantic; invalid JSON counts as a failed step (one retry, then E9) |
 | Labels | Closed enums (routes, intents, risk levels, verdicts), never free text |
-| Code before model | Routing rules run before A2; `check_numbers` and citation checks run before A8, and A8 cannot overrule them |
+| Code before model | Routing rules run before A2; `ungrounded_numbers` and citation checks run before A8, and A8 cannot overrule them |
 | Plans | One plan template per intent; the model fills slots (entities), it does not invent steps |
 | Versions | The prompt key (`a2_intent_classifier.v2`) is logged in every trace and part of the answer-cache key |
 

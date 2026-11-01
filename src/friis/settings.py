@@ -22,10 +22,11 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
     cors_origins: list[str] = ["http://localhost:8501"]
 
-    # Provider and models are chosen in the Sprint 2 ADR.
-    llm_provider: str | None = None
-    classifier_model: str | None = None
-    writer_model: str | None = None
+    # LLM (ADR-004): every LLM call goes to OpenAI gpt-5-mini, pinned to its snapshot.
+    # Both tiers use it. The embedding model is not chosen yet.
+    llm_provider: str = "openai"
+    classifier_model: str = "gpt-5-mini-2025-08-07"
+    writer_model: str = "gpt-5-mini-2025-08-07"
     embedding_model: str | None = None
 
 

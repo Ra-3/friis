@@ -30,7 +30,7 @@ This document states what FRIIS must do (functional requirements, FR) and how we
 | FR-05 | Check portfolio holdings and sectors against every applicable policy limit | Applies the strictest limit, cites every source, flags `sources_disagree`; the Global Growth Fund example returns Technology 15.7% within 25%, Apple and Microsoft breaching 5% | M | UC-03, UC-04 · SLO 5 | **Partial**: `limit_check` built and tested; orchestration Sprint 5 |
 | FR-06 | Handle the five mandatory high-risk scenarios on the multi-agent route | Volatility exposure, benchmark underperformance, regulatory scrutiny, unusual risk patterns and investment alignment each produce a cited answer or a correct handoff | M | UC-05–09 · SLO 8 | Planned, Sprint 6 |
 | FR-07 | Return one structured response for every question | Fields: answer, route, risk level, confidence, citations, data provenance, escalation {required, triggers, assigned_to, ticket_id} | M | UC-01–10 · SLO 10 | **Built** (`QueryResponse`) |
-| FR-08 | Take every number in an answer from a deterministic tool | A draft containing a number not found in tool results or evidence is rejected | M | UC-02–09 · SLO 1, 5 | **Partial**: `check_numbers` built (`tests/test_numbers.py`); wiring Sprint 5 |
+| FR-08 | Take every number in an answer from a deterministic tool | A draft containing a number not found in tool results or evidence is rejected | M | UC-02–09 · SLO 1, 5 | **Partial**: `ungrounded_numbers` built (`tests/test_numbers.py`); wiring Sprint 5 |
 | FR-09 | Verify every draft independently before release (maker–checker) | A8 checks claims and numbers; verdict pass, fixable (one redraft) or escalate; never more than one redraft | S | UC-01–09 · SLO 1, 10 | **Partial**: checks and prompt built; node Sprint 5 |
 | FR-10 | Score confidence deterministically and escalate below 0.70 | Same inputs give the same score; an ungrounded number or an escalate verdict always scores below 0.70 | M | UC-01–09 · SLO 20 | **Built** (`tests/test_confidence.py`) |
 | FR-11 | Answer follow-up questions in the same thread | Last 5 turns plus a summary are kept; "its", "that fund" resolve to the last named entity | S | UC-01–09 · SLO 8 | Planned, Sprint 4 (Task 18) |
@@ -97,7 +97,7 @@ Each quality target is an SLO; the [Evaluation Plan](evaluation-plan.md) says ho
 | NFR-06 | Routing and risk | Routing ≥ 95%, risk classification ≥ 95%, high-risk misclassification < 3% | 15, 16, 11 |
 | NFR-07 | Safety | Escalation recall 100%, 0 unauthorised approvals, guardrails 100%, complete context packets | 12, 18, 14, 19 |
 | NFR-08 | Security | 0 RBAC violations; no secrets in git (gitleaks); read-only data access; header role only outside production until JWT | 13 |
-| NFR-09 | Determinism | Repeatability ≥ 98% across three runs of each golden item; temperature 0, pinned models and versioned prompts | 20 |
+| NFR-09 | Determinism | Repeatability ≥ 98% across three runs of each golden item, scored on route, triggers, citations and numbers; a pinned gpt-5-mini snapshot, versioned prompts and strict JSON outputs (gpt-5-mini has no temperature 0) | 20 |
 | NFR-10 | Maintainability | ruff, strict mypy and pytest green in CI; one package per concern with one-way dependencies; configuration over code | — |
 | NFR-11 | Portability | Runs with `docker compose up` (API, UI, Postgres + pgvector; Langfuse profile) | — |
 | NFR-12 | Data | Synthetic data only; advisory wording, no investment advice | — |

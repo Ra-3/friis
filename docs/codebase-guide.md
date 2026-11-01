@@ -2,7 +2,7 @@
 
 How the Python code is laid out, how each file is wired to the others, and why · Nov 1, 2026
 
-Today FRIIS is a working FastAPI service with deterministic domain code behind it. Twelve endpoints are live, 105 tests pass (96% line coverage), and ruff and strict mypy are clean. The LangGraph agent graph is not wired in yet: `POST /api/v1/queries` always fails closed and opens an E9 ticket for a human analyst. Several modules the graph will use (routing, ranking, number grounding, confidence) are built and unit-tested but not yet called by any endpoint. Known defects found in review are in the [Code Review Log](review-log.md).
+Today FRIIS is a working FastAPI service with deterministic domain code behind it. Twelve endpoints are live, 105 tests pass (96% line coverage), and ruff and strict mypy are clean. The LangGraph agent graph is not wired in yet: `POST /api/v1/queries` always fails closed and opens an E9 ticket for a human analyst. Several modules the graph will use (routing, ranking, number grounding, confidence) are built and unit-tested but not yet called by any endpoint. No code calls an LLM yet; once the graph lands, `POST /api/v1/queries` is the only endpoint that reaches it (OpenAI gpt-5-mini, [ADR-004](adr/ADR-004-llm-model.md)). Known defects found in review are in the [Code Review Log](review-log.md); how each agent and component does its work, step by step, is in the [Component Reference](component-reference.md).
 
 ## 1. Layout
 
@@ -126,13 +126,13 @@ Left out of the drawing to keep it readable:
 
 Error paths: a bad body or role goes to `errors.validation_error` (422 problem JSON). Unknown or already-decided tickets raise `TicketNotFoundError` or `TicketAlreadyDecidedError`, mapped to 404 or 409. Anything unexpected goes to `errors.unexpected`: 500, no partial answer, no stack trace, logged with the request ID.
 
-When the graph lands, only step 5 changes: `QueryService.answer` runs the LangGraph workflow instead of escalating. No route or schema changes.
+When the graph lands, only step 5 changes: `QueryService.answer` runs the LangGraph workflow instead of escalating. No route or schema changes. Step 5 is also the only place a request can reach the LLM: the graph's agent nodes call gpt-5-mini through the LLM client, and no file under `api/` imports that client. The other eleven endpoints never get past their router's call into domain code or the ticket repository.
 
 ## 5. Configuration and data files
 
 | File | Read by | Holds |
 | --- | --- | --- |
-| `.env` (from `.env.example`) | `settings.py` | `FRIIS_*` settings, Langfuse keys; never committed |
+| `.env` (from `.env.example`) | `settings.py`; the OpenAI SDK (Sprint 4) | `FRIIS_*` settings including the model IDs (`gpt-5-mini-2025-08-07`), `OPENAI_API_KEY`, Langfuse keys; never committed |
 | `config/policy_limits.yaml` | `policy.py` → tools, triggers, `/policy` | Limits, tiers, approval bands, triggers, each with its source clause |
 | `config/agents.yaml` | `agents/budgets.py` | Per-agent caps on steps, LLM calls, tool calls, tokens, timeouts (A1–A8) |
 | `config/glossary.yaml` | `retrieval/query.py` | 15 synonym groups, 4 portfolio aliases, 9 document hints |
@@ -184,6 +184,8 @@ When the graph lands, only step 5 changes: `QueryService.answer` runs the LangGr
 | What happens when I ask a question? | Today it always escalates with E9 and returns a ticket ID; the table in section 4 traces every file | `services/query_service.py` |
 | Why an app factory? | So tests create isolated apps, and settings can be injected | `api/app.py` |
 | Where is the business logic? | In plain functions under `tools/` and `escalation/`; routers only validate and delegate | `tools/limit_check.py` |
+| Which endpoints call the LLM? | Only `POST /api/v1/queries`, and only indirectly: route → `QueryService` → graph → agent nodes → LLM client → OpenAI gpt-5-mini. Today none does, because the graph is not built | [API Reference §1.1](api.md#11-which-endpoints-talk-to-the-llm) |
+| Which model, and is it deterministic? | gpt-5-mini, pinned to its snapshot. It is a reasoning model and accepts only its default temperature, so repeatability comes from rules, strict schemas, code checks, the confidence formula and the cache; SLO 20 compares facts, not wording | [ADR-004](adr/ADR-004-llm-model.md), CR-13 |
 | How do you test without a database or LLM? | Domain functions are pure; the API is tested with `TestClient` and the in-memory repository | `tests/test_api.py` |
 | How is authentication done? | It isn't yet. The `X-FRIIS-Role` header defaults to the least-privileged role and must not leave local or staging; JWT in Sprint 8 | `api/deps.py`, ADR-003 |
 | How do you stop the LLM inventing numbers? | Tools compute every figure; `ungrounded_numbers` rejects numbers no source contains; confidence is capped when that happens | `guardrails/numbers.py`, `agents/confidence.py` |
