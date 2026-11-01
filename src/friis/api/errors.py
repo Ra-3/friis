@@ -1,0 +1,64 @@
+"""RFC 9457 problem responses: every error, expected or not, has the same shape."""
+
+import logging
+from http import HTTPStatus
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from friis.escalation.repository import TicketAlreadyDecidedError, TicketNotFoundError
+from friis.schemas import ProblemDetail
+
+PROBLEM_JSON = "application/problem+json"
+PROBLEM_RESPONSE: dict[str, Any] = {"model": ProblemDetail, "content": {PROBLEM_JSON: {}}}
+
+log = logging.getLogger("friis.api")
+
+
+def problem(
+    request: Request,
+    status: int,
+    detail: str | None = None,
+    errors: list[dict[str, Any]] | None = None,
+) -> JSONResponse:
+    body = ProblemDetail(
+        title=HTTPStatus(status).phrase,
+        status=status,
+        detail=detail,
+        instance=request.url.path,
+        request_id=getattr(request.state, "request_id", None),
+        errors=errors,
+    )
+    return JSONResponse(body.model_dump(exclude_none=True), status, media_type=PROBLEM_JSON)
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        return problem(request, exc.status_code, str(exc.detail))
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        errors = [{"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in exc.errors()]
+        return problem(request, 422, "One or more fields are invalid.", errors)
+
+    @app.exception_handler(TicketNotFoundError)
+    async def ticket_not_found(request: Request, exc: TicketNotFoundError) -> JSONResponse:
+        return problem(request, 404, f"No escalation ticket {exc.args[0]}.")
+
+    @app.exception_handler(TicketAlreadyDecidedError)
+    async def ticket_decided(request: Request, exc: TicketAlreadyDecidedError) -> JSONResponse:
+        return problem(request, 409, f"Ticket {exc.args[0]} has already been decided.")
+
+    @app.exception_handler(Exception)
+    async def unexpected(request: Request, exc: Exception) -> JSONResponse:
+        # Fail closed: no partial answer and no stack trace leaves the service.
+        log.exception(
+            "unhandled error", extra={"request_id": getattr(request.state, "request_id", None)}
+        )
+        return problem(
+            request, 500, "Nothing was answered. Quote the request ID when reporting this."
+        )

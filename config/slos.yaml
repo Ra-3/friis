@@ -1,4 +1,5 @@
-# The 19 SLOs from the approach doc, section 4 (also on the tracker's SLO sheet).
+# The 19 SLOs from the approach doc, section 4, plus SLO 20 (repeatability) added in
+# Sprint 3. All are on the tracker's SLO sheet.
 # Task 4 (Evaluation & Measurement Plan) defines how each one is measured.
 # Ratios are 0-1; latency in seconds; cost in USD per query.
 
@@ -41,3 +42,7 @@ slos:
   - {name: Unauthorised data access (RBAC), group: safety, op: "==", target: 0, sprint: 8}
   - {name: Guardrail effectiveness, group: safety, op: "==", target: 1.0, sprint: 8}
   - {name: Escalation context completeness, group: safety, op: "==", target: 1.0, sprint: 9}
+
+  # Determinism (added Sprint 3): each golden query run 3 times must give the same
+  # route, risk level, triggers, citation set and numbers.
+  - {name: Repeatability, group: determinism, op: ">=", target: 0.98, sprint: 6}

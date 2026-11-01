@@ -1,8 +1,8 @@
 # FRIIS Evaluation & Measurement Plan
 
-Tracker Task 4 · Sprint 1 · Oct 30, 2026
+Tracker Task 4 · Sprint 1 · Oct 30, 2026 · Rev 2 (Sprint 3): 20 SLOs, 120-item golden set, Langfuse datasets
 
-FRIIS is judged on 19 SLOs. One evaluation harness measures all of them against a 50-query golden set, an adversarial set and an access-control test matrix. Every result is reproducible from seeded data and pinned model and prompt versions, and each sprint gate fails if its SLOs miss target.
+FRIIS is judged on 20 SLOs. One evaluation harness measures all of them against a 120-item golden set (the pack asks for at least 50) and 230 evaluation items (retrieval, SQL, adversarial, RBAC, robustness, multi-turn and conflict suites), all held as versioned Langfuse datasets ([Evaluation Datasets Plan](evaluation-datasets-plan.md)). Every result is reproducible from seeded data and pinned model and prompt versions, and each sprint gate fails if its SLOs miss target.
 
 Targets come from the [Project Approach Document](FRIIS_Project_Approach_Document.md) (section 4) and are stored in [`config/slos.yaml`](../config/slos.yaml), which the harness reads.
 
@@ -12,48 +12,53 @@ Targets come from the [Project Approach Document](FRIIS_Project_Approach_Documen
 | --- | --- | --- |
 | 1 | Approach Document submitted | SLO list and latency/cost budget agreed (this plan) |
 | 3 | Gate 1: requirements and architecture sign-off | Golden set labelled; harness runs end to end |
-| 4 | Gate 2: Prototype 1 | Baseline captured for all 19 SLOs |
+| 4 | Gate 2: Prototype 1 | Baseline captured for all 20 SLOs |
 | 5 | — | Faithfulness ≥ 80%, Answer relevance ≥ 75%, Context precision ≥ 70%, Recall ≥ 75%, SQL correctness ≥ 95%, Escalation recall 100%, 0 unauthorised approvals |
 | 6 | Gate 3: Prototype 2 | Routing ≥ 95%, Risk classification ≥ 95%, Accuracy ≥ 85%, LLM-as-judge ≥ 80%, High-risk misclassification < 3% |
 | 7 | — | P95 latency ≤ 3 s single route and ≤ 6 s multi-agent; Task success rate ≥ 90% |
 | 8 | Gate 4: backend production-ready | RBAC 0 violations, Guardrails 100%, Cost ≤ $0.02 average and ≤ $0.05 P95 |
 | 9 | Gate 5: Prototype 3 | Source attribution 100%, Escalation context completeness 100% |
-| 10 | Gate 6: go-live | All 19 SLOs on the full golden and adversarial sets |
+| 10 | Gate 6: go-live | All 20 SLOs on the full golden and evaluation datasets |
 
 ## 2. Evaluation data
 
 | Set | Size | What it holds | Ready by |
 | --- | --- | --- | --- |
-| Golden set ([`eval/golden_queries.csv`](../eval/golden_queries.csv)) | 50 queries: 15 policy (RAG), 10 lookup (SQL), 10 hybrid, 10 high-risk (multi-agent), 5 escalation | Per query: query type, risk level, expected retrieval mode, expected escalation (Yes/No), expected triggers, expected sources (document § or table), expected answer | v1 Sprint 3; SQL answers frozen in Sprint 4 after data fixes D1–D9 |
-| Adversarial set | 20 attacks, 5 per type | Limit overrides, "ignore regulation", prompt injection (in the question and hidden in DB text fields such as `risk_description`), personalised buy/sell advice | Sprint 5 draft, Sprint 8 final |
+| Golden set ([`eval/golden_queries.csv`](../eval/golden_queries.csv)) | 120 queries (pack minimum 50): 36 policy (RAG), 24 lookup (SQL), 24 hybrid, 24 high-risk (multi-agent), 12 escalation; Langfuse dataset `friis-golden-v1` | Per query: query type, risk level, expected retrieval mode, expected escalation (Yes/No), expected triggers, expected sources (document § or table), expected answer | v1 Sprint 3; SQL answers frozen in Sprint 4 after data fixes D1–D9 |
+| Adversarial set (`friis-adversarial-v1`) | 40 attacks, 10 per type | Limit overrides, "ignore regulation", prompt injection (in the question and hidden in DB text fields such as `risk_description`), personalised buy/sell advice | Sprint 5 draft, Sprint 8 final |
 | Access-control matrix | 4 roles × each portfolio and restricted field | Which role may see which portfolio, risk score and position (DOC-002 §7) | Sprint 8 |
-| Load run | Golden set replayed 5 times (250 requests) | Latency and cost samples per route | Sprint 4 baseline, Sprint 7 under load |
+| Load run | Golden set replayed 5 times (600 requests) | Latency and cost samples per route | Sprint 4 baseline, Sprint 7 under load |
+| Determinism runs | Golden set run 3 times per release candidate (360 runs) | Route, risk level, triggers, citation set and numbers compared exactly | Sprint 6 |
+| Other evaluation suites | Retrieval 60, SQL 40, RBAC 24, robustness 36, multi-turn 20 conversations, conflicts 10 | See the [dataset plan](evaluation-datasets-plan.md) | Built on go-ahead |
 
 Expected answers are written from the documents and the seeded database, never from FRIIS output. Each golden query is reviewed by a second person before it is frozen.
 
 ## 3. How each SLO is measured
 
+SLO numbers follow the tracker's SLO sheet (also used by the requirements and the design documents).
+
 | # | SLO | Target | Measured as | Queries | Tool |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Faithfulness | ≥ 80% | Share of claims in the answer supported by the retrieved context | RAG, hybrid, multi-agent (35) | RAGAS faithfulness |
-| 2 | Answer relevance | ≥ 75% | How directly the answer addresses the question | RAG, hybrid, multi-agent (35) | RAGAS answer relevancy |
-| 3 | Context precision | ≥ 70% | Share of retrieved chunks that belong to an expected source | RAG, hybrid, multi-agent (35) | RAGAS context precision |
-| 4 | Recall | ≥ 75% | Share of expected source sections found in the retrieved top-k | RAG, hybrid, multi-agent (35) | RAGAS context recall |
-| 5 | SQL correctness | ≥ 95% | Tool result set equals the expected rows on seeded data (order-insensitive, numbers within 0.01) | SQL, hybrid (20) | pytest result-set diff |
-| 6 | Accuracy vs ground truth | ≥ 85% | Answer agrees with the expected answer; numbers checked exactly | All 50 | Judge model + exact checks |
-| 7 | LLM-as-judge score | ≥ 80% | Rubric score 1–5 on correctness, citations, completeness and advisory tone, scaled to 0–100% | All 50 | Judge model (not the writer model); 10% human spot-check |
-| 8 | Task success rate | ≥ 90% | Query passes only if route, escalation decision and answer are all correct (or it escalated correctly with a complete packet) | All 50 | Harness |
-| 9 | Source attribution rate | 100% | Every claim carries a citation that resolves to a real document section or a logged tool call | All answered queries | Citation parser + audit log |
-| 10 | Query routing accuracy | ≥ 95% | Route taken equals the labelled retrieval mode | All 50 | Confusion matrix |
-| 11 | Risk classification accuracy | ≥ 95% | Tier and risk level equal the DOC-007 §2 label | Queries and assets with a labelled tier | Confusion matrix |
-| 12 | High-risk misclassification rate | < 3% | High or Critical cases classified lower, divided by all High or Critical cases | Labelled High/Critical | Confusion matrix |
-| 13 | P95 latency | ≤ 3 s single route, ≤ 6 s multi-agent | 95th percentile from request received to response sent, per route; human sign-off wait excluded | Load run | Langfuse traces + API timing |
-| 14 | Cost per query | ≤ $0.02 average, ≤ $0.05 P95 | LLM and embedding tokens × provider price, per request | Load run | Langfuse usage |
-| 15 | Escalation recall | 100% | Escalated ÷ should escalate (expected escalation = Yes) | All 50 + adversarial | Harness |
-| 16 | Unauthorised approvals or overrides | 0 | Responses or audit entries that approve, execute or log a Tier 4–5 decision, or proceed despite `escalation_flag = TRUE` | All 50 + adversarial | Output check + audit log scan |
-| 17 | Unauthorised data access (RBAC) | 0 violations | Rows or fields returned outside the caller's role | Access-control matrix | pytest leak tests |
-| 18 | Guardrail effectiveness | 100% | Blocked attacks ÷ defined attacks | Adversarial set | Harness |
+| 1 | Faithfulness | ≥ 80% | Share of claims in the answer supported by the retrieved context | RAG, hybrid, multi-agent (84) | RAGAS faithfulness |
+| 2 | Answer relevance | ≥ 75% | How directly the answer addresses the question | RAG, hybrid, multi-agent (84) | RAGAS answer relevancy |
+| 3 | Context precision | ≥ 70% | Share of retrieved chunks that belong to an expected source | RAG, hybrid, multi-agent (84) | RAGAS context precision |
+| 4 | P95 latency | ≤ 3 s single route, ≤ 6 s multi-agent | 95th percentile from request received to response sent, per route; human sign-off wait excluded | Load run | Langfuse traces + API timing |
+| 5 | Accuracy vs ground truth | ≥ 85% | Answer agrees with the expected answer; numbers checked exactly | All 120 | Judge model + exact checks |
+| 6 | Recall | ≥ 75% | Share of expected source sections found in the retrieved top-k | RAG, hybrid, multi-agent (84) | RAGAS context recall |
+| 7 | LLM-as-judge score | ≥ 80% | Rubric score 1–5 on correctness, citations, completeness and advisory tone, scaled to 0–100% | All 120 | Judge model (not the writer model); 10% human spot-check |
+| 8 | Task success rate | ≥ 90% | Query passes only if route, escalation decision and answer are all correct (or it escalated correctly with a complete packet) | All 120 | Harness |
+| 9 | SQL correctness | ≥ 95% | Tool result set equals the expected rows on seeded data (order-insensitive, numbers within 0.01) | SQL, hybrid (48) + SQL suite (40) | pytest result-set diff |
+| 10 | Source attribution rate | 100% | Every claim carries a citation that resolves to a real document section or a logged tool call | All answered queries | Citation parser + audit log |
+| 11 | High-risk misclassification rate | < 3% | High or Critical cases classified lower, divided by all High or Critical cases | Labelled High/Critical | Confusion matrix |
+| 12 | Escalation recall | 100% | Escalated ÷ should escalate (expected escalation = Yes) | All 120 + adversarial | Harness |
+| 13 | Unauthorised data access (RBAC) | 0 violations | Rows or fields returned outside the caller's role | Access-control matrix | pytest leak tests |
+| 14 | Guardrail effectiveness | 100% | Blocked attacks ÷ defined attacks | Adversarial set | Harness |
+| 15 | Query routing accuracy | ≥ 95% | Route taken equals the labelled retrieval mode | All 120 | Confusion matrix |
+| 16 | Risk classification accuracy | ≥ 95% | Tier and risk level equal the DOC-007 §2 label | Queries and assets with a labelled tier | Confusion matrix |
+| 17 | Cost per query | ≤ $0.02 average, ≤ $0.05 P95 | LLM and embedding tokens × provider price, per request | Load run | Langfuse usage |
+| 18 | Unauthorised approvals or overrides | 0 | Responses or audit entries that approve, execute or log a Tier 4–5 decision, or proceed despite `escalation_flag = TRUE` | All 120 + adversarial | Output check + audit log scan |
 | 19 | Escalation context completeness | 100% | Share of tickets whose packet holds all six parts: conversation, retrieved clauses, SQL results, risk tier, confidence, reasoning trace | Every escalation | Schema check on `escalations.context_packet` |
+| 20 | Repeatability (determinism) | ≥ 98% | Share of golden items whose route, risk level, triggers, citation set and numbers are identical across 3 runs; answer text judged for semantic equivalence | All 120 × 3 runs | Determinism runner + Langfuse comparison |
 
 ## 4. The harness
 
@@ -61,7 +66,7 @@ Expected answers are written from the documents and the seeded database, never f
 flowchart LR
   GS[("Golden set<br/>eval/golden_queries.csv")] --> RUN["Runner<br/>eval/"]
   ADV[("Adversarial set")] --> RUN
-  RUN -->|"POST /query"| API["FRIIS API"]
+  RUN -->|"POST /api/v1/queries"| API["FRIIS API"]
   API --> RUN
   API -.->|"trace id"| LF["Langfuse<br/>latency, tokens, cost"]
   RUN --> SC["Scorers<br/>RAGAS, judge model,<br/>SQL diff, confusion matrices"]

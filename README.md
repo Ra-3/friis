@@ -6,59 +6,82 @@ All data is synthetic. FRIIS is advisory only and gives no investment advice.
 
 ## Status
 
-Sprint 1 (documentation), Tracker Tasks 1–5:
+Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, project board not started. Sprint 3 (Foundation) in progress, worked ahead of its 4–5 Nov dates.
 
-| Task | Deliverable |
-| --- | --- |
-| 1–2 Project Approach, Use Case & Success Definition | [Project Approach Document](docs/FRIIS_Project_Approach_Document.md) |
-| 3 Initial System Blueprint | [Blueprint](docs/blueprint.md) |
-| 4 Evaluation & Measurement Plan | [Evaluation plan](docs/evaluation-plan.md) |
-| 5 Project Setup Readiness | This repository: Docker Compose, pre-commit, CI, [contributing guide](CONTRIBUTING.md) |
+| Task | Deliverable | State |
+| --- | --- | --- |
+| 1–2 Project Approach, Use Case & Success Definition | [Project Approach Document](docs/FRIIS_Project_Approach_Document.md) ([PDF](docs/pdf/FRIIS_Project_Approach_Document.pdf)) | Done |
+| 3 Initial System Blueprint | [Blueprint](docs/blueprint.md) ([PDF](docs/pdf/FRIIS_Blueprint.pdf)) | Done |
+| 4 Evaluation & Measurement Plan | [Evaluation plan](docs/evaluation-plan.md) ([PDF](docs/pdf/FRIIS_Evaluation_Plan.pdf)) | Done |
+| 5 Project Setup Readiness | Docker Compose, pre-commit, CI, [contributing guide](CONTRIBUTING.md) | Done (`docker compose up` not yet run) |
+| 6 High Level Architecture Diagram | [Animated architecture page](docs/architecture/index.html) ([PDF](docs/architecture/FRIIS_Solution_Architecture_Diagrams.pdf)) | Done |
+| 7 ADRs | [ADR-001](docs/adr/ADR-001-orchestration-framework.md), [ADR-002](docs/adr/ADR-002-policy-conflicts.md) drafts; [ADR-003 API design](docs/adr/ADR-003-api-design.md) accepted | In progress |
+| 10–11 Detailed Solution Design, Query Categories | [Solution Architecture](docs/solution-architecture.md) ([PDF](docs/pdf/FRIIS_Solution_Architecture.pdf)) | Done |
+| 13 Prompt Engineering Framework | [Framework](docs/prompt-engineering.md) ([PDF](docs/pdf/FRIIS_Prompt_Engineering.pdf)) and [versioned prompts](src/friis/prompts) | Done |
+| 14 FastAPI Service Setup | [API Reference](docs/api.md) ([PDF](docs/pdf/FRIIS_API_Reference.pdf)): 12 live endpoints | Done |
+| 9 Use case specification & SLO definition | [Requirements](docs/requirements.md) ([PDF](docs/pdf/FRIIS_Requirements.pdf)): 34 FRs, 12 NFRs, 20 SLOs | In progress |
+| 12 Evaluation dataset & test strategy | Golden set 10 of 120 ([`eval/`](eval)); [dataset plan](docs/evaluation-datasets-plan.md) | In progress |
 
 | Part | State |
 | --- | --- |
-| Policy limits in config, each tagged with its source clause | Done ([`config/policy_limits.yaml`](config/policy_limits.yaml)) |
-| Deterministic tools: `risk_tier`, `limit_check`, `approval_route`, `sql_query` | Done, tested |
-| Escalation triggers E1–E9 | Done, tested |
-| REST API (`/health`, `POST /query`) | Contract in place; `/query` fails closed (escalates everything) until the agent graph exists |
-| Database schema (core 5 tables + extensions) and starter data | Written ([`db/init`](db/init)); not yet run against Postgres |
-| Docker Compose: API, UI, Postgres + pgvector, Langfuse (profile) | Written and validated; `docker compose up` not yet run |
-| pre-commit (ruff, mypy strict, gitleaks) and GitLab CI | Done |
-| Chat UI | Minimal Streamlit client |
-| SLO targets | Done ([`config/slos.yaml`](config/slos.yaml)) |
-| Golden set | 10 of 50 queries ([`eval/`](eval)) |
-| Document ingestion, retrieval, agents, LangGraph workflow, guardrails, tracing | Not started |
-| Data generator fixes D1–D9 | Sprint 4 |
+| FastAPI service: app factory, `/api/v1` routers, RFC 9457 errors, request IDs, CORS, escalation ticket queue | Done, tested; `/api/v1/queries` fails closed (E9 ticket) until the agent graph exists |
+| Deterministic tools `risk_tier`, `limit_check`, `approval_route`, `sql_query` (also exposed at `/api/v1/tools/*`) | Done, tested |
+| Escalation triggers E1–E9; ticket store (in-memory, Postgres in Sprint 5) | Done, tested |
+| Agent budgets (steps, LLM calls, tool calls, tokens) in [`config/agents.yaml`](config/agents.yaml) | Done, tested; enforced by the graph from Sprint 5 |
+| Versioned prompts for every LLM call (A8 verifier, A2 v2 with entities) | Done, tested |
+| Deterministic building blocks: rules-then-model router, rank fusion + MMR + small-to-big + corrective grade, numeric grounding check, confidence formula, glossary query understanding | Done, tested (105 tests); wired into the graph in Sprint 5 |
+| Evaluation datasets: 120 golden + 230 evaluation items in Langfuse | Planned ([plan](docs/evaluation-datasets-plan.md)); built on go-ahead |
+| Policy limits with source clauses; 20 SLO targets (SLO 20: repeatability) | Done |
+| Database schema and starter data | Written; not yet loaded |
+| Document ingestion, retrieval, LangGraph workflow, guardrails, tracing | Sprints 4–6 |
+
+## What sets FRIIS apart
+
+| Area | FRIIS feature |
+| --- | --- |
+| Orchestration | Rules-then-model routing (stricter route wins), plan templates per intent, an independent **maker–checker** verifier (A8), hard per-agent budgets |
+| RAG | Glossary query understanding, hybrid search with deterministic fusion, MMR diversity, small-to-big context, corrective retrieval grading, a policy rule graph for conflicts |
+| Determinism | Temperature 0 with pinned models and versioned prompts, code checks for every number, a formula for confidence, answer cache, record–replay tests; SLO 20 repeatability ≥ 98% |
+| Evaluation | 350 items in versioned Langfuse datasets, experiments per prompt and model version, reviewer decisions fed back as new items |
+| Safety | Advisory only: FRIIS approves nothing; triggers E1–E9 hand every high-risk case to a person with a full context packet |
 
 ## Documents
 
-- [Initial System Blueprint](docs/blueprint.md): ten sections with diagrams and build status, from business goal to risks and open items.
-- [Evaluation & Measurement Plan](docs/evaluation-plan.md): how each of the 19 SLOs is measured, evaluation data, harness, latency and cost budget.
-- [Project Approach Document](docs/FRIIS_Project_Approach_Document.md) ([PDF](docs/FRIIS_Project_Approach_Document.pdf)): problem, scope, users and use cases, success definition and SLOs, blueprint, risks.
-- [Progress tracker](docs/tracker/FinalProgressTracker_Finance.xlsx): tasks 1–56, sprint plan and gates, scope register (agents, triggers E1–E9, conflicts P1–P7, data issues D1–D9), SLO sheet.
-- [ADR-001 Orchestration framework](docs/adr/ADR-001-orchestration-framework.md) and [ADR-002 Policy conflicts](docs/adr/ADR-002-policy-conflicts.md): drafts, decided in Sprint 2.
-- Capstone pack: [master brief](docs/capstone-pack/master-capstone-overview.md), [finance project brief](docs/capstone-pack/finance-project-brief.md), [dataset package](docs/capstone-pack/finance-dataset-package.md).
-- Knowledge base: the seven FRIIS policy documents, DOC-001 to DOC-007, in [`data/documents`](data/documents).
+| Document | What it gives you |
+| --- | --- |
+| [Requirements](docs/requirements.md) | 34 functional requirements (with acceptance criteria, priority, traces and build status) and 12 non-functional requirements |
+| [Solution Architecture](docs/solution-architecture.md) | The engineering design: C4 views, dependency rule, naming conventions, design patterns, multi-agent framework, RAG strategies, advanced features, determinism, agent budgets, libraries, handoff checklist |
+| [Evaluation Datasets Plan](docs/evaluation-datasets-plan.md) | 350 Langfuse dataset items: targets, schema, scorers, determinism protocol, build order |
+| [API Reference](docs/api.md) | Endpoints grouped by what they process, conventions, schemas, examples, decisions for mentor approval |
+| [Codebase Guide](docs/codebase-guide.md) | Every Python file, how they import each other, startup and a request traced file by file, patterns, reviewer questions |
+| [Code Review Log](docs/review-log.md) | Open review findings with reproductions (`tests/test_review_findings.py`), proposed fixes and decisions |
+| [Prompt Engineering Framework](docs/prompt-engineering.md) | Technique per LLM call, prompt anatomy, versioning, injection defence |
+| [Architecture page](docs/architecture/index.html) | Animated architecture and workflow, six question walkthroughs |
+| [Blueprint](docs/blueprint.md), [Evaluation plan](docs/evaluation-plan.md), [Approach Document](docs/FRIIS_Project_Approach_Document.md) | Sprint 1 deliverables (Rev 2 names) |
+| [`docs/pdf/`](docs/pdf) | PDF of every document, rebuilt with `uv run --no-project --with markdown --with websocket-client python scripts/build_pdfs.py` |
+| [Progress tracker](docs/tracker/FinalProgressTracker_Finance.xlsx) | Tasks 1–56, sprint plan and gates, scope register, SLO sheet |
+| Capstone pack | [master brief](docs/capstone-pack/master-capstone-overview.md), [finance brief](docs/capstone-pack/finance-project-brief.md), [dataset package](docs/capstone-pack/finance-dataset-package.md) |
 
 ## Layout
 
 ```
-config/            policy limits (with source clauses) and SLO targets
+config/            policy_limits.yaml (limits + source clauses) · agents.yaml (budgets) · slos.yaml
 data/documents/    FRIIS-DOC-001..007 PDFs (RAG corpus)
-data/generator/    the pack's scaled-data generator, as shipped
 db/init/           schema and starter data for finance_risk_db
-docker/            self-hosted Langfuse stack (compose profile "observability")
-docs/              approach document, blueprint, evaluation plan, ADRs, capstone pack
+docs/              solution architecture, API, prompts, blueprint, evaluation plan, ADRs, PDFs
 eval/              golden query set
+scripts/           build_pdfs.py (Markdown + Mermaid → PDF)
 src/friis/
-  api/             layer 1: FastAPI
-  agents/          layer 2: agents A1-A7
-  orchestration/   layer 2: LangGraph workflow
-  retrieval/       layer 3: ingestion and search
-  tools/           layer 4: deterministic tools
-  observability/   layer 5: tracing, cost, latency
-  escalation/      layer 6: triggers, sign-off queue, audit log
-  guardrails/      input and output checks
+  api/             interface: app factory, deps, middleware, errors, routers/
+  services/        application: QueryService
+  orchestration/   LangGraph StateGraph (Sprint 5)
+  agents/          A1-A7 nodes · budgets.py
+  prompts/         versioned prompt templates (<id>.v<n>.yaml)
+  tools/           deterministic tools
+  escalation/      triggers E1-E9, ticket repository
+  retrieval/       ingestion and hybrid search (Sprint 4)
+  guardrails/      input and output checks (Sprint 5)
+  observability/   tracing, cost, latency (Sprint 4)
 ui/                Streamlit chat
 tests/
 ```
@@ -83,7 +106,7 @@ docker compose --profile observability up --build    # also Langfuse at http://l
 
 The database is created from [`db/init`](db/init) on its first start only; reload it with `docker compose down -v`. Langfuse signs you in with the `LANGFUSE_INIT_USER_*` values from `.env`.
 
-Run without Docker: `uv run uvicorn friis.api.main:app --reload` and `uv run streamlit run ui/app.py`.
+Run without Docker: `uv run uvicorn friis.api.main:app --reload` (Swagger UI at http://localhost:8000/docs) and `uv run streamlit run ui/app.py`. The API runs without a database today.
 
 ## Design rules
 

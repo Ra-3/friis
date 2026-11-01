@@ -1,0 +1,94 @@
+# Per-query execution budgets for the LangGraph run and each agent.
+#
+# These caps stop runaway loops and token burn. When a cap is hit the run stops
+# and escalates (E9) with what it has gathered; it never retries past a cap.
+# Enforced by the orchestration layer (Sprints 5-6); validated by tests now.
+#
+# model_tier: router = small, fast model (classification, template choice)
+#             writer = stronger model (drafting, reflection)
+#             none   = deterministic code, no LLM call
+
+graph:
+  recursion_limit: 12          # LangGraph super-steps per run (longest path is 11)
+  max_llm_calls: 8             # across all agents, per query
+  max_cost_usd: 0.05           # per query; SLO 17 P95 cap
+  reflection_retries: 1        # A1 redrafts once when A8 finds a fixable gap, then escalates
+  step_retries_on_error: 1     # one retry on a tool, DB or LLM error, then E9
+  timeout_s:
+    single_route: 3.0          # P95 target, SLO 4
+    multi_agent: 6.0           # P95 target, SLO 4
+    hard_stop: 15.0            # wall-clock kill switch for any run
+
+agents:
+  a1_supervisor:
+    nodes: [draft_answer]
+    model_tier: writer
+    max_steps: 2               # draft, then one redraft if A8 finds a fixable gap
+    max_llm_calls: 2
+    max_tool_calls: 0
+    max_input_tokens: 6000
+    max_output_tokens: 600
+    timeout_s: 1.8
+  a2_intent_classifier:
+    nodes: [classify_intent]
+    model_tier: router
+    max_steps: 1               # rules first; an override rule decides with 0 LLM calls
+    max_llm_calls: 1
+    max_tool_calls: 0
+    max_input_tokens: 1500
+    max_output_tokens: 150
+    timeout_s: 0.5
+  a3_document_retrieval:
+    nodes: [retrieve_policy]
+    model_tier: router         # only for the one corrective rewrite
+    max_steps: 2               # search; one rewritten search only if the grade is "incorrect"
+    max_llm_calls: 1
+    max_tool_calls: 2
+    max_input_tokens: 800
+    max_output_tokens: 120
+    timeout_s: 0.6
+  a4_portfolio_analytics:
+    nodes: [query_portfolio]
+    model_tier: router         # picks an allow-listed template and its parameters
+    max_steps: 3
+    max_llm_calls: 1
+    max_tool_calls: 3
+    max_input_tokens: 1500
+    max_output_tokens: 200
+    timeout_s: 0.8
+  a5_risk_assessment:
+    nodes: [assess_risk]
+    model_tier: none
+    max_steps: 4
+    max_llm_calls: 0
+    max_tool_calls: 4          # risk_tier, limit_check, approval_route, benchmark_compare
+    max_input_tokens: 0
+    max_output_tokens: 0
+    timeout_s: 0.5
+  a6_compliance_validator:
+    nodes: [validate_compliance]
+    model_tier: router
+    max_steps: 2
+    max_llm_calls: 1
+    max_tool_calls: 2
+    max_input_tokens: 3000
+    max_output_tokens: 300
+    timeout_s: 1.2
+  a7_escalation_manager:
+    nodes: [escalate, await_signoff]
+    model_tier: none
+    max_steps: 3               # evaluate triggers, write ticket, write audit row
+    max_llm_calls: 0
+    max_tool_calls: 2
+    max_input_tokens: 0
+    max_output_tokens: 0
+    timeout_s: 0.3
+  a8_answer_verifier:
+    nodes: [verify_answer]
+    model_tier: writer
+    max_steps: 2               # verify the draft, verify the one redraft
+    max_llm_calls: 2
+    max_tool_calls: 4          # check_numbers and confidence, per verification
+    max_input_tokens: 6000
+    max_output_tokens: 250
+    timeout_s: 1.2

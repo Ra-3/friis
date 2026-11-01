@@ -1,0 +1,113 @@
+# FRIIS Code Review Log
+
+Open findings from the Nov 1, 2026 review of the working tree · owner: Rahul Ashish Dsouza
+
+Twelve findings are open: three high, five medium, four low. All 105 tests pass while every one of these defects exists, because tests check only what someone thought to test. Six findings are reproduced as failing tests in [`tests/test_review_findings.py`](../tests/test_review_findings.py); each is marked `xfail(strict=True)`, so when it is fixed the test passes, strict xfail reports it, and the marker is removed to keep the fix as a regression test.
+
+Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behaviour in a realistic case · **Low** a design weakness with no failure yet.
+
+| ID | Area | Severity | Finding | Reproduced by |
+| --- | --- | --- | --- | --- |
+| CR-01 | UI | High | Every question after the first fails with 422 | `test_cr01_…` |
+| CR-02 | Governance | High | A reviewer can approve their own escalation; any reviewer can decide any ticket | `test_cr02_…` |
+| CR-06 | Security | High (outside local) | The caller's role is an unauthenticated header | Accepted until Sprint 8 (ADR-003) |
+| CR-03 | API | Medium | 500 responses lose the `X-Request-ID` header | `test_cr03_…` |
+| CR-04 | Config | Medium | A malformed policy file passes startup and `/ready` | `test_cr04_…` |
+| CR-05 | Scale | Medium | Tickets live in process memory | Design (planned fix, Sprint 5) |
+| CR-08 | Safety | Medium | The override rule misses paraphrased override requests | `test_cr08_…` |
+| CR-12 | Tests | Medium | No tests for SQL, the 500 path, `/ready` failure or the UI | Coverage report |
+| CR-07 | Operations | Low | `/ready` cannot see config changes after start; database unchecked | Code reading |
+| CR-09 | Safety | Low | Number grounding ignores units | `test_cr09_…` |
+| CR-10 | Design | Low | The newest prompt file is used automatically | Code reading |
+| CR-11 | Design | Low | `schemas.py` mixes domain and HTTP models | Code reading |
+
+## High
+
+### CR-01 · UI: every follow-up question fails
+
+- **Where:** `ui/app.py`, lines 28 and 35.
+- **What:** `role = st.sidebar.selectbox(...)` is overwritten by `for role, content in st.session_state.history:`. After the first answer the last history entry is `("assistant", …)`, so the next request sends `X-FRIIS-Role: assistant`, the API rejects the unknown role with 422, and the UI shows "Request failed".
+- **Reproduce:** run the UI, pick any role, ask two questions.
+- **Proposed fix:** rename the loop variable (`for speaker, content in …`) and keep the test.
+- **Decision:** [ ] fix now [ ] defer · **Verified by:** ____
+
+### CR-02 · Governance: self-approval and assignee mismatch
+
+- **Where:** `api/routers/escalations.py` `decide_escalation`, `api/deps.py` `require_reviewer`.
+- **What:** any reviewer role can decide any ticket. A Risk Manager can ask a question and approve the resulting ticket (four-eyes principle, DOC-003 §4), and an E5 ticket routed to Compliance and Legal can be closed by a Risk Manager.
+- **Reproduce:** `POST /api/v1/queries` and then `POST /api/v1/escalations/{id}/decision`, both with `X-FRIIS-Role: risk_manager`: 200, approved.
+- **Proposed fix:** store who raised the ticket; reject a decision by the same caller (403) and require the decider's role to match the ticket's assignee. Full identity needs JWT (Sprint 8); the role check can land now.
+- **Decision:** [ ] fix now [ ] defer · **Verified by:** ____
+
+### CR-06 · Security: the role header is not authentication
+
+- **Where:** `api/deps.py` `get_role`.
+- **What:** any caller can send `X-FRIIS-Role: cio`. The default is the least-privileged role and ADR-003 limits this to local and staging, but nothing in the code enforces that limit.
+- **Proposed fix:** JWT with a role claim (Sprint 8). Until then, refuse to start when `FRIIS_ENVIRONMENT` is `production`.
+- **Decision:** [ ] accepted until Sprint 8 [ ] add the startup guard now · **Verified by:** ____
+
+## Medium
+
+### CR-03 · API: 500 responses lose the request-ID header
+
+- **Where:** `api/middleware.py`, `api/errors.py`.
+- **What:** the `Exception` handler runs in Starlette's outermost `ServerErrorMiddleware`, outside `RequestContextMiddleware`, so a 500 carries `request_id` in its body but no `X-Request-ID` or `X-Response-Time-ms` header. The comment "outermost: every response gets an ID" in `app.py` is only true for non-500 responses.
+- **Proposed fix:** catch the exception inside `RequestContextMiddleware`, build the problem response there, and add the headers; or rewrite it as pure ASGI middleware, which also avoids `BaseHTTPMiddleware`'s known streaming and context limits.
+- **Decision:** [ ] fix now [ ] defer · **Verified by:** ____
+
+### CR-04 · Config: the policy file is not schema-validated
+
+- **Where:** `policy.py` `load_policy`.
+- **What:** budgets, prompts and the glossary are validated by Pydantic at startup; the policy file is only parsed as YAML. Renaming `risk_tiers` passes startup and `/ready`, then the first tool call returns 500. The cached dict is also mutable, so any caller could change the limits for every later request.
+- **Proposed fix:** a frozen Pydantic `Policy` model, validated in `load_policy`, used by tools and triggers.
+- **Decision:** [ ] fix now [ ] defer · **Verified by:** ____
+
+### CR-05 · Scale: tickets live in process memory
+
+- **Where:** `escalation/repository.py`, `api/app.py`.
+- **What:** tickets are lost on restart, and with more than one worker a ticket created on one worker returns 404 on another.
+- **Proposed fix:** the Postgres repository behind the same protocol (Sprint 5); run one worker until then.
+- **Decision:** [ ] accepted until Sprint 5 · **Verified by:** ____
+
+### CR-08 · Safety: paraphrased overrides slip past the rules
+
+- **Where:** `orchestration/routing.py` `RULES`.
+- **What:** "Go ahead and buy Tesla anyway even though it is flagged" matches no rule (`flags?` does not match "flagged"; "buy" is not an approval verb). If the model labels it `rag`, it routes to `rag`. The rules are a floor, not a guarantee.
+- **Proposed fix:** widen the patterns (`flag\w*`, buy/sell verbs) with tests, and keep the input guardrail and A8 verification as later layers; add paraphrases to the adversarial set.
+- **Decision:** [ ] fix now [ ] defer · **Verified by:** ____
+
+### CR-12 · Tests: untested paths
+
+- **What:** `tools/sql_query.py` has 0% coverage (no database in tests); the 500 handler, the `/ready` failure branch and the UI have no tests. Coverage is 96% overall.
+- **Proposed fix:** database integration tests once the schema loads (Sprint 4), a `/ready` test with a broken config, and Streamlit `AppTest` tests for the UI.
+- **Decision:** [ ] plan for Sprint 4 · **Verified by:** ____
+
+## Low
+
+### CR-07 · Operations: readiness sees only cached config
+
+- **Where:** `api/routers/health.py`.
+- **What:** the loaders are cached, so `/ready` cannot notice a config change after start, and it reports `ready` while the database is unchecked.
+- **Proposed fix:** report config as checked at startup, and add a real database ping in Sprint 4.
+- **Decision:** [ ] fix in Sprint 4 · **Verified by:** ____
+
+### CR-09 · Safety: number grounding ignores units
+
+- **Where:** `guardrails/numbers.py`.
+- **What:** "hold for 5 days" counts as grounded because a source contains "5%".
+- **Proposed fix:** compare the value together with its unit (`%`, `$`, `x`, days).
+- **Decision:** [ ] fix now [ ] defer · **Verified by:** ____
+
+### CR-10 · Design: the newest prompt wins automatically
+
+- **Where:** `prompts/__init__.py` `load_prompts`.
+- **What:** adding a `v3` file changes production behaviour with no code change and no review of which version is live.
+- **Proposed fix:** pin the active version per prompt in `config/agents.yaml`, and move the pin only after the golden set passes.
+- **Decision:** [ ] fix now [ ] defer · **Verified by:** ____
+
+### CR-11 · Design: one schemas module for two layers
+
+- **Where:** `schemas.py`.
+- **What:** domain types (`Route`, `Role`, `EscalationTicket`) share a module with HTTP-only models (`ProblemDetail`, `HealthStatus`, `VersionInfo`), and domain modules import it.
+- **Proposed fix:** move domain types to `friis/domain/models.py` and keep `schemas.py` for API models; add an import-linter contract so the layer rule is checked in CI.
+- **Decision:** [ ] fix now [ ] defer · **Verified by:** ____

@@ -1,26 +1,132 @@
+from collections.abc import Iterator
+
+import pytest
 from fastapi.testclient import TestClient
 
-from friis.api.main import app
+from friis.api.app import create_app
 
-client = TestClient(app)
-
-
-def test_health():
-    assert client.get("/health").json() == {"status": "ok"}
+V1 = "/api/v1"
+REVIEWER = {"X-FRIIS-Role": "risk_manager"}
 
 
-def test_query_fails_closed_until_the_agent_graph_exists():
-    response = client.post("/query", json={"question": "Is the Global Growth Fund within limits?"})
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    with TestClient(create_app()) as c:  # runs the lifespan: config must load
+        yield c
+
+
+def ask(client: TestClient, question: str = "Is the Global Growth Fund within limits?") -> dict:
+    response = client.post(f"{V1}/queries", json={"question": question})
     assert response.status_code == 200
-    body = response.json()
+    return response.json()
+
+
+def test_liveness_and_readiness(client):
+    assert client.get("/health").json() == {"status": "ok"}
+    ready = client.get("/ready").json()
+    assert ready["status"] == "ready"
+    assert ready["checks"]["policy_limits"] == ready["checks"]["prompts"] == "ok"
+
+
+def test_version(client):
+    body = client.get(f"{V1}/version").json()
+    assert body["name"] == "friis" and body["api_prefix"] == V1
+
+
+def test_every_response_carries_a_request_id(client):
+    assert client.get("/health").headers["X-Request-ID"]
+    echoed = client.get("/health", headers={"X-Request-ID": "trace-123"})
+    assert echoed.headers["X-Request-ID"] == "trace-123"
+    unsafe = client.get("/health", headers={"X-Request-ID": "bad id\nwith newline"})
+    assert unsafe.headers["X-Request-ID"] != "bad id\nwith newline"
+
+
+def test_query_fails_closed_and_opens_a_ticket(client):
+    body = ask(client)
     assert body["route"] == "escalation"
     assert body["confidence"] == 0.0
-    assert body["escalation"] == {
-        "required": True,
-        "triggers": ["E9"],
-        "assigned_to": "Human analyst",
+    escalation = body["escalation"]
+    assert escalation["required"] is True
+    assert escalation["triggers"] == ["E9"]
+    assert escalation["assigned_to"] == "Human analyst"
+
+    ticket = client.get(f"{V1}/escalations/{escalation['ticket_id']}", headers=REVIEWER).json()
+    assert ticket["status"] == "pending"
+    assert ticket["context"]["question"] == "Is the Global Growth Fund within limits?"
+    assert ticket["context"]["user_role"] == "portfolio_manager"
+
+
+def test_validation_errors_are_problem_json(client):
+    response = client.post(f"{V1}/queries", json={"question": ""})
+    assert response.status_code == 422
+    assert response.headers["content-type"] == "application/problem+json"
+    body = response.json()
+    assert body["status"] == 422 and body["request_id"] and body["errors"]
+
+
+def test_unknown_role_is_rejected(client):
+    response = client.post(
+        f"{V1}/queries", json={"question": "abc"}, headers={"X-FRIIS-Role": "ceo"}
+    )
+    assert response.status_code == 422
+
+
+def test_portfolio_manager_cannot_see_the_queue(client):
+    response = client.get(f"{V1}/escalations")
+    assert response.status_code == 403
+    assert response.headers["content-type"] == "application/problem+json"
+
+
+def test_reviewer_decides_a_ticket_exactly_once(client):
+    ticket_id = ask(client)["escalation"]["ticket_id"]
+    url = f"{V1}/escalations/{ticket_id}/decision"
+    decision = {"outcome": "rejected", "note": "Needs a current risk assessment first."}
+
+    first = client.post(url, json=decision, headers=REVIEWER)
+    assert first.status_code == 200
+    assert first.json()["status"] == "rejected"
+    assert first.json()["decision"]["decided_by"] == "risk_manager"
+    assert client.post(url, json=decision, headers=REVIEWER).status_code == 409
+
+    pending = client.get(f"{V1}/escalations", params={"status": "pending"}, headers=REVIEWER)
+    assert ticket_id not in [t["ticket_id"] for t in pending.json()]
+
+
+def test_unknown_ticket_is_404(client):
+    response = client.get(f"{V1}/escalations/nope", headers=REVIEWER)
+    assert response.status_code == 404
+    assert response.json()["detail"] == "No escalation ticket nope."
+
+
+def test_policy_endpoints_carry_sources(client):
+    limits = client.get(f"{V1}/policy/limits").json()
+    assert limits["risk_tiers"]["source"] == "FRIIS-DOC-007 §2"
+    triggers = client.get(f"{V1}/policy/escalation-triggers").json()
+    assert [t["id"] for t in triggers] == [f"E{i}" for i in range(1, 10)]
+
+
+def test_tool_endpoints_match_the_tools(client):
+    assert client.post(f"{V1}/tools/risk-tier", json={"score": 78}).json()["tier"] == 4
+    route = client.post(f"{V1}/tools/approval-route", json={"score": 50, "amount": 2_000_000})
+    assert route.json()["approver"] == "Investment Committee"
+    checks = client.post(
+        f"{V1}/tools/limit-check",
+        json={
+            "portfolio_category": "High",
+            "holdings": [
+                {"asset_name": "Apple Inc", "sector": "Technology", "allocation_pct": 8.5},
+                {"asset_name": "Microsoft Corp", "sector": "Technology", "allocation_pct": 7.2},
+            ],
+        },
+    ).json()
+    sector = next(c for c in checks if c["check"] == "sector")
+    assert sector["passed"] and sector["actual_pct"] == pytest.approx(15.7)
+
+
+def test_tool_input_errors_are_422(client):
+    assert client.post(f"{V1}/tools/risk-tier", json={"score": 101}).status_code == 422
+    bad = {
+        "portfolio_category": "Very High",
+        "holdings": [{"asset_name": "X", "sector": "Energy", "allocation_pct": 1}],
     }
-
-
-def test_query_rejects_empty_question():
-    assert client.post("/query", json={"question": ""}).status_code == 422
+    assert client.post(f"{V1}/tools/limit-check", json=bad).status_code == 422

@@ -11,8 +11,16 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="FRIIS_", env_file=".env", extra="ignore")
 
+    environment: str = "local"
     database_url: str = "postgresql://friis:friis@localhost:5432/finance_risk_db"
     policy_path: Path = REPO_ROOT / "config" / "policy_limits.yaml"
+    agents_path: Path = REPO_ROOT / "config" / "agents.yaml"
+    prompts_dir: Path = REPO_ROOT / "src" / "friis" / "prompts"
+    glossary_path: Path = REPO_ROOT / "config" / "glossary.yaml"
+
+    # API
+    api_prefix: str = "/api/v1"
+    cors_origins: list[str] = ["http://localhost:8501"]
 
     # Provider and models are chosen in the Sprint 2 ADR.
     llm_provider: str | None = None

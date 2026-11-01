@@ -29,6 +29,13 @@ Use [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope
 
 Examples: `feat(tools): add benchmark_compare`, `docs(blueprint): add ingestion flow`.
 
+## Changing prompts, budgets, limits or the API
+
+- **Prompts:** never edit a released prompt. Add `src/friis/prompts/<id>.v<n+1>.yaml`; the loader uses the newest. Run the golden set; a version that lowers an SLO is not merged.
+- **Budgets:** edit `config/agents.yaml`; `tests/test_agent_budgets.py` checks the caps still add up.
+- **Limits:** edit `config/policy_limits.yaml` and keep each rule's `source` clause.
+- **API:** add a router under `src/friis/api/routers/`, include it in `create_app`, add a row to the endpoint table in `docs/api.md` and tests in `tests/test_api.py`. Breaking changes need `/api/v2`.
+
 ## Definition of Done
 
 A task is done when:

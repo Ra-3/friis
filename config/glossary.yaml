@@ -1,0 +1,41 @@
+# Finance glossary for deterministic query understanding (A3, before hybrid search).
+#
+# synonyms: a term in the question adds the documents' own wording to the search,
+#           so "concentration limit" also finds "single issuer limit".
+# portfolios: names and aliases resolve to portfolio IDs (starter data) for filters.
+# doc_hints: intent (from A2) -> documents searched first; retrieval falls back to
+#            all seven documents if the grade is not "correct".
+
+synonyms:
+  concentration limit: [single issuer limit, max single asset allocation]
+  sector cap: [sector allocation limit, max sector exposure]
+  diversification: [single issuer limit, sector concentration]
+  em: [emerging markets]
+  nav: [net asset value]
+  drawdown: [maximum drawdown]
+  volatility: [market risk, stress testing]
+  risk score: [composite risk score, risk tier]
+  escalation flag: [escalation_flag, escalation trigger]
+  approval: [approval hierarchy, approval threshold]
+  benchmark: [benchmark comparison]
+  underperforming: [benchmark comparison, performance attribution]
+  regulatory scrutiny: [regulatory compliance, disclosure requirements]
+  liquidity: [liquidity threshold, liquidity coverage ratio]
+  capital adequacy: [basel iii, risk-weighted assets]
+
+portfolios:
+  - {id: 1, name: Global Growth Fund, aliases: [global growth]}
+  - {id: 2, name: Balanced Income Fund, aliases: [balanced income]}
+  - {id: 3, name: Emerging Markets Opportunity, aliases: [em fund, em opportunity, emerging markets fund]}
+  - {id: 4, name: Conservative Bond Strategy, aliases: [conservative bond]}
+
+doc_hints:
+  policy_interpretation: [FRIIS-DOC-001, FRIIS-DOC-002]
+  limit_compliance_check: [FRIIS-DOC-001, FRIIS-DOC-002, FRIIS-DOC-007]
+  risk_exposure: [FRIIS-DOC-002, FRIIS-DOC-005, FRIIS-DOC-007]
+  performance_vs_benchmark: [FRIIS-DOC-005]
+  regulatory_exposure: [FRIIS-DOC-003, FRIIS-DOC-006]
+  risk_pattern: [FRIIS-DOC-002, FRIIS-DOC-007]
+  investment_alignment: [FRIIS-DOC-001, FRIIS-DOC-007]
+  action_request: [FRIIS-DOC-007]
+  structured_lookup: []

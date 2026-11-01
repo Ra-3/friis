@@ -1,0 +1,196 @@
+# FRIIS Codebase Guide
+
+How the Python code is laid out, how each file is wired to the others, and why · Nov 1, 2026
+
+Today FRIIS is a working FastAPI service with deterministic domain code behind it. Twelve endpoints are live, 105 tests pass (96% line coverage), and ruff and strict mypy are clean. The LangGraph agent graph is not wired in yet: `POST /api/v1/queries` always fails closed and opens an E9 ticket for a human analyst. Several modules the graph will use (routing, ranking, number grounding, confidence) are built and unit-tested but not yet called by any endpoint. Known defects found in review are in the [Code Review Log](review-log.md).
+
+## 1. Layout
+
+`src/` layout, one package per responsibility. "Live" means the module runs when the API serves a request; "Built" means it is tested but not yet on a request path.
+
+| File | Layer | Responsibility | State | Tests |
+| --- | --- | --- | --- | --- |
+| `api/main.py` | Interface | ASGI entry point: `app = create_app()` | Live | via `test_api.py` |
+| `api/app.py` | Interface | `create_app()`: settings, app state, CORS, middleware, error handlers, routers; `lifespan` loads config at startup | Live | `test_api.py` |
+| `api/middleware.py` | Interface | `RequestContextMiddleware`: reuse or mint `X-Request-ID`, add `X-Response-Time-ms` | Live | `test_api.py` |
+| `api/errors.py` | Interface | RFC 9457 `application/problem+json` for 4xx, 422, 404/409 ticket errors and 500 | Live | `test_api.py` |
+| `api/deps.py` | Interface | Dependency injection: settings, ticket repository, `QueryService`, request ID, caller role, reviewer check | Live | `test_api.py` |
+| `api/routers/queries.py` | Interface | `POST /queries` → `QueryService.answer` | Live | `test_api.py` |
+| `api/routers/escalations.py` | Interface | List, get and decide escalation tickets (reviewer roles) | Live | `test_api.py` |
+| `api/routers/tools.py` | Interface | The three deterministic tools over HTTP | Live | `test_api.py` |
+| `api/routers/policy.py` | Interface | Read-only policy limits and triggers | Live | `test_api.py` |
+| `api/routers/health.py` | Interface | `/health`, `/ready`, `/api/v1/version` | Live | `test_api.py` |
+| `services/query_service.py` | Application | The "answer a question" use case; fails closed until the graph exists | Live | `test_api.py` |
+| `escalation/triggers.py` | Domain | Triggers E1–E9: facts in, fired triggers out | Live | `test_escalation.py` |
+| `escalation/repository.py` | Domain | `EscalationRepository` protocol and the in-memory, thread-locked store | Live | `test_api.py` |
+| `tools/risk_tier.py` | Domain | Score 0–100 → DOC-007 §2 tier and position cap | Live | `test_risk_tier.py` |
+| `tools/limit_check.py` | Domain | Every applicable limit per holding and sector, strictest first, flags disagreement | Live | `test_limit_check.py` |
+| `tools/approval_route.py` | Domain | Required approver: higher of DOC-007 §3 and DOC-003 §4 | Live | `test_approval_route.py` |
+| `tools/sql_query.py` | Domain | Allow-listed, parameterised, read-only SQL templates | Built | none (needs a database) |
+| `policy.py` | Domain | Loads `config/policy_limits.yaml` (cached) | Live | `test_policy_config.py` |
+| `orchestration/routing.py` | Orchestration | A2 routing: deterministic rules set a floor, the model label can only make it stricter | Built | `test_routing.py` |
+| `agents/budgets.py` | Orchestration | Loads and validates per-agent caps from `config/agents.yaml` | Startup check | `test_agent_budgets.py` |
+| `agents/confidence.py` | Orchestration | Deterministic 0–1 confidence score (A8) | Built | `test_confidence.py` |
+| `prompts/__init__.py` | Orchestration | Loads versioned prompt YAML, validates placeholders, picks the newest version | Startup check | `test_prompts.py` |
+| `retrieval/query.py` | Domain | Deterministic query understanding: glossary expansion, portfolio IDs, document hints | Startup check | `test_query_understanding.py` |
+| `retrieval/ranking.py` | Domain | Reciprocal rank fusion, MMR diversity, small-to-big, retrieval grading | Built | `test_ranking.py` |
+| `guardrails/numbers.py` | Domain | Finds numbers in a draft that no source or tool result contains | Built | `test_numbers.py` |
+| `schemas.py` | Shared | Pydantic models: requests, responses, tickets, roles, routes, problem details | Live | throughout |
+| `settings.py` | Shared | `Settings` from `FRIIS_*` environment variables and `.env` | Live | throughout |
+| `ui/app.py` | Client | Streamlit chat calling `POST /api/v1/queries` | Live | none |
+
+`agents/__init__.py`, `orchestration/__init__.py`, `observability/`, `guardrails/__init__.py` and `retrieval/__init__.py` hold only docstrings that describe what each package will own.
+
+## 2. How the files are wired
+
+Every arrow is a real import, extracted from the source, on the path a request takes. Colour is the layer: blue interface, purple application, green domain.
+
+```mermaid
+flowchart TB
+  app["api/app.py<br/>create_app()"]
+  rq["routers/queries.py"]
+  resc["routers/escalations.py"]
+  rt["routers/tools.py"]
+  rp["routers/policy.py"]
+  deps["api/deps.py<br/>role, service, repository"]
+  qs["services/query_service.py"]
+  trig["escalation/triggers.py"]
+  repo["escalation/repository.py"]
+  tier["tools/risk_tier.py"]
+  lim["tools/limit_check.py"]
+  appr["tools/approval_route.py"]
+  pol["policy.py<br/>load_policy()"]
+  cfg[("config/policy_limits.yaml")]
+
+  app --> rq & resc & rt & rp
+  rq --> deps
+  resc --> deps
+  deps --> qs
+  deps --> repo
+  qs --> trig
+  qs --> repo
+  rt --> lim
+  rt --> tier
+  rt --> appr
+  lim --> tier
+  trig --> pol
+  tier --> pol
+  lim --> pol
+  appr --> pol
+  rp --> pol
+  pol --> cfg
+
+  classDef iface fill:#dbe4ff,stroke:#3b5bdb,color:#111
+  classDef appl fill:#e5dbff,stroke:#7048e8,color:#111
+  classDef dom fill:#d3f9d8,stroke:#2b8a3e,color:#111
+  classDef conf fill:#f1f3f5,stroke:#868e96,color:#111
+  class app,rq,resc,rt,rp,deps iface
+  class qs appl
+  class trig,repo,tier,lim,appr,pol dom
+  class cfg conf
+```
+
+Left out of the drawing to keep it readable:
+
+- `schemas.py` and `settings.py`, imported almost everywhere.
+- `api/main.py`, which only calls `create_app()`; `middleware.py` and `errors.py`, which `create_app()` installs around every route (`errors.py` also imports the two ticket exceptions from `escalation/repository.py`).
+- `routers/health.py` and the startup checks: `lifespan()` and `/ready` both call `load_policy()`, `agents/budgets.py`, `prompts/__init__.py` and `retrieval/query.py`.
+- Modules nothing imports yet: `orchestration/routing.py`, `retrieval/ranking.py`, `guardrails/numbers.py`, `agents/confidence.py`, `tools/sql_query.py`. The graph (Sprint 5) is what will call them.
+
+**The dependency rule.** Imports point down the stack: interface → application → domain. Domain code never imports `friis.api`, so every tool and trigger is tested as a plain function, with no HTTP, database or LLM. There are no import cycles. Two deliberate shortcuts: `routers/tools.py` and `routers/policy.py` call domain code directly instead of going through a service, because they are read-only, one-call adapters with no use case to orchestrate.
+
+## 3. Startup, step by step
+
+1. `uvicorn friis.api.main:app` imports `api/main.py`, which calls `create_app()`.
+2. `create_app()` reads `Settings` (`settings.py`, cached), creates the FastAPI app with its OpenAPI title, tags and description, and stores two shared objects on `app.state`: the settings and one `InMemoryEscalationRepository`.
+3. It adds `CORSMiddleware`, then `RequestContextMiddleware`. The last one added runs outermost.
+4. `register_error_handlers()` installs the RFC 9457 handlers.
+5. It includes the routers: `/health` and `/ready` at the root, everything else under `settings.api_prefix` (`/api/v1`).
+6. On startup, `lifespan()` calls `load_policy()`, `load_budgets()`, `load_prompts()` and `load_glossary()`. Budgets, prompts and glossary are validated by Pydantic models, so a malformed file stops the service from starting. The policy file is only parsed as YAML (see CR-04 in the review log).
+
+## 4. A request, file by file
+
+`POST /api/v1/queries` with `{"question": "Is the Global Growth Fund within limits?"}`:
+
+| # | File and function | What happens |
+| --- | --- | --- |
+| 1 | `api/middleware.py` `RequestContextMiddleware.dispatch` | Reuses a safe `X-Request-ID` (1–64 chars of `A–Z a–z 0–9 . _ -`) or mints one; starts the timer |
+| 2 | `api/routers/queries.py` `create_query` | FastAPI validates the body against `QueryRequest` (3–2000 chars) |
+| 3 | `api/deps.py` `get_role` | Reads `X-FRIIS-Role`; an unknown role is a 422; no header means `portfolio_manager` (least privilege) |
+| 4 | `api/deps.py` `get_query_service` | Builds a `QueryService` around the shared ticket repository from `app.state` |
+| 5 | `services/query_service.py` `QueryService.answer` | Calls `evaluate(EscalationFacts(confidence=0.0, missing_data=True))` |
+| 6 | `escalation/triggers.py` `evaluate` | Reads thresholds and trigger routing from `load_policy()`; returns E9 → "Human analyst" |
+| 7 | `escalation/repository.py` `create` | Stores a ticket with the question, role, thread and request ID as its context |
+| 8 | `services/query_service.py` | Returns `QueryResponse(route=escalation, confidence=0.0, escalation={ticket_id, …})` |
+| 9 | `api/middleware.py` | Adds `X-Request-ID` and `X-Response-Time-ms`; FastAPI serialises the response model |
+
+Error paths: a bad body or role goes to `errors.validation_error` (422 problem JSON). Unknown or already-decided tickets raise `TicketNotFoundError` or `TicketAlreadyDecidedError`, mapped to 404 or 409. Anything unexpected goes to `errors.unexpected`: 500, no partial answer, no stack trace, logged with the request ID.
+
+When the graph lands, only step 5 changes: `QueryService.answer` runs the LangGraph workflow instead of escalating. No route or schema changes.
+
+## 5. Configuration and data files
+
+| File | Read by | Holds |
+| --- | --- | --- |
+| `.env` (from `.env.example`) | `settings.py` | `FRIIS_*` settings, Langfuse keys; never committed |
+| `config/policy_limits.yaml` | `policy.py` → tools, triggers, `/policy` | Limits, tiers, approval bands, triggers, each with its source clause |
+| `config/agents.yaml` | `agents/budgets.py` | Per-agent caps on steps, LLM calls, tool calls, tokens, timeouts (A1–A8) |
+| `config/glossary.yaml` | `retrieval/query.py` | 15 synonym groups, 4 portfolio aliases, 9 document hints |
+| `src/friis/prompts/*.v<n>.yaml` | `prompts/__init__.py` | 7 prompt files for 6 prompts (A2 has v1 and v2) |
+| `config/slos.yaml` | evaluation harness (Sprint 3+) | The SLO targets |
+| `db/init/*.sql` | Postgres container on first start | Schema and starter data (not yet loaded) |
+
+## 6. Patterns and practices, and where they live
+
+| Practice | Where | Why | Trade-off |
+| --- | --- | --- | --- |
+| Application factory | `api/app.py` `create_app(settings)` | Each test builds a fresh app with its own state | One more indirection than a module-level `app` |
+| Dependency injection | `api/deps.py`, `Annotated` aliases | Routers declare what they need; tests can swap any dependency with `app.dependency_overrides` | Wiring lives in one more file |
+| Service layer | `services/query_service.py` | HTTP knows nothing about agents; the graph swap changes no route | Thin today |
+| Repository + `Protocol` | `escalation/repository.py` | Storage can move to Postgres behind the same interface | In-memory store is per process |
+| Typed settings (12-factor) | `settings.py` | Config from the environment, validated; no secrets in code | Cached: changes need a restart |
+| Config as data, with sources | `config/*.yaml` | Rules change without code; every limit cites its clause | Policy file not schema-validated yet |
+| Fail closed | `query_service.py`, `errors.unexpected`, `routing.decide_route` | When unsure, a person decides | Less autonomy |
+| Rules, then model | `orchestration/routing.py` | A deterministic floor the model can only make stricter | Regex rules miss paraphrases |
+| Versioned prompts | `prompts/*.v<n>.yaml` | An answer can be traced to the exact prompt | Newest file wins automatically |
+| One error shape (RFC 9457) | `api/errors.py` | Clients parse every error the same way | |
+| Correlation ID | `api/middleware.py` | One ID across UI, API, logs and tickets | |
+| Deterministic tools | `tools/` | The LLM never does arithmetic; numbers are testable and citeable | |
+| Strict typing | mypy `strict`, Pydantic v2 | Type and shape errors fail before runtime | More annotations |
+
+## 7. Quality gates
+
+| Gate | Command | Result today |
+| --- | --- | --- |
+| Tests | `uv run pytest -q` | 105 passed, 13 test files |
+| Coverage | `uv run --with pytest-cov pytest --cov=friis` | 96%; gaps: `tools/sql_query.py` (0%, needs a database), the 500 handler, the `/ready` failure branch |
+| Lint and format | `uv run ruff check .` and `ruff format --check` | Clean |
+| Types | `uv run mypy` | Strict, 38 files, clean |
+| Secrets | gitleaks in pre-commit | Clean |
+| CI | `.gitlab-ci.yml` | Lint, format, mypy, tests on every push |
+
+## 8. What is not built yet
+
+- The LangGraph workflow and agent nodes A1–A8 (Sprints 4–6). Until then every question escalates.
+- Authentication: the role is an unauthenticated header until JWT in Sprint 8.
+- Database access: schema written, not loaded; `sql_query` has no caller and no test.
+- Document ingestion, embeddings and hybrid search; only the ranking maths exists.
+- Tracing to Langfuse and the evaluation harness.
+
+## 9. Questions reviewers ask
+
+| Question | Short answer | Where to point |
+| --- | --- | --- |
+| What happens when I ask a question? | Today it always escalates with E9 and returns a ticket ID; the table in section 4 traces every file | `services/query_service.py` |
+| Why an app factory? | So tests create isolated apps, and settings can be injected | `api/app.py` |
+| Where is the business logic? | In plain functions under `tools/` and `escalation/`; routers only validate and delegate | `tools/limit_check.py` |
+| How do you test without a database or LLM? | Domain functions are pure; the API is tested with `TestClient` and the in-memory repository | `tests/test_api.py` |
+| How is authentication done? | It isn't yet. The `X-FRIIS-Role` header defaults to the least-privileged role and must not leave local or staging; JWT in Sprint 8 | `api/deps.py`, ADR-003 |
+| How do you stop the LLM inventing numbers? | Tools compute every figure; `ungrounded_numbers` rejects numbers no source contains; confidence is capped when that happens | `guardrails/numbers.py`, `agents/confidence.py` |
+| Two policies disagree. What does the code do? | `limit_check` lists every limit strictest first and sets `sources_disagree`, which fires E8 | `tools/limit_check.py` |
+| How is the route chosen? | Regex rules first (an override request always escalates), then the model; the stricter route wins | `orchestration/routing.py` |
+| What happens on an unexpected error? | 500 problem JSON, no stack trace, logged with the request ID | `api/errors.py` |
+| Why sync `def` endpoints? | The work is short and CPU-bound; FastAPI runs sync endpoints in a thread pool. LLM calls may move to `async` in Sprint 5 | `api/routers/` |
+| Does it scale to several workers? | Not for tickets yet: the in-memory store is per process. The Postgres repository fixes it | `escalation/repository.py` |
+| How do you know a prompt change is safe? | Prompts are versioned files; a new version must pass the golden set before merge | `prompts/`, CONTRIBUTING |
+| What would you change? | Validate the policy file with Pydantic, split `schemas.py` into domain and API models, enforce layers with import-linter, use pure ASGI middleware | [Review log](review-log.md) |

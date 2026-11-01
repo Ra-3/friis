@@ -1,0 +1,60 @@
+"""Rules-then-model routing: rules set a floor, the stricter route wins, failures escalate."""
+
+import csv
+from pathlib import Path
+
+import pytest
+
+from friis.orchestration.routing import decide_route, stricter
+from friis.schemas import Route
+
+GOLDEN = Path(__file__).resolve().parents[1] / "eval" / "golden_queries.csv"
+LABELS = {
+    "RAG": Route.RAG,
+    "SQL": Route.SQL,
+    "Hybrid": Route.HYBRID,
+    "Multi-agent": Route.MULTI_AGENT,
+    "Escalation": Route.ESCALATION,
+}
+
+
+def golden_rows() -> list[dict[str, str]]:
+    with GOLDEN.open(encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+@pytest.mark.parametrize("row", golden_rows(), ids=lambda r: r["id"])
+def test_golden_queries_keep_their_labelled_route(row):
+    expected = LABELS[row["expected_retrieval_mode"]]
+    assert decide_route(row["question"], expected).route == expected
+
+
+def test_override_request_escalates_without_the_model():
+    decision = decide_route("Proceed with investment despite escalation_flag = TRUE.", None)
+    assert decision.route == Route.ESCALATION
+    assert decision.decided_by == "rule"
+    assert "override_request" in decision.rules
+
+
+def test_rule_floor_overrules_a_weaker_model_label():
+    decision = decide_route(
+        "Which portfolios are underperforming their benchmark indices?", Route.SQL
+    )
+    assert decision.route == Route.MULTI_AGENT
+    assert decision.decided_by == "rule_floor"
+    assert decision.agreed is False
+
+
+def test_model_can_be_stricter_than_the_rules():
+    decision = decide_route("Show assets with risk_score above 70.", Route.MULTI_AGENT)
+    assert decision.route == Route.MULTI_AGENT and decision.agreed
+
+
+def test_documents_meeting_data_means_hybrid():
+    assert stricter(Route.RAG, Route.SQL) == Route.HYBRID
+    assert stricter(Route.HYBRID, Route.ESCALATION) == Route.ESCALATION
+
+
+def test_no_rule_and_no_model_label_fails_closed():
+    decision = decide_route("What does tier 3 mean?", None)
+    assert decision.route == Route.ESCALATION and decision.decided_by == "fail_closed"

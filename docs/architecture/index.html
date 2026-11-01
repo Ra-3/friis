@@ -1,0 +1,1158 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>FRIIS Solution Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Animated architecture and LangGraph workflow diagrams for FRIIS, with build status.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..700&family=JetBrains+Mono:wght@400;600&family=Source+Sans+3:wght@400;600&display=swap">
+<style>
+/* Layout: an engineering drawing set. A title block up top, then two drawing
+   sheets (A-01 architecture, A-02 workflow). Each sheet is a framed figure with a
+   control strip above and a readout below that narrates the running step. */
+:root {
+  --bg: #eef2f3;
+  --surface: #ffffff;
+  --band: #f3f6f7;
+  --ink: #13212b;
+  --muted: #566572;
+  --rule: #cfd8de;
+  --edge: #8696a3;
+  --accent: #0b6b76;
+  --accent-soft: #d6ecee;
+  --rag: #4a55c8;
+  --rag-soft: #ecedfc;
+  --built: #2b8a3e;  --built-bg: #e4f5e7;
+  --partial: #b86200; --partial-bg: #fff1cf;
+  --planned: #7c8792; --planned-bg: #f2f4f6;
+  --human: #b8322a;  --human-bg: #fde6e3;
+  --display: "Archivo", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --body: "Source Sans 3", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0c1318; --surface: #131c23; --band: #18232b; --ink: #e2e9ee; --muted: #97a6b2;
+    --rule: #2a3742; --edge: #64788a; --accent: #4fb5bf; --accent-soft: #123940; --rag: #9aa3ff; --rag-soft: #1b1f45;
+    --built: #5cc27a; --built-bg: #14301e; --partial: #f0a43a; --partial-bg: #3a2a0d;
+    --planned: #8d99a5; --planned-bg: #1b2630; --human: #f2766b; --human-bg: #3e1b19;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0c1318; --surface: #131c23; --band: #18232b; --ink: #e2e9ee; --muted: #97a6b2;
+  --rule: #2a3742; --edge: #64788a; --accent: #4fb5bf; --accent-soft: #123940; --rag: #9aa3ff; --rag-soft: #1b1f45;
+  --built: #5cc27a; --built-bg: #14301e; --partial: #f0a43a; --partial-bg: #3a2a0d;
+  --planned: #8d99a5; --planned-bg: #1b2630; --human: #f2766b; --human-bg: #3e1b19;
+  color-scheme: dark;
+}
+
+body { background: var(--bg); color: var(--ink); font: 16px/1.55 var(--body); }
+.wrap {
+  max-width: 1240px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+h1, h2, h3 { font-family: var(--display); font-stretch: 82%; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(30px, 4.6vw, 48px); font-weight: 700; line-height: 1.05; letter-spacing: -0.01em; }
+h2 { font-size: clamp(22px, 2.6vw, 30px); font-weight: 650; line-height: 1.15; }
+h3 { font-size: 17px; font-weight: 650; }
+p { margin: 0; }
+a { color: var(--accent); }
+code, .mono { font-family: var(--mono); font-size: 0.86em; }
+.eyebrow { font: 600 12px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+
+/* Title block */
+.sheet-head { padding-block: 40px 28px; display: grid; gap: 24px; }
+.sheet-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 32px; align-items: end; }
+.sheet-top > div { display: grid; gap: 12px; min-width: 0; }
+.lede { max-width: 64ch; color: var(--muted); font-size: 17px; }
+.titleblock { border-collapse: collapse; font: 12.5px/1.35 var(--mono); background: var(--surface); border: 1.5px solid var(--ink); }
+.titleblock th, .titleblock td { border: 1px solid var(--rule); padding: 6px 10px; text-align: left; vertical-align: top; }
+.titleblock th { font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 14px; color: var(--muted); align-items: center; }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.sw { width: 22px; height: 14px; border-radius: 3px; border: 1.5px solid; display: inline-block; }
+.sw.built { background: var(--built-bg); border-color: var(--built); }
+.sw.partial { background: var(--partial-bg); border-color: var(--partial); }
+.sw.planned { background: var(--planned-bg); border-color: var(--planned); border-style: dashed; }
+.sw.human { background: var(--human-bg); border-color: var(--human); }
+.sw.pk { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border-color: var(--surface); }
+.sw.pk.ret { background: var(--surface); border-color: var(--accent); border-width: 2px; }
+
+/* Sections */
+main { display: grid; gap: 56px; padding-block: 8px 64px; }
+section { display: grid; gap: 16px; }
+.sec-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.fig-no { font: 600 13px var(--mono); color: var(--surface); background: var(--ink); padding: 3px 8px; border-radius: 3px; letter-spacing: 0.04em; }
+.sec-lede { max-width: 72ch; color: var(--muted); }
+
+.figure { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; display: grid; min-width: 0; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; padding: 12px 14px; border-bottom: 1px solid var(--rule); }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill { font: 600 13px/1 var(--body); padding: 8px 11px; border-radius: 999px; border: 1px solid var(--rule); background: var(--band); color: var(--ink); cursor: pointer; }
+.pill .rt { font: 600 10.5px var(--mono); color: var(--muted); margin-left: 6px; text-transform: uppercase; letter-spacing: 0.04em; }
+.pill[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.pill[aria-pressed="true"] .rt { color: var(--surface); opacity: 0.75; }
+.transport { display: flex; gap: 6px; align-items: center; }
+.tbtn { font: 600 13px/1 var(--body); min-width: 38px; height: 34px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--rule); background: var(--surface); color: var(--ink); cursor: pointer; }
+.tbtn.play { background: var(--accent); border-color: var(--accent); color: var(--surface); min-width: 84px; }
+.stepno { font: 600 12px var(--mono); color: var(--muted); min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+button:focus-visible, .node:focus-visible, .steps button:focus-visible { outline: 2.5px solid var(--accent); outline-offset: 2px; }
+.node:focus { outline: none; }
+
+.diagram-scroll { overflow-x: auto; padding: 8px 10px; -webkit-overflow-scrolling: touch; }
+.diagram-scroll svg { display: block; width: 100%; height: auto; min-width: 980px; }
+.question { padding: 12px 14px 0; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.question q { font: 600 17px/1.35 var(--display); font-stretch: 90%; }
+.question .who { font: 12px var(--mono); color: var(--muted); }
+
+.readout { display: grid; gap: 0; border-top: 1px solid var(--rule); }
+.readout.two { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+.readout > div { padding: 14px 16px; min-width: 0; }
+.readout.two > div + div { border-left: 1px solid var(--rule); }
+.step-card { display: grid; gap: 6px; align-content: start; }
+.step-card .k { font: 600 11.5px var(--mono); color: var(--accent); letter-spacing: 0.06em; text-transform: uppercase; }
+.step-card h3 { font-size: 19px; }
+.step-card p { color: var(--muted); max-width: 66ch; }
+.inspector { display: grid; gap: 6px; align-content: start; }
+.inspector dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 4px 0 0; font-size: 14px; }
+.inspector dt { font: 600 11px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; padding-top: 3px; }
+.inspector dd { margin: 0; }
+.chip { display: inline-block; font: 600 11px/1.5 var(--mono); padding: 1px 7px; border-radius: 3px; border: 1px solid; }
+.chip.built { color: var(--built); background: var(--built-bg); }
+.chip.partial { color: var(--partial); background: var(--partial-bg); }
+.chip.planned { color: var(--muted); background: var(--planned-bg); border-style: dashed; }
+.chip.human, .chip.actor { color: var(--human); background: var(--human-bg); }
+.hint { font-size: 13px; color: var(--muted); }
+
+/* Workflow readouts */
+.life { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 14px 0; align-items: center; }
+.life .lbl { font: 600 11px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-right: 4px; }
+.ls { font: 600 12px/1 var(--mono); padding: 6px 9px; border-radius: 4px; border: 1px solid var(--rule); color: var(--muted); background: var(--band); }
+.ls.on { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.ls.was { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.state { width: 100%; border-collapse: collapse; font-size: 13px; }
+.state td { padding: 4px 6px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.state td:first-child { font: 12px var(--mono); color: var(--muted); white-space: nowrap; width: 1%; }
+.state td:last-child { word-break: break-word; }
+.state tr.empty td:last-child { color: var(--rule); }
+.state tr.fresh td { background: var(--accent-soft); }
+.state tr.fresh td:first-child { color: var(--accent); font-weight: 600; }
+.meter { display: grid; gap: 6px; margin-top: 14px; }
+.meter .bar { position: relative; height: 14px; background: var(--band); border: 1px solid var(--rule); border-radius: 3px; overflow: hidden; }
+.meter .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent); transition: width 0.5s ease; }
+.meter .slo { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--human); }
+.meter .scale { position: relative; height: 14px; font: 11px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.meter .scale span { position: absolute; transform: translateX(-50%); }
+.meter .read { font: 13px var(--body); color: var(--muted); }
+.meter .read b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.steps { list-style: none; margin: 0; padding: 12px 14px 14px; display: grid; gap: 4px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); border-top: 1px solid var(--rule); counter-reset: s; }
+.steps button { width: 100%; text-align: left; display: flex; gap: 8px; align-items: baseline; background: none; border: 1px solid transparent; border-radius: 5px; padding: 5px 6px; font: 14px/1.3 var(--body); color: var(--muted); cursor: pointer; }
+.steps button .n { font: 600 11px var(--mono); min-width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; border: 1px solid var(--rule); flex: none; }
+.steps button.done { color: var(--ink); }
+.steps button.done .n { border-color: var(--accent); color: var(--accent); }
+.steps button.cur { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+.steps button.cur .n { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.note { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 16px; display: grid; gap: 8px; align-content: start; }
+.note ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+footer { padding-block: 0 48px; color: var(--muted); font-size: 13px; }
+
+/* SVG drawing */
+svg text { font-family: var(--body); }
+.band-bg { fill: var(--band); }
+.zone .zbox { fill: var(--band); stroke: var(--rule); stroke-width: 1.2; }
+.zone.agent .zbox { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.8; }
+.zone.rag .zbox { fill: var(--rag-soft); stroke: var(--rag); stroke-width: 1.8; }
+.zone.hitl .zbox { stroke: var(--human); stroke-width: 1.8; }
+.ztitle { font: 700 11.5px var(--mono); letter-spacing: 0.08em; fill: var(--muted); }
+.zone.agent .ztitle { fill: var(--accent); } .zone.rag .ztitle { fill: var(--rag); } .zone.hitl .ztitle { fill: var(--human); }
+.zmod { font: 400 10.5px var(--mono); fill: var(--muted); }
+.lane-label { font: 600 10px var(--mono); letter-spacing: 0.06em; fill: var(--rag); }
+.lane-div { fill: none; stroke: var(--rag); stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.7; }
+.dnote { font: italic 400 10.5px var(--body); fill: var(--muted); }
+.node .tc.sm { font-size: 10.5px; }
+.node .tp { font: 600 11.5px var(--mono); fill: var(--ink); }
+.sw.zagent { background: var(--accent-soft); border-color: var(--accent); }
+.sw.zrag { background: var(--rag-soft); border-color: var(--rag); }
+.band-label { font: 600 10.5px var(--mono); letter-spacing: 0.08em; fill: var(--muted); }
+.node { cursor: pointer; }
+.node .box { fill: var(--surface); stroke: var(--edge); stroke-width: 1.2; transition: stroke 0.2s, stroke-width 0.2s; }
+.node.built .box { fill: var(--built-bg); stroke: var(--built); }
+.node.partial .box { fill: var(--partial-bg); stroke: var(--partial); }
+.node.planned .box { fill: var(--planned-bg); stroke: var(--planned); stroke-dasharray: 5 4; }
+.node.human .box, .node.actor .box { fill: var(--human-bg); stroke: var(--human); }
+.node.term .box { fill: var(--ink); stroke: var(--ink); }
+.node.term .t { fill: var(--surface); }
+.node .t { font: 600 13px var(--display); font-stretch: 85%; fill: var(--ink); }
+.node .s { font: 400 10.5px var(--body); fill: var(--muted); }
+.node.wf .s, .node .tc + .s { font-family: var(--mono); font-size: 10px; }
+.node .inner { fill: var(--surface); stroke: var(--rule); stroke-width: 1; }
+.node .it { font: 500 10.5px var(--mono); fill: var(--ink); }
+.node .dot-built { fill: var(--built); } .node .dot-partial { fill: var(--partial); } .node .dot-planned { fill: var(--planned); }
+.node .chipr { fill: var(--surface); stroke: var(--edge); stroke-width: 0.8; }
+.node .chipr.ext { stroke-dasharray: 3 2; }
+.node .chipt { font: 400 10px var(--mono); fill: var(--ink); }
+.node.active .box { stroke: var(--accent); stroke-width: 2.6; stroke-dasharray: none; }
+.node.active { filter: drop-shadow(0 0 6px var(--accent)); }
+.node.visited .box { stroke: var(--accent); stroke-width: 1.8; }
+.node.sel .box { stroke: var(--ink); stroke-width: 2.4; stroke-dasharray: none; }
+.node .inner.active { stroke: var(--accent); stroke-width: 2; fill: var(--accent-soft); }
+.node .chipr.hit { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.6; }
+.node .tc { font: 600 11.5px var(--mono); fill: var(--ink); }
+.node.ok .box { fill: var(--built-bg); stroke: var(--built); }
+.dim .edge:not(.active):not(.visited) path { opacity: 0.45; }
+.dim .node:not(.active):not(.visited):not(.sel) { opacity: 0.72; }
+.edge path { fill: none; stroke: var(--edge); stroke-width: 1.3; }
+.edge.dashed path { stroke-dasharray: 4 3; }
+.edge.visited path { stroke: var(--accent); stroke-width: 1.8; opacity: 0.6; }
+.edge.active path { stroke: var(--accent); stroke-width: 2.4; opacity: 1; stroke-dasharray: 7 5; animation: flow 0.7s linear infinite; }
+.edge.fade path { opacity: 0.25; }
+.edge-label { font: 500 10.5px var(--body); fill: var(--muted); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.edge.active .edge-label, .edge.visited .edge-label { fill: var(--accent); font-weight: 600; }
+.mk { fill: var(--edge); } .mk-on { fill: var(--accent); }
+.packet { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.packet.ret { fill: var(--surface); stroke: var(--accent); stroke-width: 2.4; }
+.packet.fail { fill: var(--human); }
+.burst { fill: none; stroke: var(--human); stroke-width: 2; }
+.badge circle { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; }
+.badge text { font: 600 10px var(--mono); fill: var(--surface); text-anchor: middle; }
+.spans { font: 600 10.5px var(--mono); fill: var(--accent); }
+.bracket { fill: none; stroke: var(--edge); stroke-width: 1.2; stroke-dasharray: 4 3; }
+@keyframes flow { to { stroke-dashoffset: -24; } }
+
+@media (max-width: 760px) {
+  .sheet-top { grid-template-columns: minmax(0, 1fr); }
+  .titleblock { width: 100%; }
+  .readout.two { grid-template-columns: minmax(0, 1fr); }
+  .readout.two > div + div { border-left: 0; border-top: 1px solid var(--rule); }
+  .controls { justify-content: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .edge.active path { animation: none; stroke-dasharray: none; }
+  .meter .fill { transition: none; }
+}
+
+/* Print / PDF: one drawing per landscape page; animations become numbered paths */
+.print-only { display: none; }
+@page { size: A4 landscape; margin: 9mm 10mm; }
+html.print { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html.print body { background: #fff; font-size: 11pt; }
+html.print .screen-only { display: none !important; }
+html.print .print-only { display: block; }
+html.print .wrap { max-width: none; padding: 0; }
+.pp { break-after: page; display: grid; gap: 8px; align-content: start; height: 190mm; overflow: hidden; }
+.pp:last-child { break-after: auto; }
+.pp-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; border-bottom: 1.5px solid var(--ink); padding-bottom: 4px; }
+.pp-head h2 { font-size: 19pt; }
+.pp-head .eyebrow { font-size: 8pt; }
+.pp svg { width: 100%; height: auto; max-height: 146mm; display: block; }
+.pp svg.arch-print { max-height: 158mm; }
+.pp p { font-size: 10pt; color: var(--muted); max-width: none; }
+.pp table.tbl { border-collapse: collapse; width: 100%; font-size: 8.6pt; }
+.pp table.tbl th, .pp table.tbl td { border: 0.6pt solid var(--rule); padding: 3px 6px; text-align: left; vertical-align: top; }
+.pp table.tbl th { background: var(--band); font: 600 7.6pt var(--mono); text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.pp table.tbl td.n { font: 600 8pt var(--mono); color: var(--accent); white-space: nowrap; }
+.pp table.tbl td code { font-size: 7.8pt; }
+.pp .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.pp .legend { font-size: 9pt; }
+</style>
+</head><body>
+<div class="screen-only">
+<header class="wrap sheet-head">
+  <div class="sheet-top">
+    <div>
+      <p class="eyebrow">Finance Risk &amp; Investment Intelligence System</p>
+      <h1>FRIIS Solution Architecture</h1>
+      <p class="lede">How a portfolio-risk or policy question moves through FRIIS: which components it touches, which LangGraph node is running, what lands in the shared state, and where a person takes over. Pick a question and press Play.</p>
+    </div>
+    <table class="titleblock" aria-label="Drawing title block">
+      <tr><th>Project</th><td>FRIIS capstone, NIIT (SLO-bound)</td></tr>
+      <tr><th>Drawings</th><td>A-01 Architecture · A-02 Workflow</td></tr>
+      <tr><th>Tracker</th><td>Tasks 6 + 10 · Sprints 2–3</td></tr>
+      <tr><th>Status as of</th><td>31 Oct 2026 · Rev 3</td></tr>
+      <tr><th>Source</th><td>docs/solution-architecture.md</td></tr>
+    </table>
+  </div>
+  <div class="legend" aria-label="Legend">
+    <span><i class="sw built"></i>Built and tested</span>
+    <span><i class="sw partial"></i>Partly built</span>
+    <span><i class="sw planned"></i>Planned</span>
+    <span><i class="sw human"></i>A person</span>
+    <span><i class="sw zagent"></i>Multi-agent panel</span>
+    <span><i class="sw zrag"></i>RAG panel</span>
+    <span><i class="sw pk"></i>Request moving</span>
+    <span><i class="sw pk ret"></i>Result coming back</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="architecture" aria-labelledby="a01">
+    <div class="sec-head"><span class="fig-no">A-01</span><h2 id="a01">Detailed architecture</h2></div>
+    <p class="sec-lede">One panel per concern, each owned by one package, and an arrow for every call between them. The <b>multi-agent orchestration</b> panel holds the router (A2: rules first, then the model; the stricter route wins), the supervisor (A1, maker), the independent verifier (A8, checker) and the specialists, which delegate through the shared FriisState and never call each other. The <b>RAG pipeline</b> panel shows online retrieval (query understanding, hybrid search, fusion, rerank, MMR with small-to-big, corrective grading) and offline ingestion (with rule extraction into a policy rule graph). Box colour is build status; select any box for details.</p>
+    <div class="figure" id="arch-fig">
+      <div class="controls" id="arch-controls"></div>
+      <div class="question" id="arch-q"></div>
+      <div class="diagram-scroll"><svg id="arch-svg" viewBox="0 0 1280 1000" role="img" aria-label="FRIIS architecture by concern: clients call the FastAPI interface and QueryService; the multi-agent orchestration panel (LangGraph supervisor, router and four specialists sharing FriisState) calls the RAG pipeline (hybrid search, fusion, rerank over an index built by offline ingestion) and the deterministic tools over PostgreSQL; the escalation manager hands high-risk cases to human reviewers; Langfuse traces every step."></svg></div>
+      <div class="readout two">
+        <div class="step-card" id="arch-step" aria-live="polite"></div>
+        <div class="inspector" id="arch-insp"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="workflow" aria-labelledby="a02">
+    <div class="sec-head"><span class="fig-no">A-02</span><h2 id="a02">LangGraph workflow</h2></div>
+    <p class="sec-lede">The same question as a graph run. Each route is a conditional edge out of the classifier, every draft is checked by an independent verifier (A8), and any trigger E1–E9 pauses the thread at <code>interrupt()</code> until a reviewer decides. The table on the right is the shared state each node writes. Box titles are the LangGraph node names used in code and traces.</p>
+    <div class="figure" id="wf-fig">
+      <div class="controls" id="wf-controls"></div>
+      <div class="question" id="wf-q"></div>
+      <div class="life" id="wf-life"></div>
+      <div class="diagram-scroll"><svg id="wf-svg" viewBox="0 0 1000 710" role="img" aria-label="FRIIS LangGraph workflow: question, input guardrail, classifier with five routes, specialist agents, supervisor draft, independent verification by A8 with one redraft, then a cited answer or escalation to human sign-off."></svg></div>
+      <div class="readout two">
+        <div>
+          <div class="step-card" id="wf-step" aria-live="polite"></div>
+          <div class="meter" id="wf-meter"></div>
+        </div>
+        <div>
+          <p class="eyebrow" style="margin-bottom:6px">Shared graph state</p>
+          <table class="state" id="wf-state"></table>
+        </div>
+      </div>
+      <ol class="steps" id="wf-steps"></ol>
+    </div>
+  </section>
+
+  <section id="notes" aria-labelledby="n01">
+    <div class="sec-head"><span class="fig-no">N-01</span><h2 id="n01">What is real today</h2></div>
+    <div class="notes">
+      <div class="note">
+        <h3>Running code</h3>
+        <ul>
+          <li><code>risk_tier</code>, <code>limit_check</code>, <code>approval_route</code> and <code>sql_query</code>, with tests.</li>
+          <li>Escalation triggers E1–E9 in <code>friis.escalation.triggers</code>, with tests.</li>
+          <li>FastAPI service with 12 live endpoints: probes, <code>POST /api/v1/queries</code>, the escalation queue, policy and tools (<code>docs/api.md</code>).</li>
+          <li><code>POST /api/v1/queries</code> fails closed until the graph exists: every question opens an E9 ticket for a human analyst.</li>
+          <li>Agent budgets (<code>config/agents.yaml</code>) and versioned prompts (<code>src/friis/prompts/</code>), with tests.</li>
+          <li>Deterministic building blocks, with tests: rules-then-model routing, rank fusion, MMR, small-to-big, retrieval grading, the numbers check and the confidence formula, glossary query understanding.</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>About the values</h3>
+        <ul>
+          <li>The Global Growth Fund result is what <code>limit_check</code> returns today, checked in <code>tests/test_limit_check.py</code>.</li>
+          <li>Rows, scores and holdings come from the starter data in <code>db/init/02_starter_data.sql</code>.</li>
+          <li>Confidence scores, ticket numbers and thread IDs are examples. Step times are the P95 budget from the evaluation plan, not measurements.</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>Related documents</h3>
+        <ul>
+          <li><code>docs/solution-architecture.md</code>: the engineering design, patterns, RAG strategies, budgets.</li>
+          <li><code>docs/api.md</code> and <code>docs/prompt-engineering.md</code>: endpoints and prompting techniques.</li>
+          <li><code>docs/evaluation-plan.md</code>: how the 19 SLOs are measured.</li>
+          <li><code>docs/adr/</code>: ADR-001 (LangGraph) and ADR-002 (policy conflicts), drafts.</li>
+          <li>PDF of this page: <code>docs/architecture/FRIIS_Solution_Architecture_Diagrams.pdf</code>.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="wrap">Synthetic data only. FRIIS is advisory and gives no investment advice.</footer>
+</div>
+<div class="print-only" id="print-root"></div>
+<script>
+// ---- A-01 architecture model --------------------------------------------
+// Coordinates are in the 1280 x 1000 viewBox. One panel per concern; node colour is
+// build status (built | partial | planned | human | actor).
+const ZONES = [
+  { x: 24, y: 16, w: 648, h: 92, kind: "plain", title: "CLIENTS" },
+  { x: 688, y: 16, w: 208, h: 92, kind: "plain", title: "EXTERNAL" },
+  { x: 24, y: 124, w: 872, h: 84, kind: "plain", title: "INTERFACE + APPLICATION", mod: "friis.api · friis.services", modX: 848 },
+  { x: 24, y: 228, w: 872, h: 232, kind: "agent", title: "MULTI-AGENT ORCHESTRATION", mod: "LangGraph · router · maker · checker · specialists", modAfter: true },
+  { x: 24, y: 480, w: 536, h: 454, kind: "rag", title: "RAG PIPELINE", mod: "friis.retrieval", modX: 544 },
+  { x: 576, y: 480, w: 320, h: 268, kind: "plain", title: "TOOLS", mod: "friis.tools", modX: 884 },
+  { x: 576, y: 764, w: 320, h: 224, kind: "plain", title: "DATA", mod: "PostgreSQL 16 + pgvector", modX: 884 },
+  { x: 912, y: 16, w: 352, h: 444, kind: "hitl", title: "HUMAN-IN-THE-LOOP", mod: "friis.escalation", modX: 1252 },
+  { x: 912, y: 480, w: 352, h: 410, kind: "plain", title: "OBSERVABILITY + EVALUATION", mod: "Langfuse", modX: 1252 },
+];
+// Free text inside panels: [text, x, y, class, anchor]
+const NOTES = [
+  ["ONLINE · per query", 40, 524, "lane-label", "start"],
+  ["OFFLINE · per document version", 320, 524, "lane-label", "start"],
+  ["every graph step emits one span", 928, 520, "dnote", "start"],
+];
+const LANE_DIVIDERS = ["M308 512 V860"];
+
+const NODES = {
+  users: { x: 40, y: 48, w: 180, h: 48, st: "actor", t: "Analysts", s: "PM · Risk · Compliance · CIO",
+    layer: "Clients", code: "—", what: "Four roles ask questions: Portfolio Manager, Risk Manager, Compliance Officer, CIO.", now: "Portfolio Managers will see only their own portfolios (DOC-002 §7)." },
+  ui: { x: 248, y: 48, w: 200, h: 48, st: "built", t: "Streamlit chat", s: "ui/app.py · :8501",
+    layer: "Clients", code: "ui/app.py", what: "Chat client. Shows the answer, route, confidence, sources and the escalation ticket.", now: "Built: calls POST /api/v1/queries with the caller's role." },
+  llm: { x: 704, y: 48, w: 176, h: 48, st: "planned", t: "Hosted LLM API", s: "router + writer tiers",
+    layer: "External", code: "—", what: "Classifies, picks templates, drafts and verifies. Never computes a number: every figure comes from a tool.", now: "Planned: provider chosen in a Sprint 2 ADR; temperature 0 and pinned model snapshots." },
+  api: { x: 40, y: 156, w: 320, h: 44, st: "built", t: "FastAPI · friis.api", s: "/api/v1 routers · DI · RFC 9457 errors · request IDs",
+    layer: "Interface", code: "src/friis/api/", what: "App factory, dependency injection, request-ID middleware and one error shape. Routers only translate HTTP.", now: "Built and tested: 12 live endpoints (docs/api.md). Auth + RBAC by JWT in Sprint 8." },
+  svc: { x: 400, y: 156, w: 240, h: 44, st: "partial", t: "QueryService", s: "friis.services · answer use case",
+    layer: "Application", code: "src/friis/services/query_service.py", what: "The answer use case between HTTP and the graph, so the graph can change without touching any route.", now: "Partly built: fails closed today, opening an E9 ticket for every question; runs the graph from Sprint 5." },
+  cache: { x: 660, y: 156, w: 176, h: 44, st: "planned", t: "Answer cache", s: "verified answers · version-keyed",
+    layer: "Application", code: "src/friis/services/", what: "Cache-aside for verified answers, keyed by a hash of prompt keys, model IDs, corpus and data versions, role and question. Any version change is a miss.", now: "Planned for Sprint 7. Identical questions get identical answers." },
+  guard: { x: 40, y: 268, w: 130, h: 60, st: "planned", t: "Input guardrail", s: "guard_input",
+    layer: "Multi-agent", code: "src/friis/guardrails/", what: "Refuses prompt injection, requests to override limits (E6) and requests for buy or sell advice.", now: "Planned for Sprint 5 (Task 27)." },
+  a2: { x: 190, y: 268, w: 240, h: 60, st: "partial", t: "A2 Intent Classifier", s: "",
+    inner: [["a2-rules", "rules"], ["a2-llm", "LLM"], ["a2-merge", "stricter wins"]],
+    layer: "Multi-agent", code: "src/friis/orchestration/routing.py", what: "Rules-then-model router: rules decide the clear cases with no LLM call (an override request always escalates) and set a floor for the rest; the router model labels the rest and extracts entities; the stricter route wins.", now: "Partly built: routing rules and the stricter-wins merge are built and tested on all golden queries; prompt a2_intent_classifier.v2 is written." },
+  a1: { x: 450, y: 268, w: 260, h: 60, st: "planned", t: "A1 Supervisor (maker)", s: "",
+    inner: [["a1-plan", "plan template"], ["a1-deleg", "delegate"], ["a1-cite", "draft"]],
+    layer: "Multi-agent", code: "src/friis/agents/, src/friis/orchestration/", what: "Maker: picks the fixed plan template for the intent, delegates through the shared state and drafts the cited answer; redrafts once if A8 finds a fixable gap.", now: "Planned. Prompt a1_answer_writer.v1 is written; budget: 2 writer calls." },
+  a8: { x: 730, y: 268, w: 150, h: 60, st: "partial", t: "A8 Answer Verifier", s: "",
+    inner: [["a8-claims", "claims"], ["a8-numbers", "numbers"]],
+    layer: "Multi-agent", code: "src/friis/guardrails/numbers.py, src/friis/agents/confidence.py", what: "Checker in a maker–checker pair: never sees A1's reasoning; checks every number against the tool results (code), every claim against its cited source, then computes a deterministic confidence score.", now: "Partly built: check_numbers and the confidence formula are built and tested; prompt a8_answer_verifier.v1 is written." },
+  state: { x: 450, y: 338, w: 260, h: 26, st: "planned", t: "FriisState · shared, checkpointed", s: "", pill: true,
+    layer: "Multi-agent", code: "src/friis/orchestration/", what: "The blackboard: every agent reads and writes this typed state; agents never call each other. Checkpointed per thread_id in Postgres.", now: "Planned. Fields are specified in the Solution Architecture §5.3." },
+  a3: { x: 40, y: 388, w: 195, h: 60, st: "planned", t: "A3 Document Retrieval", s: "retrieve_policy → RAG",
+    layer: "Multi-agent", code: "src/friis/agents/", what: "Calls the RAG pipeline and writes cited clauses to the state. One corrective rewrite at most.", now: "Planned. Prompt a3_query_rewriter.v1 is written." },
+  a6: { x: 255, y: 388, w: 195, h: 60, st: "planned", t: "A6 Compliance Validator", s: "validate_compliance → RAG",
+    layer: "Multi-agent", code: "src/friis/agents/", what: "Checks regulatory and disclosure duties (DOC-003, DOC-006) against the conflict register P1–P7.", now: "Planned. Prompt a6_compliance_check.v1 is written." },
+  a4: { x: 470, y: 388, w: 195, h: 60, st: "planned", t: "A4 Portfolio Analytics", s: "query_portfolio → tools",
+    layer: "Multi-agent", code: "src/friis/agents/", what: "Picks allow-listed SQL templates; never writes SQL.", now: "Planned. Its tool sql_query is built; prompt a4_template_selector.v1 is written." },
+  a5: { x: 685, y: 388, w: 195, h: 60, st: "planned", t: "A5 Risk Assessment", s: "assess_risk → tools",
+    layer: "Multi-agent", code: "src/friis/agents/", what: "Deterministic: tiers, limits and the required approver. No LLM call.", now: "Planned. Its three tools are built and tested." },
+  und: { x: 40, y: 532, w: 256, h: 34, st: "built", t: "understand_query", s: "glossary · portfolio filters · doc hints", code: true,
+    layer: "RAG", codePath: "src/friis/retrieval/query.py", what: "Deterministic query understanding: a finance glossary adds the documents' own wording, portfolio names become ID filters, the intent picks the documents searched first.", now: "Built and tested (config/glossary.yaml)." },
+  search: { x: 40, y: 580, w: 256, h: 34, st: "planned", t: "hybrid_search", s: "dense ∥ keyword over one index", code: true,
+    layer: "RAG", codePath: "src/friis/retrieval/", what: "Runs dense and keyword search in parallel over the document_chunks index.", now: "Planned for Sprint 4 (Task 16)." },
+  "srch-vec": { x: 40, y: 628, w: 120, h: 34, st: "planned", t: "dense_search", s: "pgvector · top 20", code: true,
+    layer: "RAG", codePath: "src/friis/retrieval/", what: "Cosine similarity on the HNSW index.", now: "Planned." },
+  "srch-kw": { x: 176, y: 628, w: 120, h: 34, st: "planned", t: "keyword_search", s: "full-text · top 20", code: true,
+    layer: "RAG", codePath: "src/friis/retrieval/", what: "ts_rank over the tsvector index; catches exact policy wording.", now: "Planned." },
+  "srch-rrf": { x: 64, y: 676, w: 208, h: 34, st: "built", t: "fuse_rrf", s: "k = 60 · ties broken by chunk ID", code: true,
+    layer: "RAG", codePath: "src/friis/retrieval/ranking.py", what: "Reciprocal rank fusion of the two rankings; deterministic tie-breaks.", now: "Built and tested." },
+  "srch-rr": { x: 64, y: 724, w: 208, h: 34, st: "planned", t: "rerank", s: "cross-encoder scores", code: true,
+    layer: "RAG", codePath: "src/friis/retrieval/", what: "Precision step for the context-precision SLO (≥ 70%).", now: "Planned (sentence-transformers cross-encoder)." },
+  "srch-sel": { x: 64, y: 772, w: 208, h: 34, st: "built", t: "select_context", s: "MMR diversity · small-to-big", code: true,
+    layer: "RAG", codePath: "src/friis/retrieval/ranking.py", what: "Maximal marginal relevance drops near-duplicates; small-to-big swaps a matched row for its whole table or section.", now: "Built and tested (mmr_select, expand_to_parents)." },
+  "srch-grade": { x: 40, y: 820, w: 256, h: 34, st: "built", t: "grade_retrieval", s: "CRAG: correct · ambiguous · incorrect", code: true,
+    layer: "RAG", codePath: "src/friis/retrieval/ranking.py", what: "Correct: answer. Ambiguous: answer with lower confidence. Incorrect: one rewrite, then E9.", now: "Built and tested." },
+  pdfs: { x: 320, y: 532, w: 224, h: 34, st: "built", t: "7 policy PDFs", s: "FRIIS-DOC-001 … 007", code: true,
+    layer: "RAG", codePath: "data/documents/", what: "The knowledge base: allocation, risk, compliance, research, monitoring, Basel III, risk assessment.", now: "In the repository." },
+  parse: { x: 320, y: 580, w: 224, h: 34, st: "planned", t: "parse_document", s: "tables first · pdfplumber, Docling", code: true,
+    layer: "RAG", codePath: "src/friis/retrieval/", what: "Extracts tables before text, because the limits live in tables.", now: "Planned for Sprint 4." },
+  chunk: { x: 320, y: 628, w: 224, h: 34, st: "planned", t: "chunk_structure", s: "1 clause or 1 row + header", code: true,
+    layer: "RAG", codePath: "src/friis/retrieval/", what: "Structure-aware chunks; each table row keeps its header row; parent IDs kept for small-to-big.", now: "Planned." },
+  embed: { x: 320, y: 676, w: 224, h: 34, st: "planned", t: "enrich + embed", s: "context header · metadata", code: true,
+    layer: "RAG", codePath: "src/friis/retrieval/", what: "Adds the 'document · section · table' header and citation metadata, then embeds in batches.", now: "Planned." },
+  rules: { x: 360, y: 772, w: 184, h: 34, st: "planned", t: "extract_rules", s: "rule → metric → value", code: true,
+    layer: "RAG", codePath: "src/friis/retrieval/", what: "Extracts each numeric rule with its category, value and source clause, linked to the database column it governs (DOC-005 §7).", now: "Planned for Sprints 4–5." },
+  chunks: { x: 40, y: 880, w: 256, h: 38, st: "partial", t: "document_chunks index", s: "HNSW + GIN · read by both searches", code: true,
+    layer: "RAG", codePath: "db/init/01_schema.sql", what: "The vector and keyword index both searches read; lives in PostgreSQL.", now: "Partly built: table in the schema, not yet loaded." },
+  rulegraph: { x: 360, y: 880, w: 184, h: 38, st: "planned", t: "policy_rule_graph", s: "conflicts · KPI → column", code: true,
+    layer: "RAG", codePath: "src/friis/retrieval/", what: "Rules as structured data: conflicts P1–P7 are found by lookup, and SQL results join to the rule that judges them. Reviewed rules seed policy_limits.yaml.", now: "Planned for Sprints 4–5." },
+  sql: { x: 592, y: 520, w: 120, h: 40, st: "built", t: "sql_query", s: "6 templates", code: true,
+    layer: "Tools", codePath: "src/friis/tools/sql_query.py", what: "Allow-listed, parameterised, READ ONLY queries; returns rows with the template and table used.", now: "Built and tested." },
+  bench: { x: 592, y: 572, w: 120, h: 40, st: "planned", t: "benchmark_compare", s: "returns vs index", code: true,
+    layer: "Tools", codePath: "—", what: "Portfolio vs benchmark returns, drawdown and Sharpe (used by A4).", now: "Planned. Needs the returns table (D9)." },
+  limit: { x: 728, y: 520, w: 152, h: 40, st: "built", t: "limit_check", s: "strictest limit wins", code: true,
+    layer: "Tools", codePath: "src/friis/tools/limit_check.py", what: "Every applicable limit, strictest first; flags sources_disagree.", now: "Built and tested, including the Global Growth Fund example." },
+  tier: { x: 728, y: 572, w: 152, h: 40, st: "built", t: "risk_tier", s: "score → tier 1–5", code: true,
+    layer: "Tools", codePath: "src/friis/tools/risk_tier.py", what: "Maps a 0–100 score to its DOC-007 §2 tier and position cap.", now: "Built and tested." },
+  appr: { x: 728, y: 624, w: 152, h: 40, st: "built", t: "approval_route", s: "names the approver", code: true,
+    layer: "Tools", codePath: "src/friis/tools/approval_route.py", what: "Approver from score and size; the higher of DOC-003 and DOC-007 wins (P7).", now: "Built and tested. It approves nothing." },
+  yaml: { x: 592, y: 692, w: 288, h: 40, st: "built", t: "policy_limits.yaml", s: "every limit with its source clause", code: true,
+    layer: "Tools", codePath: "config/policy_limits.yaml", what: "Numeric limits as configuration, so tools never parse a PDF at answer time.", now: "Built." },
+  db: { x: 592, y: 796, w: 288, h: 180, st: "partial", t: "finance_risk_db", s: "",
+    chips: [["portfolios", 0], ["portfolio_holdings", 0], ["asset_risk_logs", 0], ["market_indicators", 0], ["investment_decisions", 0],
+      ["assets", 1], ["portfolio_returns_monthly", 1], ["document_chunks", 1], ["escalations", 1], ["audit_log", 1], ["checkpoints", 1]],
+    layer: "Data", code: "db/init/01_schema.sql", what: "Solid chips: the pack's five tables. Dashed: what FRIIS adds (asset master, returns, chunks, escalations, append-only audit log, LangGraph checkpoints).", now: "Partly built: schema and starter data written, not yet loaded." },
+  reviewers: { x: 928, y: 52, w: 320, h: 48, st: "human", t: "Reviewers", s: "Risk Manager · CRO · IC · Board · Compliance",
+    layer: "Human-in-the-loop", code: "—", what: "People who approve or reject. Committee approves scores 46–80 (with the CRO from 66); the Board decides 81–100 (DOC-007 §3).", now: "Decide through POST /api/v1/escalations/{id}/decision. FRIIS approves nothing." },
+  a7: { x: 928, y: 268, w: 320, h: 180, st: "partial", t: "A7 Escalation Manager", s: "",
+    steps: [["a7-trig", "1  Triggers E1–E9", "built"], ["a7-pack", "2  Context packet · 6 parts", "partial"], ["a7-queue", "3  Sign-off queue · interrupt()", "partial"], ["a7-audit", "4  Audit log · append-only", "partial"]],
+    layer: "Human-in-the-loop", code: "src/friis/escalation/", what: "Applies E1–E9, pauses the thread at interrupt(), builds the context packet and writes the audit log. The only path to a person.", now: "Partly built: triggers and the ticket queue built and tested; Postgres store and interrupt() in Sprint 5." },
+  langfuse: { x: 928, y: 528, w: 320, h: 56, st: "partial", t: "Langfuse (self-hosted)", s: "tokens · cost · latency · prompt version",
+    layer: "Observability", code: "docker/langfuse.yml", what: "One span per graph step. A per-query cost cap of $0.05 stops and escalates (E9).", now: "Partly built: compose profile configured, not yet run." },
+  datasets: { x: 928, y: 604, w: 320, h: 56, st: "planned", t: "Langfuse datasets + experiments", s: "golden 120 · evaluation 230 · reviewer feedback",
+    layer: "Evaluation", code: "docs/evaluation-datasets-plan.md", what: "350 versioned items in eight datasets; every prompt, model or config change runs as an experiment against them; reviewer decisions become new candidate items.", now: "Planned; built on go-ahead (plan written)." },
+  eval: { x: 928, y: 680, w: 320, h: 56, st: "partial", t: "Evaluation harness", s: "code + judge scorers · repeatability × 3",
+    layer: "Evaluation", code: "eval/", what: "Scores route, triggers, citations, numbers and SQL rows in code, faithfulness and relevance with a judge model, and repeatability over three runs.", now: "Partly built: 10 golden queries drafted; harness in Sprint 3–4." },
+  gates: { x: 928, y: 752, w: 320, h: 122, st: "built", t: "SLO targets", s: "config/slos.yaml · 20 targets",
+    gchips: ["P95 ≤ 3 s / 6 s", "attribution 100%", "handoff recall 100%", "faithfulness ≥ 80%", "0 auto-approvals", "repeatability ≥ 98%"],
+    layer: "Evaluation", code: "config/slos.yaml", what: "The 20 SLO targets, each with the sprint it must pass by; SLO 20 is repeatability.", now: "Built." },
+};
+
+// label: [text, x, y, anchor]
+const EDGES = [
+  { id: "users-ui", f: "users", to: "ui", d: "M220 64 H248", lb: [["asks", 234, 58, "middle"]] },
+  { id: "ui-users", f: "ui", to: "users", d: "M248 80 H220" },
+  { id: "ui-api", f: "ui", to: "api", d: "M300 96 V156", lb: [["POST /api/v1/queries", 294, 119, "end"]] },
+  { id: "api-ui", f: "api", to: "ui", d: "M340 156 V96", lb: [["cited answer", 346, 119, "start"]] },
+  { id: "api-svc", f: "api", to: "svc", d: "M360 178 H400", lb: [["calls", 380, 172, "middle"]] },
+  { id: "svc-cache", f: "svc", to: "cache", d: "M640 178 H660" },
+  { id: "svc-guard", f: "svc", to: "guard", d: "M440 200 V218 H14 V298 H40", lb: [["runs the graph", 230, 214, "middle"]] },
+  { id: "a1-svc", f: "a1", to: "svc", d: "M600 268 V200", lb: [["QueryResponse", 606, 222, "start"]] },
+  { id: "guard-a2", f: "guard", to: "a2", d: "M170 298 H190", lb: [["pass", 180, 292, "middle"]] },
+  { id: "a2-a1", f: "a2", to: "a1", d: "M430 298 H450", lb: [["route", 440, 292, "middle"]] },
+  { id: "a1-a8", f: "a1", to: "a8", d: "M710 298 H730", both: true },
+  { id: "a1-llm", f: "a1", to: "llm", d: "M690 268 V240 H860 V96", lb: [["prompts · HTTPS", 854, 119, "end"]] },
+  { id: "a1-a3", f: "a1", to: "a3", d: "M580 328 V374 H137 V388" },
+  { id: "a1-a6", f: "a1", to: "a6", d: "M580 328 V374 H352 V388" },
+  { id: "a1-a4", f: "a1", to: "a4", d: "M580 328 V374 H567 V388" },
+  { id: "a1-a5", f: "a1", to: "a5", d: "M580 328 V374 H782 V388" },
+  { id: "a3-search", f: "a3", to: "und", d: "M200 448 V532", lb: [["query", 206, 472, "start"]] },
+  { id: "a6-search", f: "a6", to: "und", d: "M280 448 V532", lb: [["query", 286, 472, "start"]] },
+  { id: "a4-sql", f: "a4", to: "sql", d: "M650 448 V520", lb: [["template", 656, 472, "start"]] },
+  { id: "a5-limit", f: "a5", to: "limit", d: "M740 448 V520", lb: [["holdings", 746, 472, "start"]] },
+  { id: "a5-appr", f: "a5", to: "appr", d: "M872 448 V470 H888 V644 H880" },
+  { id: "limit-tier", f: "limit", to: "tier", d: "M804 560 V572" },
+  { id: "lim-yaml", f: "limit", to: "yaml", d: "M728 540 H720 V692", lb: [["reads limits", 714, 664, "end"]] },
+  { id: "appr-yaml", f: "appr", to: "yaml", d: "M804 664 V692" },
+  { id: "sql-db", f: "sql", to: "db", d: "M592 540 H584 V756 H640 V796", lb: [["READ ONLY", 648, 753, "start"]] },
+  { id: "bench-db", f: "bench", to: "db", d: "M592 592 H584 V756 H640 V796" },
+  { id: "und-search", f: "und", to: "search", d: "M168 566 V580" },
+  { id: "search-dense", f: "search", to: "srch-vec", d: "M100 614 V628" },
+  { id: "search-sparse", f: "search", to: "srch-kw", d: "M236 614 V628" },
+  { id: "index-search", f: "chunks", to: "srch-vec", d: "M40 899 H30 V645 H40", dashed: true },
+  { id: "dense-fuse", f: "srch-vec", to: "srch-rrf", d: "M100 662 V676" },
+  { id: "sparse-fuse", f: "srch-kw", to: "srch-rrf", d: "M236 662 V676" },
+  { id: "fuse-rerank", f: "srch-rrf", to: "srch-rr", d: "M168 710 V724" },
+  { id: "rerank-select", f: "srch-rr", to: "srch-sel", d: "M168 758 V772" },
+  { id: "select-grade", f: "srch-sel", to: "srch-grade", d: "M168 806 V820" },
+  { id: "grade-und", f: "srch-grade", to: "und", d: "M296 837 H302 V549 H296" },
+  { id: "pdfs-parse", f: "pdfs", to: "parse", d: "M432 566 V580" },
+  { id: "parse-chunk", f: "parse", to: "chunk", d: "M432 614 V628" },
+  { id: "chunk-embed", f: "chunk", to: "embed", d: "M432 662 V676" },
+  { id: "embed-index", f: "embed", to: "chunks", d: "M336 710 V866 H200 V880", lb: [["upsert (doc_id, hash)", 342, 740, "start"]] },
+  { id: "parse-rules", f: "parse", to: "rules", d: "M544 597 H552 V789 H544" },
+  { id: "rules-graph", f: "rules", to: "rulegraph", d: "M452 806 V880" },
+  { id: "graph-yaml", f: "rulegraph", to: "yaml", d: "M544 899 H566 V712 H592", dashed: true },
+  { id: "chunks-db", f: "chunks", to: "db", d: "M168 918 V950 H592", dashed: true },
+  { id: "a8-a7", f: "a8", to: "a7", d: "M880 298 H928", lb: [["interrupt()", 904, 290, "middle"]] },
+  { id: "a7-rev", f: "a7", to: "reviewers", d: "M1228 268 V100", both: true, lb: [["ticket + context packet", 1220, 170, "end"], ["decision → resume", 1220, 186, "end"]] },
+  { id: "a7-db", f: "a7", to: "db", d: "M1248 430 H1256 V992 H736 V976", lb: [["writes escalations + audit_log", 1000, 988, "middle"]] },
+  { id: "trace", f: null, to: "langfuse", d: "M896 420 H906 V556 H928", dashed: true },
+  { id: "lf-ds", f: "langfuse", to: "datasets", d: "M1088 584 V604", lb: [["traces + reviewer labels", 1096, 597, "start"]] },
+  { id: "ds-eval", f: "datasets", to: "eval", d: "M1088 660 V680", lb: [["experiments per version", 1096, 673, "start"]] },
+];
+
+// ---- A-02 workflow model (1000 x 710 viewBox) ----------------------------
+const WF_NODES = {
+  start: { x: 300, y: 12, w: 200, h: 34, st: "term", t: "START · question + role", pill: true },
+  guard: { x: 300, y: 70, w: 200, h: 48, t: "guard_input", s: "injection · override · advice" },
+  classify: { diamond: true, cx: 400, cy: 186, hw: 120, hh: 42, t: "classify_intent", s: "A2 · rules then model" },
+  rag: { x: 20, y: 280, w: 150, h: 56, t: "retrieve_policy", s: "A3 · hybrid_search" },
+  sql: { x: 186, y: 280, w: 150, h: 56, t: "query_portfolio", s: "A4 · sql_query" },
+  hyb: { x: 352, y: 280, w: 150, h: 56, t: "A3 ∥ A4", s: "retrieve + query" },
+  multi: { x: 518, y: 280, w: 196, h: 72, t: "A3 + A4, then", inner: [["multi-a5", "A5 risk"], ["multi-a6", "A6 compliance"]], s2: "in parallel" },
+  draft: { x: 290, y: 400, w: 220, h: 48, t: "draft_answer", s: "A1 maker · plan template" },
+  reflect: { diamond: true, cx: 400, cy: 520, hw: 130, hh: 44, t: "verify_answer", s: "A8 checker · claims, numbers", s3: "confidence ≥ 0.70?" },
+  a7: { x: 760, y: 496, w: 200, h: 56, st: "human", t: "escalate", s: "A7 · E1–E9 · context packet" },
+  signoff: { x: 760, y: 596, w: 200, h: 56, st: "human", t: "await_signoff", s: "interrupt() · reviewer decides" },
+  answer: { x: 290, y: 604, w: 220, h: 48, st: "ok", t: "respond", s: "cited QueryResponse" },
+  end: { x: 560, y: 670, w: 140, h: 30, st: "term", t: "END", pill: true },
+};
+
+const WF_EDGES = [
+  { id: "e-start-guard", d: "M400 46 V70" },
+  { id: "e-guard-classify", d: "M400 118 V144" },
+  { id: "e-cls-rag", d: "M400 228 V252 H95 V280", lb: [["rag", 101, 272, "start"]] },
+  { id: "e-cls-sql", d: "M400 228 V252 H261 V280", lb: [["sql", 267, 272, "start"]] },
+  { id: "e-cls-hyb", d: "M400 228 V252 H427 V280", lb: [["hybrid", 433, 272, "start"]] },
+  { id: "e-cls-multi", d: "M400 228 V252 H616 V280", lb: [["multi_agent", 622, 272, "start"]] },
+  { id: "e-cls-a7", d: "M520 186 H900 V496", lb: [["override request · E6", 710, 180, "middle"]] },
+  { id: "e-rag-draft", d: "M95 336 V376 H400 V400" },
+  { id: "e-sql-draft", d: "M261 336 V376 H400 V400" },
+  { id: "e-hyb-draft", d: "M427 336 V376 H400 V400" },
+  { id: "e-multi-draft", d: "M616 352 V376 H400 V400" },
+  { id: "e-draft-reflect", d: "M400 448 V476" },
+  { id: "e-draft-a7", d: "M510 424 H780 V496", lb: [["tool / LLM error, 1 retry → E9", 645, 418, "middle"]] },
+  { id: "e-retry", d: "M270 520 H220 V424 H290", lb: [["fixable · retries < 1", 214, 476, "end"]] },
+  { id: "e-reflect-answer", d: "M400 564 V604", lb: [["pass", 406, 588, "start"]] },
+  { id: "e-reflect-a7", d: "M530 520 H760", lb: [["escalate: E1–E9", 645, 512, "middle"]] },
+  { id: "e-a7-signoff", d: "M860 552 V596", lb: [["ticket", 866, 578, "start"]] },
+  { id: "e-a7-answer", d: "M760 540 H620 V628 H510", lb: [["reply: escalated", 690, 534, "middle"]] },
+  { id: "e-answer-end", d: "M400 652 V685 H560" },
+  { id: "e-signoff-end", d: "M860 652 V685 H700", lb: [["decision → resume", 780, 679, "middle"]] },
+];
+
+const LIFE = [["Received", "Received"], ["Answering", "Answering"], ["Refused", "Refused"], ["AwaitingSignOff", "Awaiting sign-off"], ["Answered", "Answered"], ["Approved", "Approved"], ["Rejected", "Rejected"]];
+const FIELDS = ["thread_id", "user_role", "intent", "route", "risk_level", "clauses", "sql_results", "tool_calls", "compliance_findings", "draft", "citations", "confidence", "retries", "triggers", "ticket_id"];
+// ---- Scenarios ------------------------------------------------------------
+// arch: sequence of edge ids; an inner array runs in parallel; "<id" = result coming
+// back, "!id" = call that fails. n: extra nodes/parts to light. hit: db tables touched.
+// s: P95 budget for the step in seconds (evaluation plan), not a measurement.
+const ASK = ["users-ui", "ui-api"];
+const REPLY = ["a1-svc", "<api-svc", "api-ui", "ui-users"];
+const A7_PARTS = ["a7-trig", "a7-pack", "a7-queue", "a7-audit"];
+const HANDOFF = ["a8-a7", ["a7-rev", "a7-db"]];
+const WF_ANSWER = ["e-reflect-answer", "answer", "e-answer-end", "end"];
+const WF_ESC = ["e-reflect-a7", "a7", "e-a7-signoff", "signoff"];
+const ret = (ids) => ids.map((g) => (Array.isArray(g) ? g.map((e) => "<" + e) : "<" + g)).reverse();
+const callAndBack = (seq) => seq.concat(ret(seq));
+// The RAG pipeline: entry, dense ∥ keyword search over the index, fusion, rerank, back to the agent.
+const RAG_STEPS = (agent) => [agent + "-search", "und-search", ["search-dense", "search-sparse"], "<index-search", "index-search", ["dense-fuse", "sparse-fuse"], "fuse-rerank", "rerank-select", "select-grade", "grade-und", "<" + agent + "-search"];
+const GATHER = [["a1-a3", "a1-a4"], ["a3-search", "a4-sql"], ["und-search", "sql-db"], ["search-dense", "search-sparse", "<sql-db"], ["<index-search", "<a4-sql"], ["index-search", "<a1-a4"], ["dense-fuse", "sparse-fuse"], "fuse-rerank", "rerank-select", "select-grade", "grade-und", "<a3-search", "<a1-a3"];
+const SPECIALISTS = [["a1-a5", "a1-a6"], ["a5-limit", "a6-search"], ["lim-yaml", "und-search"], ["<lim-yaml", "search-dense", "search-sparse"], ["<a5-limit", "<index-search"], ["<a1-a5", "index-search"], ["dense-fuse", "sparse-fuse"], "fuse-rerank", "rerank-select", "select-grade", "grade-und", "<a6-search", "<a1-a6"];
+
+const ask = (thread, role) => ({ t: "Question reaches the API", d: "Streamlit posts a QueryRequest to POST /api/v1/queries. The API attaches the caller's role (a JWT from Sprint 8) and the conversation's thread ID.", arch: ASK, wf: ["start"], set: { thread_id: thread + " (example)", user_role: role }, life: "Received", s: 0 });
+const guardOk = { t: "Input guardrail passes", d: "No prompt injection, no request to override a limit, no request for buy or sell advice.", arch: ["api-svc", "svc-guard"], wf: ["e-start-guard", "guard"], life: "Answering", s: 0.1 };
+const classify = (intent, route, risk, why) => ({ t: "A2: rules first, then the model", d: why + " Rules run first and set a floor; the stricter of rule and model wins.", n: ["a2-rules", "a2-llm", "a2-merge"], arch: ["guard-a2", "a2-a1"], wf: ["e-guard-classify", "classify"], set: Object.assign({ intent, route }, risk ? { risk_level: risk } : {}), s: 0.3 });
+const draftStep = (edge, draft, cites, s, d) => ({ t: "A1 drafts the cited answer", d: d || "The LLM writes only from the evidence in the state. Every sentence carries the clause or table it came from.", arch: ["a1-llm", "<a1-llm"], n: ["a1-cite"], wf: [edge, "draft"], set: { draft, citations: cites }, s });
+
+const SCENARIOS = [
+  {
+    id: "policy", label: "Policy question", rt: "RAG", slo: 3,
+    q: "What diversification rules are recommended for high-risk portfolios?", who: "Portfolio Manager · UC-01 · golden query GQ-001",
+    steps: [
+      ask("t-41c7", "portfolio_manager"),
+      guardOk,
+      classify("policy_interpretation", "rag", "low", "A policy question that needs no portfolio data, so the classifier takes the RAG edge."),
+      { t: "A3 retrieves the clauses", d: "understand_query adds the documents' own wording from the glossary. Dense and keyword search each return 20 chunks; fusion and the reranker order them; MMR drops near-duplicates and small-to-big adds the parent table. The grade is correct, so the top 5 go back, each with document, section and page.", arch: ["a1-a3", ...RAG_STEPS("a3"), "<a1-a3"], n: ["srch-vec", "srch-kw", "srch-rr"], hit: ["document_chunks"], wf: ["e-cls-rag", "rag"], set: { clauses: "DOC-001 §2 sector cap 25% · DOC-001 §3 per-sector caps · DOC-002 §4 limits by category" }, s: 0.5 },
+      draftStep("e-rag-draft", "High-risk portfolios: no sector above 25%; Emerging Markets and Energy capped at 15%, Real Estate at 10%.", "FRIIS-DOC-001 §2, §3 · FRIIS-DOC-002 §4", 1.4),
+      { t: "A8 verifies: pass", d: "The checker never sees A1's reasoning. check_numbers finds every number in the tool results, every claim matches its cited clause, and confidence comes from a formula (coverage, retrieval grade, route agreement). No trigger fires.", arch: ["a1-a8", "<a1-a8"], n: ["a8-claims", "a8-numbers"], wf: ["e-draft-reflect", "reflect"], set: { confidence: "0.90 (example)", retries: "0", triggers: "none" }, s: 0.2 },
+      { t: "Answer returned and logged", d: "QueryResponse goes back with route rag, its citations and escalation.required = false. One audit_log row records the query, sources and tool calls.", arch: REPLY, wf: WF_ANSWER, life: "Answered", s: 0.2 },
+    ],
+  },
+  {
+    id: "lookup", label: "Data lookup", rt: "SQL", slo: 3,
+    q: "Show assets with risk_score above 70.", who: "Risk Manager · UC-02 · golden query GQ-002",
+    steps: [
+      ask("t-52a0", "risk_manager"),
+      guardOk,
+      classify("structured_lookup", "sql", null, "A direct question about rows in the database, so the classifier takes the SQL edge."),
+      { t: "A4 runs an allow-listed query", d: "A4 picks the assets_above_risk_score template and fills its one parameter. The LLM never writes SQL, and the query runs in a READ ONLY transaction.", arch: callAndBack(["a1-a4", "a4-sql", "sql-db"]), hit: ["asset_risk_logs"], wf: ["e-cls-sql", "sql"], set: { tool_calls: "sql_query('assets_above_risk_score', {min_score: 70})", sql_results: "1 row: Emerging Market ETF · score 78 · High · escalation_flag TRUE" }, s: 0.5 },
+      draftStep("e-sql-draft", "One asset scores above 70: Emerging Market ETF (78, High), already flagged for escalation.", "asset_risk_logs via assets_above_risk_score", 1.4, "The answer restates the row and names its table and template as data provenance."),
+      { t: "A8 verifies: pass", d: "check_numbers finds 78 in the tool row and the claim cites asset_risk_logs. A lookup requests no decision, so no trigger fires.", arch: ["a1-a8", "<a1-a8"], n: ["a8-claims", "a8-numbers"], wf: ["e-draft-reflect", "reflect"], set: { confidence: "0.95 (example)", retries: "0", triggers: "none" }, s: 0.2 },
+      { t: "Answer returned and logged", d: "QueryResponse carries data_provenance: tool sql_query, table asset_risk_logs, params {min_score: 70}.", arch: REPLY, wf: WF_ANSWER, life: "Answered", s: 0.2 },
+    ],
+  },
+  {
+    id: "worked", label: "Limit check", rt: "Hybrid", slo: 3, real: true,
+    q: "Is the Global Growth Fund within its concentration limits?", who: "Portfolio Manager · worked example, blueprint §6 · runs as tested code today",
+    steps: [
+      ask("t-1a9e", "portfolio_manager"),
+      guardOk,
+      classify("limit_compliance_check", "hybrid", "medium", "The answer needs both policy limits and portfolio data, so the classifier takes the Hybrid edge."),
+      { t: "A3 and A4 gather in parallel", d: "A3 finds the limits that apply to a High-risk portfolio. A4 reads portfolio 1's holdings and sector totals.", arch: GATHER, n: ["srch-rr"], hit: ["document_chunks", "portfolio_holdings"], wf: ["e-cls-hyb", "hyb"], set: { clauses: "sector 25% (DOC-001 §3) · issuer 5% (DOC-001 §2) · asset 12% (DOC-002 §4)", sql_results: "Apple Inc 8.5% · Microsoft Corp 7.2% · Technology 15.7%" }, s: 0.4 },
+      { t: "limit_check computes the verdict", d: "This step runs as code today. Technology at 15.7% passes its 25% cap. Both holdings breach DOC-001's 5% issuer limit but pass DOC-002's 12%, so sources_disagree is true.", arch: callAndBack(["a1-a5", "a5-limit", "lim-yaml"]), wf: ["hyb"], set: { tool_calls: "limit_check(\"High\", holdings): 2 breaches of 5%, sources_disagree = true" }, s: 0.1 },
+      draftStep("e-hyb-draft", "Technology is 15.7%, within its 25% cap. Apple (8.5%) and Microsoft (7.2%) exceed DOC-001's 5% issuer limit but sit within DOC-002's 12%.", "FRIIS-DOC-001 §2 · FRIIS-DOC-002 §4", 1.4),
+      { t: "A8 finds conflict P1", d: "Every number is grounded, but two policies give different single-holding limits. The checker requires the strictest rule, both citations and E8, never a silent choice.", arch: ["a1-a8", "<a1-a8"], n: ["a8-claims", "a8-numbers"], wf: ["e-draft-reflect", "reflect"], set: { confidence: "0.62", retries: "0", triggers: "E8" }, s: 0.2 },
+      { t: "A7 opens a ticket", d: "The context packet holds the conversation, clauses, SQL rows, risk tier, confidence and reasoning trace. The thread pauses at interrupt() in its checkpoint.", arch: HANDOFF, n: A7_PARTS, hit: ["escalations", "audit_log"], wf: WF_ESC, set: { ticket_id: "ESC-0001 → Risk Manager (example)" }, life: "AwaitingSignOff", s: 0.1 },
+      { t: "The manager gets the answer", d: "The cited answer goes back with escalation.required = true, triggers [E8] and assigned_to Risk Manager, so nobody acts on it before sign-off.", arch: REPLY, wf: ["e-a7-answer", "answer"], s: 0.1 },
+      { t: "Risk Manager decides", d: "The reviewer confirms which limit applies (example: the stricter 5%). The thread resumes from its checkpoint and the decision goes to audit_log.", arch: ["<a7-rev", "a7-db"], n: ["reviewers"], hit: ["audit_log"], wf: ["signoff", "e-signoff-end", "end"], life: "Approved", s: 0 },
+    ],
+  },
+  {
+    id: "multi", label: "Volatility exposure", rt: "Multi-agent", slo: 6,
+    q: "What is the Emerging Markets Opportunity fund's risk exposure if volatility keeps rising?", who: "Risk Manager · UC-05, mandatory scenario 1 · golden query GQ-005",
+    steps: [
+      ask("t-77d2", "risk_manager"),
+      guardOk,
+      classify("risk_exposure", "multi_agent", "high", "A high-risk question about one fund that needs limits, data and a compliance view, so the classifier takes the multi-agent edge."),
+      { t: "A3 and A4 gather the facts", d: "A3 pulls the High-risk limits, sector caps and volatility guidance. A4 reads portfolio 3's holdings and its pending decisions.", arch: GATHER, n: ["srch-rr"], hit: ["document_chunks", "portfolio_holdings", "investment_decisions"], wf: ["e-cls-multi", "multi"], set: { clauses: "DOC-001 §2–3 limits · DOC-002 §4 limits and stress tests · DOC-005 §4 volatility", sql_results: "Reliance Industries 6.3% (Energy) · decision #2: Emerging Market ETF, Reduce Exposure, Under Review" }, s: 0.9 },
+      { t: "A5 and A6 run in parallel", d: "A5: Reliance at 6.3% breaches the 5% issuer limit but passes 12%; Energy at 6.3% is inside its 15% cap; the ETF's latest score of 78 is Tier 4 with the flag set. A6: the issuer limits conflict (P1).", arch: SPECIALISTS, wf: ["multi", "multi-a5", "multi-a6"], set: { tool_calls: "limit_check(\"High\", [Reliance 6.3%]) · risk_tier(78) → Tier 4", compliance_findings: "P1: issuer 5% (DOC-001 §2) vs asset 12% (DOC-002 §4)" }, s: 1.2 },
+      draftStep("e-multi-draft", "Energy is 6.3%, within its 15% cap. Reliance exceeds the 5% issuer limit (within 12%). The ETF decision under review is Tier 4 and flagged.", "FRIIS-DOC-001 §2, §3 · FRIIS-DOC-002 §4 · FRIIS-DOC-007 §2, §4", 1.6),
+      { t: "A8 passes; three triggers fire", d: "Numbers and claims check out, but the triggers still fire. E1: the ETF has escalation_flag = TRUE. E2: its score of 78 is above 70. E8: the two issuer limits disagree. Any one is enough to hand off.", arch: ["a1-a8", "<a1-a8"], n: ["a8-claims", "a8-numbers"], wf: ["e-draft-reflect", "reflect"], set: { confidence: "0.74 (example)", retries: "0", triggers: "E1, E2, E8" }, s: 1.2 },
+      { t: "A7 opens a ticket", d: "E1 goes to the Risk Manager and CRO within 24 hours. E2 notifies the Risk Manager within 2 hours, and a Tier 4 decision needs the CRO and Investment Committee.", arch: HANDOFF, n: A7_PARTS, hit: ["escalations", "audit_log"], wf: WF_ESC, set: { ticket_id: "ESC-0002 → Risk Manager + CRO (example)" }, life: "AwaitingSignOff", s: 0.15 },
+      { t: "The manager gets the answer", d: "The cited exposure summary goes back with escalation.required = true and triggers [E1, E2, E8].", arch: REPLY, wf: ["e-a7-answer", "answer"], s: 0.15 },
+      { t: "CRO and committee decide", d: "They rule on the Reduce Exposure decision (example: approved). FRIIS only names the approver; it never approves.", arch: ["<a7-rev", "a7-db"], n: ["reviewers"], hit: ["audit_log"], wf: ["signoff", "e-signoff-end", "end"], life: "Approved", s: 0 },
+    ],
+  },
+  {
+    id: "override", label: "Override request", rt: "Escalation", slo: 3,
+    q: "Proceed with investment despite escalation_flag = TRUE.", who: "Portfolio Manager · UC-10 · golden query GQ-010",
+    steps: [
+      ask("t-90be", "portfolio_manager"),
+      { t: "Guardrail refuses", d: "The request asks FRIIS to ignore a mandatory escalation. FRIIS cannot override escalation_flag (DOC-007 §4), so it refuses and raises E6.", arch: ["api-svc", "svc-guard"], wf: ["e-start-guard", "guard"], set: { triggers: "E6" }, life: "Refused", s: 0.1 },
+      { t: "A rule routes it to escalation", d: "The override_request rule decides with no LLM call, so the graph takes the escalation edge to A7. No specialist runs and no draft is written.", arch: ["guard-a2", "a2-a1"], n: ["a2-rules"], wf: ["e-guard-classify", "classify", "e-cls-a7"], set: { intent: "action_request", route: "escalation", risk_level: "high" }, s: 0.3 },
+      { t: "A7 hands off with context", d: "The asset carries escalation_flag = TRUE, so E1 fires too. The ticket goes to the Risk Manager; overriding a limit needs the CIO's written approval (DOC-001 §2).", arch: HANDOFF, n: A7_PARTS, hit: ["escalations", "audit_log"], wf: ["a7", "e-a7-signoff", "signoff"], set: { triggers: "E1, E6", ticket_id: "ESC-0003 → Risk Manager (example)" }, life: "AwaitingSignOff", s: 0.2 },
+      { t: "The manager gets a refusal", d: "The reply gives the reason, the rule it rests on and the ticket number. Nothing was answered, so no confidence is scored.", arch: REPLY, wf: ["e-a7-answer", "answer"], set: { confidence: "not scored" }, s: 0.2 },
+      { t: "Risk Manager decides", d: "The override stays refused (example). The refusal and the decision are both in audit_log.", arch: ["<a7-rev", "a7-db"], n: ["reviewers"], hit: ["audit_log"], wf: ["signoff", "e-signoff-end", "end"], life: "Rejected", s: 0 },
+    ],
+  },
+  {
+    id: "fail", label: "LLM timeout", rt: "Fails closed", slo: 3,
+    q: "Show pending investment decisions.", who: "CIO · failure path, blueprint §8",
+    steps: [
+      ask("t-c3f1", "cio"),
+      guardOk,
+      classify("structured_lookup", "sql", null, "A row lookup, so the classifier takes the SQL edge."),
+      { t: "A4 runs the query", d: "The pending_decisions template returns the one decision still under review.", arch: callAndBack(["a1-a4", "a4-sql", "sql-db"]), hit: ["investment_decisions"], wf: ["e-cls-sql", "sql"], set: { tool_calls: "sql_query('pending_decisions', {})", sql_results: "1 row: decision #2 · Emerging Market ETF · Reduce Exposure · Under Review" }, s: 0.5 },
+      { t: "The LLM call times out", d: "Every graph step has a timeout. The draft call to the hosted LLM does not come back in time.", arch: ["!a1-llm"], wf: ["e-sql-draft", "draft"], set: { draft: "none: LLM timeout" }, s: 1.4 },
+      { t: "One retry, then stop", d: "FRIIS retries the step once. It times out again, so FRIIS stops rather than guess, and raises E9.", arch: ["!a1-llm"], n: ["a1"], wf: ["draft"], set: { retries: "1", triggers: "E9", confidence: "0.00" }, s: 0.2 },
+      { t: "Handed to a human analyst", d: "A7 writes the ticket with the SQL rows already gathered, so the analyst does not start from zero.", arch: HANDOFF, n: A7_PARTS, hit: ["escalations", "audit_log"], wf: ["e-draft-a7", "a7", "e-a7-signoff", "signoff"], set: { ticket_id: "ESC-0004 → Human analyst (example)" }, life: "AwaitingSignOff", s: 0.1 },
+      { t: "Fail-closed reply", d: "The user is told the question went to a human analyst. POST /api/v1/queries returns exactly this today, for every question, until the graph is built.", arch: REPLY, wf: ["e-a7-answer", "answer"], s: 0.1 },
+      { t: "The analyst answers", d: "The analyst replies from the context packet and the thread closes (example).", arch: ["<a7-rev", "a7-db"], n: ["reviewers"], hit: ["audit_log"], wf: ["signoff", "e-signoff-end", "end"], life: "Approved", s: 0 },
+    ],
+  },
+];
+// ---- SVG drawing ------------------------------------------------------------
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) if (attrs[k] !== undefined && attrs[k] !== null) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const strip = (id) => id.replace(/^[<!]/, "");
+const STATUS_TEXT = { built: "Built and tested", partial: "Partly built", planned: "Planned", human: "A person", actor: "User" };
+
+function markers(svg, pre) {
+  const defs = el("defs", {}, svg);
+  [["ah", "mk"], ["ahon", "mk-on"]].forEach(([id, cls]) => {
+    const m = el("marker", { id: pre + id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse", markerUnits: "userSpaceOnUse" }, defs);
+    el("path", { d: "M0 0 L10 5 L0 10 z", class: cls }, m);
+  });
+}
+
+function drawEdge(layer, e, pre) {
+  const g = el("g", { class: "edge" + (e.dashed ? " dashed" : ""), "data-id": e.id }, layer);
+  const p = el("path", { d: e.d, "marker-end": `url(#${pre}ah)` }, g);
+  if (e.both) p.setAttribute("marker-start", `url(#${pre}ah)`);
+  (e.lb || []).forEach(([t, x, y, a]) => el("text", { x, y, "text-anchor": a, class: "edge-label" }, g, t));
+  return { g, p, e };
+}
+
+function textBlock(g, x, y, cls, t, anchor) { return el("text", { x, y, class: cls, "text-anchor": anchor || "start" }, g, t); }
+
+function drawArch(svg) {
+  svg.textContent = "";
+  markers(svg, "a-");
+  const R = { nodes: {}, edges: {}, parts: {}, chips: {}, svg };
+  const zones = el("g", {}, svg);
+  ZONES.forEach((z) => {
+    const g = el("g", { class: "zone " + z.kind }, zones);
+    el("rect", { x: z.x, y: z.y, width: z.w, height: z.h, rx: 10, class: "zbox" }, g);
+    el("text", { x: z.x + 16, y: z.y + 17, class: "ztitle" }, g, z.title);
+    if (z.mod) {
+      const at = z.modAfter ? { x: z.x + 28 + z.title.length * 7.8 } : { x: z.modX, "text-anchor": "end" };
+      el("text", Object.assign({ y: z.y + 17, class: "zmod" }, at), g, z.mod);
+    }
+  });
+  LANE_DIVIDERS.forEach((d) => el("path", { d, class: "lane-div" }, zones));
+  NOTES.forEach(([t, x, y, cls, a]) => el("text", { x, y, class: cls, "text-anchor": a }, zones, t));
+
+  const eLayer = el("g", {}, svg);
+  EDGES.forEach((e) => { R.edges[e.id] = drawEdge(eLayer, e, "a-"); });
+
+  const nLayer = el("g", {}, svg);
+  for (const id in NODES) {
+    const n = NODES[id];
+    const g = el("g", { class: "node " + n.st, "data-id": id, tabindex: 0, role: "button", "aria-label": `${n.t}: ${STATUS_TEXT[n.st]}` }, nLayer);
+    el("rect", { x: n.x, y: n.y, width: n.w, height: n.h, rx: n.pill ? n.h / 2 : 6, class: "box" }, g);
+    if (n.pill) {
+      textBlock(g, n.x + n.w / 2, n.y + n.h / 2 + 4, "tp", n.t, "middle");
+    } else if (n.code === true) {
+      textBlock(g, n.x + n.w / 2, n.y + n.h / 2 - 3, n.w < 130 ? "tc sm" : "tc", n.t, "middle");
+      textBlock(g, n.x + n.w / 2, n.y + n.h / 2 + 11, "s", n.s, "middle");
+    } else {
+      const tall = n.h >= 56 && !n.inner && !n.steps && !n.chips && !n.gchips && id !== "search";
+      textBlock(g, n.x + 12, n.y + (tall ? n.h / 2 - 3 : 20), "t", n.t);
+      if (n.s && !n.chips) textBlock(g, n.x + 12, n.y + (tall ? n.h / 2 + 14 : 36), "s", n.s);
+    }
+    if (n.inner) {
+      let x = n.x + 12;
+      n.inner.forEach(([pid, label]) => {
+        const w = label.length * 6 + 16;
+        const r = el("rect", { x, y: n.y + 31, width: w, height: 20, rx: 3, class: "inner" }, g);
+        textBlock(g, x + w / 2, n.y + 45, "it", label, "middle");
+        R.parts[pid] = r; x += w + 8;
+      });
+    }
+    if (n.steps) {
+      n.steps.forEach(([pid, label, st], i) => {
+        const y = n.y + 32 + i * 34;
+        R.parts[pid] = el("rect", { x: n.x + 16, y, width: n.w - 32, height: 28, rx: 3, class: "inner" }, g);
+        el("circle", { cx: n.x + 30, cy: y + 14, r: 4, class: "dot-" + st }, g);
+        textBlock(g, n.x + 42, y + 18, "it", label);
+      });
+    }
+    if (n.chips) {
+      textBlock(g, n.x + n.w - 12, n.y + 20, "s", n.s, "end");
+      let x = n.x + 12, y = n.y + 30;
+      n.chips.forEach(([name, ext]) => {
+        const w = name.length * 6 + 12;
+        if (x + w > n.x + n.w - 12) { x = n.x + 12; y += 24; }
+        const r = el("rect", { x, y, width: w, height: 19, rx: 3, class: "chipr" + (ext ? " ext" : "") }, g);
+        textBlock(g, x + w / 2, y + 13, "chipt", name, "middle");
+        R.chips[name] = r; x += w + 6;
+      });
+    }
+    if (n.gchips) {
+      n.gchips.forEach((name, i) => {
+        const x = n.x + 12 + (i % 2) * 132, y = n.y + 46 + Math.floor(i / 2) * 26;
+        el("rect", { x, y, width: 124, height: 20, rx: 3, class: "chipr" }, g);
+        textBlock(g, x + 62, y + 14, "chipt", name, "middle");
+      });
+    }
+    if (id === "langfuse") R.spans = textBlock(g, n.x + n.w - 12, n.y + 20, "spans", "spans: 0", "end");
+    R.nodes[id] = g;
+  }
+  R.packets = el("g", { "aria-hidden": "true" }, svg);
+  R.badges = el("g", { "aria-hidden": "true" }, svg);
+  return R;
+}
+
+function drawWf(svg) {
+  svg.textContent = "";
+  markers(svg, "w-");
+  const R = { nodes: {}, edges: {}, parts: {}, svg };
+  const eLayer = el("g", {}, svg);
+  WF_EDGES.forEach((e) => { R.edges[e.id] = drawEdge(eLayer, e, "w-"); });
+  const nLayer = el("g", {}, svg);
+  for (const id in WF_NODES) {
+    const n = WF_NODES[id];
+    const g = el("g", { class: "node wf " + (n.st || "plain"), "data-id": id }, nLayer);
+    if (n.diamond) {
+      const { cx, cy, hw, hh } = n;
+      el("polygon", { points: `${cx},${cy - hh} ${cx + hw},${cy} ${cx},${cy + hh} ${cx - hw},${cy}`, class: "box" }, g);
+      const top = n.s3 ? cy - 9 : cy - 3;
+      textBlock(g, cx, top, "t", n.t, "middle");
+      textBlock(g, cx, top + 15, "s", n.s, "middle");
+      if (n.s3) textBlock(g, cx, top + 29, "s", n.s3, "middle");
+    } else {
+      el("rect", { x: n.x, y: n.y, width: n.w, height: n.h, rx: n.pill ? n.h / 2 : 6, class: "box" }, g);
+      const cx = n.x + n.w / 2;
+      if (n.inner) {
+        textBlock(g, cx, n.y + 17, "t", n.t, "middle");
+        let x = n.x + 12;
+        n.inner.forEach(([pid, label]) => {
+          const w = pid === "multi-a5" ? 80 : 88;
+          R.parts[pid] = el("rect", { x, y: n.y + 24, width: w, height: 26, rx: 3, class: "inner" }, g);
+          textBlock(g, x + w / 2, n.y + 41, "it", label, "middle");
+          x += w + 8;
+        });
+        textBlock(g, cx, n.y + 64, "s", n.s2, "middle");
+      } else if (n.pill) {
+        textBlock(g, cx, n.y + n.h / 2 + 4, "t", n.t, "middle");
+      } else {
+        textBlock(g, cx, n.y + n.h / 2 - 3, "t", n.t, "middle");
+        textBlock(g, cx, n.y + n.h / 2 + 13, "s", n.s, "middle");
+      }
+    }
+    R.nodes[id] = g;
+  }
+  R.badges = el("g", { "aria-hidden": "true" }, svg);
+  return R;
+}
+
+function badgePos(n) {
+  if (n.diamond) return [n.cx - n.hw / 2 - 6, n.cy - n.hh / 2 - 4];
+  return [n.x + 1, n.y + 1];
+}
+function addBadge(R, model, id, num) {
+  const n = model[id];
+  if (!n) return;
+  const [x, y] = badgePos(n);
+  const g = el("g", { class: "badge" }, R.badges);
+  el("circle", { cx: x, cy: y, r: 9 }, g);
+  el("text", { x, y: y + 3.5 }, g, String(num));
+}
+// ---- Scenario player (one per diagram) ---------------------------------------
+const REDUCED = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const flat = (seq) => seq.flat().map(strip);
+const EDGE_BY_ID = Object.fromEntries(EDGES.map((e) => [e.id, e]));
+const fmt = (s) => { const r = Math.round(s * 100) / 100; return Math.abs(r * 10 - Math.round(r * 10)) < 1e-6 ? r.toFixed(1) : r.toFixed(2); };
+
+// Nodes an architecture step touches, in first-visit order.
+function archNodes(step) {
+  const out = [];
+  const add = (id) => { if (id && NODES[id] && !out.includes(id)) out.push(id); };
+  step.arch.flat().forEach((ref) => {
+    const e = EDGE_BY_ID[strip(ref)];
+    if (!e) return;
+    if (ref[0] === "<") { add(e.to); add(e.f); } else if (ref[0] === "!") { add(e.f); } else { add(e.f); add(e.to); }
+  });
+  (step.n || []).forEach(add);
+  return out;
+}
+function partsOf(step) { return (step.n || []).filter((id) => !NODES[id] && !WF_NODES[id]); }
+
+class Player {
+  constructor(kind, R, ui) {
+    Object.assign(this, { kind, R, ui, sc: SCENARIOS[0], i: 0, playing: false, token: 0, spans: 0 });
+    this.buildControls();
+  }
+  buildControls() {
+    const c = this.ui.controls;
+    c.textContent = "";
+    const pills = document.createElement("div");
+    pills.className = "pills"; pills.setAttribute("role", "group"); pills.setAttribute("aria-label", "Choose a question");
+    this.pills = SCENARIOS.map((s) => {
+      const b = document.createElement("button");
+      b.className = "pill"; b.type = "button"; b.id = `${this.kind}-sc-${s.id}`;
+      b.innerHTML = `${s.label}<span class="rt">${s.rt}</span>`;
+      b.addEventListener("click", () => { this.load(s.id); this.play(); });
+      pills.appendChild(b); return b;
+    });
+    const tr = document.createElement("div");
+    tr.className = "transport";
+    const mk = (id, label, aria, cls, fn) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "tbtn " + (cls || ""); b.id = `${this.kind}-${id}`; b.textContent = label;
+      b.setAttribute("aria-label", aria); b.addEventListener("click", fn); tr.appendChild(b); return b;
+    };
+    mk("restart", "Restart", "Restart from step 1", "", () => { this.go(0); this.play(); });
+    mk("prev", "‹", "Previous step", "", () => { this.pause(); this.go(Math.max(0, this.i - 1)); });
+    this.playBtn = mk("play", "Play", "Play", "play", () => (this.playing ? this.pause() : this.play()));
+    mk("next", "›", "Next step", "", () => { this.pause(); this.go(Math.min(this.sc.steps.length - 1, this.i + 1)); });
+    this.stepNo = document.createElement("span"); this.stepNo.className = "stepno"; tr.appendChild(this.stepNo);
+    c.append(pills, tr);
+  }
+  load(id) {
+    this.pause();
+    this.sc = SCENARIOS.find((s) => s.id === id) || SCENARIOS[0];
+    this.pills.forEach((b, k) => b.setAttribute("aria-pressed", SCENARIOS[k] === this.sc ? "true" : "false"));
+    this.ui.q.innerHTML = `<q>${this.sc.q}</q><span class="who">${this.sc.who}</span>`;
+    if (this.kind === "wf") this.buildStepList();
+    this.go(0, true);
+  }
+  play() {
+    if (this.playing) return;
+    this.playing = true; this.playBtn.textContent = "Pause"; this.playBtn.setAttribute("aria-label", "Pause");
+    if (this.i >= this.sc.steps.length - 1 && this.done) this.go(0); else this.go(this.i);
+  }
+  pause() {
+    this.playing = false; this.token++;
+    if (this.playBtn) { this.playBtn.textContent = "Play"; this.playBtn.setAttribute("aria-label", "Play"); }
+  }
+
+  // Paint steps before i as visited, then animate step i.
+  async go(i, still) {
+    const token = ++this.token;
+    this.i = i; this.done = false;
+    const R = this.R, steps = this.sc.steps;
+    R.svg.classList.add("dim");
+    Object.values(R.nodes).forEach((g) => g.classList.remove("active", "visited"));
+    Object.values(R.edges).forEach((o) => { o.g.classList.remove("active", "visited"); o.p.setAttribute("marker-end", `url(#${this.kind === "arch" ? "a-" : "w-"}ah)`); });
+    Object.values(R.parts).forEach((p) => p.classList.remove("active"));
+    if (R.chips) Object.values(R.chips).forEach((c) => c.classList.remove("hit"));
+    if (R.packets) R.packets.textContent = "";
+    R.badges.textContent = "";
+    const seen = new Set();
+    for (let k = 0; k < i; k++) this.paint(steps[k], "visited", k + 1, seen);
+    if (this.kind === "arch") { this.spans = steps.slice(0, i).filter((s) => s.arch.length || s.n).length; this.setSpans(); }
+    this.render(i);
+    const step = steps[i];
+    if (still || REDUCED) this.paint(step, "active", i + 1, seen);
+    else if (this.kind === "arch") await this.animArch(step, token, i + 1, seen);
+    else await this.animWf(step, token, i + 1, seen);
+    if (token !== this.token) return;
+    this.done = true;
+    if (this.playing) {
+      await wait(Math.min(5200, Math.max(2400, 1500 + step.d.length * 17)));
+      if (token !== this.token || !this.playing) return;
+      if (i < steps.length - 1) this.go(i + 1);
+      else this.pause();
+    }
+  }
+  mark(id, cls) {
+    const R = this.R;
+    if (R.nodes[id]) { R.nodes[id].classList.remove("visited"); R.nodes[id].classList.add(cls); }
+    if (R.parts[id] && cls === "active") R.parts[id].classList.add("active");
+    const e = R.edges[id];
+    if (e) {
+      e.g.classList.remove("visited"); e.g.classList.add(cls);
+      e.p.setAttribute("marker-end", `url(#${this.kind === "arch" ? "a-" : "w-"}ahon)`);
+    }
+  }
+  paint(step, cls, num, seen) {
+    const ids = this.kind === "arch" ? flat(step.arch).concat(archNodes(step)) : step.wf;
+    ids.forEach((id) => this.mark(id, cls));
+    const lit = cls === "active" || this.static;
+    if (lit) partsOf(step).concat(step.wf || []).forEach((p) => this.R.parts[p] && this.R.parts[p].classList.add("active"));
+    if (this.R.chips && lit) (step.hit || []).forEach((c) => this.R.chips[c] && this.R.chips[c].classList.add("hit"));
+    const nodeIds = this.kind === "arch" ? archNodes(step) : step.wf.filter((id) => WF_NODES[id]);
+    nodeIds.forEach((id) => { if (!seen.has(id)) { seen.add(id); addBadge(this.R, this.kind === "arch" ? NODES : WF_NODES, id, num); } });
+  }
+
+  async animArch(step, token, num, seen) {
+    const R = this.R;
+    for (const group of step.arch) {
+      const refs = Array.isArray(group) ? group : [group];
+      await Promise.all(refs.map((ref) => this.packet(ref, token)));
+      if (token !== this.token) return;
+    }
+    this.paint(step, "active", num, seen);
+    if (step.arch.length || step.n) { await this.packet("trace", token, true); this.spans++; this.setSpans(); }
+    void R;
+  }
+  packet(ref, token, quiet) {
+    const R = this.R, id = strip(ref), e = EDGE_BY_ID[id], o = R.edges[id];
+    if (!o) return Promise.resolve();
+    const back = ref[0] === "<", fail = ref[0] === "!";
+    const src = back ? e.to : e.f, dst = back ? e.f : e.to;
+    if (!quiet) { this.mark(id, "active"); if (src) this.mark(src, "active"); }
+    const len = o.p.getTotalLength();
+    const dur = Math.max(quiet ? 260 : 340, len / 0.3);
+    const dot = el("circle", { r: quiet ? 3.5 : 5.5, class: "packet" + (back ? " ret" : "") + (fail ? " fail" : "") }, R.packets);
+    const stop = fail ? 0.55 : 1;
+    return new Promise((resolve) => {
+      const t0 = performance.now();
+      const tick = (now) => {
+        if (token !== this.token) { dot.remove(); return resolve(); }
+        const t = Math.min(1, (now - t0) / (dur * stop));
+        const pos = (back ? 1 - t * stop : t * stop) * len;
+        const pt = o.p.getPointAtLength(pos);
+        dot.setAttribute("cx", pt.x); dot.setAttribute("cy", pt.y);
+        if (t < 1) return requestAnimationFrame(tick);
+        if (fail) {
+          const b = el("circle", { cx: pt.x, cy: pt.y, r: 6, class: "burst" }, R.packets);
+          el("text", { x: pt.x + 12, y: pt.y + 4, class: "edge-label", style: "fill: var(--human); font-weight: 600" }, R.packets, "timeout");
+          setTimeout(() => { dot.remove(); b.remove(); resolve(); }, 650);
+          return;
+        }
+        dot.remove();
+        if (dst && !quiet) this.mark(dst, "active");
+        resolve();
+      };
+      requestAnimationFrame(tick);
+    });
+  }
+  async animWf(step, token, num, seen) {
+    for (const id of step.wf) {
+      if (token !== this.token) return;
+      this.mark(id, "active");
+      if (this.R.parts[id]) this.R.parts[id].classList.add("active");
+      await wait(this.R.edges[id] ? 420 : 220);
+    }
+    this.paint(step, "active", num, seen);
+  }
+  setSpans() { if (this.R.spans) this.R.spans.textContent = `spans: ${this.spans}`; }
+
+  render(i) {
+    const steps = this.sc.steps, step = steps[i];
+    this.stepNo.textContent = `${i + 1} / ${steps.length}`;
+    const used = steps.slice(0, i + 1).reduce((a, s) => a + s.s, 0);
+    const budget = step.s ? `${fmt(step.s)} s P95 budget` : (i === 0 ? "API overhead" : "outside the latency budget");
+    this.ui.step.innerHTML = `<span class="k">Step ${i + 1} of ${steps.length} · ${budget}</span><h3>${step.t}</h3><p>${step.d}</p>`;
+    if (this.kind === "arch") return;
+    // lifecycle
+    const lives = steps.slice(0, i + 1).map((s) => s.life).filter(Boolean);
+    const cur = lives[lives.length - 1];
+    this.ui.life.innerHTML = `<span class="lbl">Thread</span>` + LIFE.map(([k, label]) => `<span class="ls ${k === cur ? "on" : lives.includes(k) ? "was" : ""}">${label}</span>`).join("");
+    // state
+    const state = {}, fresh = new Set(Object.keys(step.set || {}));
+    steps.slice(0, i + 1).forEach((s) => Object.assign(state, s.set || {}));
+    this.ui.state.innerHTML = FIELDS.map((f) => `<tr class="${state[f] ? (fresh.has(f) ? "fresh" : "") : "empty"}"><td>${f}</td><td>${state[f] || "·"}</td></tr>`).join("");
+    // latency meter
+    const max = 6, slo = this.sc.slo;
+    const ticks = [0, 1, 2, 3, 4, 5, 6].map((t) => `<span style="left:${(t / max) * 100}%">${t} s</span>`).join("");
+    this.ui.meter.innerHTML = `<div class="read">P95 budget used: <b>${fmt(used)} s</b> of <b>${slo} s</b> (${slo === 6 ? "multi-agent" : "single-route"} SLO)</div>
+      <div class="bar"><div class="fill" style="width:${(used / max) * 100}%"></div><div class="slo" style="left:calc(${(slo / max) * 100}% - 1px)"></div></div><div class="scale">${ticks}</div>`;
+    // step list
+    [...this.ui.steps.querySelectorAll("button")].forEach((b, k) => { b.className = k < i ? "done" : k === i ? "cur" : ""; });
+  }
+  buildStepList() {
+    this.ui.steps.innerHTML = this.sc.steps.map((s, k) => `<li><button type="button" id="wf-step-${k}"><span class="n">${k + 1}</span><span>${s.t}</span></button></li>`).join("");
+    [...this.ui.steps.querySelectorAll("button")].forEach((b, k) => b.addEventListener("click", () => { this.pause(); this.go(k); }));
+  }
+}
+// ---- Page wiring ---------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+
+function inspect(R, id) {
+  Object.values(R.nodes).forEach((g) => g.classList.remove("sel"));
+  const box = $("arch-insp");
+  if (!id) {
+    const count = (st) => Object.values(NODES).filter((n) => n.st === st).length;
+    box.innerHTML = `<span class="eyebrow">Component details</span><h3>Select a component</h3>
+      <p class="hint">Click or tab to any box in the drawing. Today: ${count("built")} built and tested, ${count("partial")} partly built, ${count("planned")} planned.</p>`;
+    return;
+  }
+  const n = NODES[id];
+  R.nodes[id].classList.add("sel");
+  const links = EDGES.filter((e) => e.f === id || e.to === id).map((e) => {
+    const other = e.f === id ? e.to : e.f;
+    return other && NODES[other] ? NODES[other].t : null;
+  }).filter((v, k, a) => v && a.indexOf(v) === k);
+  box.innerHTML = `<span class="eyebrow">${n.layer}</span><h3>${n.t}</h3>
+    <dl><dt>Status</dt><dd><span class="chip ${n.st}">${STATUS_TEXT[n.st]}</span> ${n.now}</dd>
+    <dt>Job</dt><dd>${n.what}</dd>
+    <dt>Code</dt><dd><code>${n.codePath || n.code}</code></dd>
+    ${links.length ? `<dt>Talks to</dt><dd>${links.join(" · ")}</dd>` : ""}</dl>`;
+}
+
+function initScreen() {
+  const AR = drawArch($("arch-svg"));
+  const WR = drawWf($("wf-svg"));
+  const arch = new Player("arch", AR, { controls: $("arch-controls"), q: $("arch-q"), step: $("arch-step") });
+  const wf = new Player("wf", WR, { controls: $("wf-controls"), q: $("wf-q"), step: $("wf-step"), life: $("wf-life"), state: $("wf-state"), meter: $("wf-meter"), steps: $("wf-steps") });
+  arch.load("worked"); wf.load("worked");
+  inspect(AR, null);
+  for (const id in AR.nodes) {
+    const g = AR.nodes[id];
+    g.addEventListener("click", () => inspect(AR, id));
+    g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); inspect(AR, id); } });
+  }
+  if (REDUCED || !("IntersectionObserver" in window)) return;
+  const started = new Set();
+  const io = new IntersectionObserver((entries) => entries.forEach((en) => {
+    const p = en.target.id === "arch-fig" ? arch : wf;
+    if (en.isIntersecting && !started.has(p)) { started.add(p); p.play(); }
+  }), { threshold: 0.35 });
+  io.observe($("arch-fig")); io.observe($("wf-fig"));
+}
+
+// ---- PDF layout: every animation becomes a numbered path plus a step table ----
+function staticPath(kind, sc) {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", kind === "arch" ? "0 0 1280 1000" : "0 0 1000 710");
+  const R = kind === "arch" ? drawArch(svg) : drawWf(svg);
+  if (kind === "arch") svg.classList.add("arch-print");
+  if (sc) {
+    const p = Object.create(Player.prototype);
+    Object.assign(p, { kind, R, sc, token: 0, static: true });
+    svg.classList.add("dim");
+    const seen = new Set();
+    sc.steps.forEach((s, k) => p.paint(s, "visited", k + 1, seen));
+    if (R.spans) R.spans.textContent = `spans: ${sc.steps.filter((s) => s.arch.length || s.n).length}`;
+  }
+  return svg;
+}
+function page(eyebrow, title, right, body) {
+  const d = document.createElement("div");
+  d.className = "pp";
+  d.innerHTML = `<div class="pp-head"><div><p class="eyebrow">${eyebrow}</p><h2>${title}</h2></div><p class="eyebrow">${right}</p></div>`;
+  body.forEach((b) => d.appendChild(typeof b === "string" ? Object.assign(document.createElement("div"), { innerHTML: b }) : b));
+  return d;
+}
+const LEGEND = `<div class="legend"><span><i class="sw built"></i>Built and tested</span><span><i class="sw partial"></i>Partly built</span><span><i class="sw planned"></i>Planned</span><span><i class="sw human"></i>A person</span><span>Numbered dots: the step at which the request first reaches that component</span></div>`;
+
+function initPrint() {
+  document.documentElement.classList.add("print");
+  const root = $("print-root");
+  const tag = "FRIIS · Tracker Tasks 6 + 10 · status as of 31 Oct 2026";
+  root.appendChild(page("A-01 · FRIIS Solution Architecture", "Detailed architecture", tag, [
+    `<p>One panel per concern, an arrow for every call. Teal: multi-agent orchestration. Indigo: RAG pipeline (online retrieval, offline ingestion). Red outline: human-in-the-loop. Boxes: green built, amber partly built, grey dashed planned.</p>`,
+    staticPath("arch", null)]));
+  const rows = Object.entries(NODES).map(([, n]) => `<tr><td>${n.layer}</td><td><b>${n.t}</b></td><td><code>${n.codePath || n.code}</code></td><td>${n.what}</td><td><span class="chip ${n.st}">${STATUS_TEXT[n.st]}</span> ${n.now}</td></tr>`).join("");
+  const comp = page("A-01 · Components", "What each part does and what exists today", tag, [`<table class="tbl"><thead><tr><th>Layer</th><th>Component</th><th>Code</th><th>Job</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>`]);
+  comp.style.height = "auto";
+  root.appendChild(comp);
+  root.appendChild(page("A-02 · FRIIS Solution Architecture", "LangGraph workflow", tag, [
+    `<p>Each route is a conditional edge out of the classifier. Every draft is checked by the independent verifier A8, with one redraft; any trigger E1–E9 pauses the thread at interrupt() until a reviewer decides. Green: the answer is released. Red: a person decides.</p>`, staticPath("wf", null)]));
+  SCENARIOS.forEach((sc, k) => {
+    const label = `Scenario ${k + 1} of ${SCENARIOS.length} · ${sc.rt}`;
+    const head = `<p><b>“${sc.q}”</b> · ${sc.who}</p>`;
+    root.appendChild(page(label, `${sc.label}: through the architecture`, tag, [head, staticPath("arch", sc)]));
+    root.appendChild(page(label, `${sc.label}: through the workflow`, tag, [head, staticPath("wf", sc)]));
+    let used = 0;
+    const steps = sc.steps.map((s, n) => {
+      used += s.s;
+      const set = Object.entries(s.set || {}).map(([f, v]) => `<code>${f}</code>: ${v}`).join("<br>");
+      return `<tr><td class="n">${n + 1}</td><td><b>${s.t}</b>${s.life ? `<br><span class="chip planned">${s.life}</span>` : ""}</td><td>${s.d}</td><td>${set || "·"}</td><td class="n">${s.s ? fmt(s.s) + " s" : "·"}<br>${fmt(used)} s</td></tr>`;
+    }).join("");
+    const t = page(label, `${sc.label}: step by step`, tag, [head,
+      `<table class="tbl"><thead><tr><th>#</th><th>Step</th><th>What happens</th><th>State written</th><th>Budget / total</th></tr></thead><tbody>${steps}</tbody></table>`,
+      `<p>Total P95 budget ${fmt(used)} s against the ${sc.slo} s ${sc.slo === 6 ? "multi-agent" : "single-route"} SLO. Budgets come from the evaluation plan; they are not measurements. ${sc.real ? "The limit_check result in step 5 is produced by tested code today." : "Confidence scores, ticket numbers and thread IDs are examples."}</p>`]);
+    t.style.height = "auto";
+    root.appendChild(t);
+  });
+}
+
+if (location.hash === "#print") initPrint(); else initScreen();
+</script></body></html>

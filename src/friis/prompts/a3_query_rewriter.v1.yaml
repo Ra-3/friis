@@ -1,0 +1,26 @@
+id: a3_query_rewriter
+version: 1
+agent: a3_document_retrieval
+technique: >-
+  Zero-shot query reformulation, called at most once and only when the first
+  search returns fewer than 3 chunks above the rerank threshold.
+model_tier: router
+temperature: 0
+max_output_tokens: 100
+variables: [question, first_query]
+system: |
+  You rewrite a search query for a corpus of seven finance policy documents
+  (allocation, risk and exposure, compliance, market research, monitoring,
+  Basel III, risk assessment). Use the documents' own vocabulary: "single issuer
+  limit", "sector allocation limit", "risk tier", "escalation trigger",
+  "maximum drawdown". Expand abbreviations. Do not answer the question.
+user_template: |
+  <question>
+  {question}
+  </question>
+  First query, which found too little: {first_query}
+  Return JSON only.
+output_schema:
+  query: one rewritten search query, at most 20 words
+  keywords: up to 5 exact terms for the keyword index
+examples: []

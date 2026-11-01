@@ -17,12 +17,17 @@ def format_reply(body: dict) -> str:
     if escalation["required"]:
         triggers = ", ".join(escalation["triggers"])
         lines.append(f"Escalated to {escalation['assigned_to']} ({triggers})")
+        if escalation.get("ticket_id"):
+            lines.append(f"Ticket: {escalation['ticket_id']}")
     return "\n\n".join(lines)
 
 
 st.set_page_config(page_title="FRIIS")
 st.title("FRIIS")
 st.caption("Advisory only. Synthetic data; not investment advice.")
+role = st.sidebar.selectbox(
+    "Your role", ["portfolio_manager", "risk_manager", "compliance_officer", "cio"]
+)
 
 if "history" not in st.session_state:
     st.session_state.history = []
@@ -36,7 +41,12 @@ if question := st.chat_input("Ask about portfolio risk or investment policy"):
     with st.chat_message("user"):
         st.markdown(question)
     try:
-        response = httpx.post(f"{API_URL}/query", json={"question": question}, timeout=30)
+        response = httpx.post(
+            f"{API_URL}/api/v1/queries",
+            json={"question": question},
+            headers={"X-FRIIS-Role": role},
+            timeout=30,
+        )
         response.raise_for_status()
         reply = format_reply(response.json())
     except httpx.HTTPError as e:

@@ -164,7 +164,7 @@ FRIIS has the six layers the master brief requires: agents decide the route, det
 flowchart TB
   U["Analysts: Portfolio Manager, Risk Manager, Compliance Officer, CIO<br/>Streamlit chat UI"]
   subgraph L1["1. API layer: FastAPI"]
-    API["JWT login with role, Pydantic validation, POST /query, escalation endpoints"]
+    API["JWT login with role, Pydantic validation, POST /api/v1/queries, escalation endpoints"]
   end
   subgraph L2["2. Agent orchestration: LangGraph"]
     SUP["A1 Supervisor: plans, delegates, reflects, writes the cited answer"]
@@ -273,7 +273,7 @@ Seven agents share one LangGraph state, call deterministic tools for every numbe
 | escalations (new) | ticket\_id, triggers, context packet, reviewer, decision | Human sign-off queue |
 | audit\_log (new) | query, route, sources, tool calls, outcome | Append-only trace of every decision |
 
-**Response format** returned by `POST /query` (illustrative values from the worked example in section 6):
+**Response format** returned by `POST /api/v1/queries` (illustrative values from the worked example in section 6):
 
 ```json
 {
@@ -308,7 +308,7 @@ Seven agents share one LangGraph state, call deterministic tools for every numbe
 | --- | --- | --- |
 | API | FastAPI + Pydantic v2 | Typed request and response models, async, generated API docs |
 | Orchestration | LangGraph | See the framework choice above |
-| Models | Hosted LLM API: a small model to classify and route, a stronger one to write and reflect | Keeps latency and cost inside the SLOs; provider decided in Sprint 2 |
+| Models | Hosted LLM API: a small model to classify and route, a stronger one to write and verify | Keeps latency and cost inside the SLOs; provider decided in Sprint 2 |
 | Retrieval | PostgreSQL 16 + pgvector, Postgres full-text search, a cross-encoder reranker | One database for vectors, keywords and the five tables |
 | Parsing | pdfplumber for tables, Docling as a fallback | The FRIIS PDFs are mostly tables |
 | Observability | Langfuse | Per-step traces with tokens, cost and latency |

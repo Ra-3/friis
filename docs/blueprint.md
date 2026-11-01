@@ -2,6 +2,8 @@
 
 Tracker Task 3 · Sprint 1 · build status as of Oct 30, 2026
 
+> **Rev 2 (Sprint 3):** the detailed, current design is the [Solution Architecture](solution-architecture.md): C4 views, the dependency rule, design patterns, the LangGraph graph with node names, RAG strategies, agent budgets and libraries. The endpoint table is in the [API Reference](api.md). This blueprint stays as the Sprint 1 record; its diagrams use the same names. Rev 3 adds the A8 Answer Verifier (maker–checker), rules-then-model routing, advanced RAG features, SLO 20 (repeatability) and the [Evaluation Datasets Plan](evaluation-datasets-plan.md).
+
 FRIIS answers portfolio-risk and investment-policy questions in seconds with every claim cited, computes every number with deterministic tools, and hands every high-risk or uncertain decision to a person. This blueprint is the visual companion to the [Project Approach Document](FRIIS_Project_Approach_Document.md); how each target is measured is in the [Evaluation & Measurement Plan](evaluation-plan.md).
 
 Diagram legend: **green** = built and tested · **amber** = partly built · **grey, dashed** = planned.
@@ -90,73 +92,13 @@ flowchart LR
 
 ## 3. Logical Architecture and Data Flow
 
-FRIIS has six layers, each with one job: agents choose the route, deterministic tools compute every number, and people sign off on high-risk decisions.
+FRIIS is grouped by concern, each owned by one package: agents choose the route, the RAG pipeline finds the clauses, deterministic tools compute every number, and people sign off on high-risk decisions.
 
-```mermaid
-flowchart TB
-  U["Analysts<br/>Portfolio Manager, Risk Manager,<br/>Compliance Officer, CIO"]
-  UI["Streamlit chat<br/>ui/app.py"]
+![FRIIS logical architecture by concern: clients and the FastAPI interface feed the multi-agent orchestration panel (guard_input, A2 router, A1 supervisor, shared FriisState, A3–A6 specialists), which calls the RAG pipeline (hybrid_search, dense and keyword search, fusion, rerank, over an index built by offline ingestion), the deterministic tools over PostgreSQL, and the human-in-the-loop panel (A7 and reviewers); Langfuse traces every step.](architecture/friis-architecture.png)
 
-  subgraph L1["1. API layer: friis.api"]
-    API["FastAPI<br/>GET /health, POST /query<br/>Pydantic models in friis.schemas"]
-  end
+*Drawn as code in [`docs/architecture/index.html`](architecture/index.html), where it is animated; this image is exported from it by `scripts/build_pdfs.py`. Box colour is build status.*
 
-  subgraph L2["2. Agent orchestration: LangGraph"]
-    GR["Input guardrail"]
-    A2["A2 Intent and Risk Classifier"]
-    A1["A1 Supervisor<br/>plans, delegates, reflects,<br/>writes the cited answer"]
-    A3["A3 Document Retrieval"]
-    A4["A4 Portfolio Analytics"]
-    A5["A5 Risk Assessment"]
-    A6["A6 Compliance Validator"]
-  end
-
-  subgraph L3["3. Retrieval and knowledge: friis.retrieval"]
-    RAG["Table-aware PDF ingestion<br/>pgvector + keyword search + reranker"]
-  end
-
-  subgraph L4["4. Deterministic tools: friis.tools"]
-    TR["risk_tier, limit_check,<br/>approval_route"]
-    SQL["sql_query<br/>allow-listed, read-only"]
-    BC["benchmark_compare"]
-  end
-
-  subgraph L6["6. Human escalation: friis.escalation"]
-    A7["A7 Escalation Manager<br/>triggers E1-E9, context packet,<br/>sign-off queue, audit log"]
-  end
-
-  subgraph L5["5. Observability and evaluation"]
-    OBS["Langfuse traces, cost and latency,<br/>golden set, SLO checks"]
-  end
-
-  CFG[("config/policy_limits.yaml<br/>limits + source clauses")]
-  DOCS[("FRIIS-DOC-001 to 007<br/>data/documents")]
-  DB[("PostgreSQL 16 + pgvector<br/>finance_risk_db")]
-
-  U --> UI --> API --> GR --> A2 --> A1
-  A1 --> A3 & A4 & A5 & A6
-  A3 --> RAG
-  A6 --> RAG
-  DOCS -.->|ingest| RAG
-  RAG --> DB
-  A4 --> SQL & BC
-  SQL --> DB
-  BC --> DB
-  A5 --> TR
-  TR --> CFG
-  A1 -->|"interrupt / resume"| A7
-  A7 --> DB
-  A1 -.->|"every step traced"| OBS
-
-  classDef built fill:#d3f9d8,stroke:#2b8a3e,color:#111
-  classDef partial fill:#fff3bf,stroke:#e67700,color:#111
-  classDef planned fill:#f1f3f5,stroke:#868e96,color:#495057,stroke-dasharray:5 4
-  class UI,TR,SQL,CFG,DOCS built
-  class API,A7,DB,OBS partial
-  class GR,A1,A2,A3,A4,A5,A6,RAG,BC planned
-```
-
-Partly built: the API has its full response contract but escalates every question until the agents exist; A7 has triggers E1–E9 but no queue yet; the database schema is written but not yet loaded; observability has the Langfuse stack configured, the SLO targets and 10 of 50 golden queries.
+Built: the FastAPI service (12 endpoints; it fails closed, opening an E9 ticket, until the agents exist) and the deterministic tools. Partly built: A7 has triggers E1–E9 and an in-memory ticket queue; the database schema is written but not yet loaded; observability has the Langfuse stack configured, the SLO targets and 10 of 50 golden queries.
 
 | Data flow | From → to | What moves | When |
 | --- | --- | --- | --- |
@@ -171,7 +113,7 @@ Partly built: the API has its full response contract but escalates every questio
 
 ## 4. Agent Roles and Orchestration
 
-Seven agents share one LangGraph state. The Supervisor plans and reflects, specialists call tools, and the Escalation Manager is the only path to a person.
+Eight agents share one LangGraph state. The Supervisor plans and drafts, the Answer Verifier checks every draft independently, specialists call tools, and the Escalation Manager is the only path to a person.
 
 | Agent | Responsibility | Tools and data | Key sources |
 | --- | --- | --- | --- |
@@ -182,28 +124,31 @@ Seven agents share one LangGraph state. The Supervisor plans and reflects, speci
 | A5 Risk Assessment | Maps scores to tiers 1–5, checks limits, works out the approval route | `risk_tier`, `limit_check`, `approval_route` | DOC-001 §2–3, DOC-002 §4, DOC-007 §2–3 |
 | A6 Compliance Validator | Checks regulatory and disclosure duties; spots conflicting rules | Retrieval plus the conflict register (P1–P7) | DOC-003, DOC-006 |
 | A7 Escalation Manager | Applies triggers E1–E9, pauses for sign-off, builds the context packet, writes the audit log | `interrupt()`, escalation and audit tables | DOC-002 §6, DOC-007 §4 |
+| A8 Answer Verifier (added Sprint 3) | Independent maker–checker review of each draft: claims against cited sources, numbers against tool results, then a deterministic confidence score | `check_numbers()`, `confidence()`, verifier prompt | Master brief §5–6; four-eyes principle |
 
 The LangGraph workflow, with each route as a conditional edge:
 
 ```mermaid
 flowchart TD
-  Q["Question + user role"] --> G["Input guardrail<br/>injection, override and advice requests"]
-  G --> C{"A2 Classifier<br/>picks a route"}
-  C -->|RAG| R1["A3 Document Retrieval"]
-  C -->|SQL| R2["A4 Portfolio Analytics"]
-  C -->|Hybrid| R3["A3 Retrieval + A4 Analytics"]
-  C -->|"Multi-agent"| R4["A5 Risk Assessment + A6 Compliance<br/>in parallel"]
-  C -->|Override request| E
-  R1 & R2 & R3 & R4 --> S["A1 Supervisor drafts a cited answer<br/>numbers come from tools"]
-  S --> F{"Reflection<br/>sources, limits and numbers agree?<br/>confidence at least 0.70?"}
-  F -->|yes| A["Cited answer<br/>risk level, confidence, route, data provenance"]
-  F -->|"fixable gap, one retry"| S
-  F -->|no| E["A7 Escalation Manager<br/>context packet, human sign-off, audit log"]
+  start([START]) --> guard_input["guard_input<br/>injection, override and advice requests"]
+  guard_input -->|"override request (E6)"| escalate
+  guard_input -->|pass| classify_intent{"classify_intent (A2)<br/>route_by_intent"}
+  classify_intent -->|rag| retrieve_policy["retrieve_policy (A3)"]
+  classify_intent -->|sql| query_portfolio["query_portfolio (A4)"]
+  classify_intent -->|"hybrid, multi_agent"| scatter["retrieve_policy (A3) ∥ query_portfolio (A4)"]
+  scatter -->|"hybrid: assess_risk (A5) · multi_agent: + validate_compliance (A6)"| specialists["assess_risk (A5) ∥ validate_compliance (A6)"]
+  classify_intent -->|escalation| escalate
+  retrieve_policy & query_portfolio & scatter & specialists --> draft_answer["draft_answer (A1)<br/>numbers come from tools"]
+  draft_answer --> verify_answer{"verify_answer (A8 checker)<br/>route_after_verification<br/>claims, numbers, confidence ≥ 0.70?"}
+  verify_answer -->|pass| respond(["respond: cited answer<br/>risk level, confidence, route, data provenance"])
+  verify_answer -->|"fixable, retries < 1"| draft_answer
+  verify_answer -->|"escalate, or any E1–E9"| escalate["escalate (A7)<br/>ticket + context packet"]
+  escalate --> await_signoff["await_signoff<br/>interrupt() until a reviewer decides"]
 
   classDef answer fill:#d3f9d8,stroke:#2b8a3e,color:#111
   classDef human fill:#ffe3e3,stroke:#c92a2a,color:#111
-  class A answer
-  class E human
+  class respond answer
+  class escalate,await_signoff human
 ```
 
 Orchestration rules:
@@ -344,7 +289,7 @@ A question passes seven steps. Numbers come from tools, and every answer is chec
 | 3 | Classify intent and risk, pick the route | A2 | Route, initial risk level | 0.3 / 0.3 |
 | 4 | Gather evidence | A3, A4 (+ A5, A6 in parallel) | Clauses, rows, tool results | 0.5 / 2.1 |
 | 5 | Draft the cited answer | A1 | Draft with citations | 1.4 / 1.6 |
-| 6 | Check and reflect | A1 + triggers E1–E9 | Pass, one retry, or escalate | 0.2 / 1.2 |
+| 6 | Verify (maker–checker) | A8 + triggers E1–E9 | Pass, one redraft, or escalate | 0.2 / 1.2 |
 | 7 | Respond and log | API, A7 | `QueryResponse`, audit entry, ticket if escalated | 0.2 / 0.3 |
 | | **Total (SLO)** | | | **2.7 (3) / 5.6 (6)** |
 
@@ -399,7 +344,7 @@ Each conversation is a LangGraph thread whose state is checkpointed in Postgres.
 - No long-term memory across users or threads. The audit log is a record, never fed back into prompts.
 - Prompts are versioned in the repository, and each trace logs the prompt version.
 
-**Responses** use one schema, returned by `POST /query` (illustrative values from the worked example):
+**Responses** use one schema, returned by `POST /api/v1/queries` (illustrative values from the worked example):
 
 ```json
 {
@@ -551,7 +496,8 @@ Policy conflicts P1–P7 are open until Sprint 2 ([ADR-002 draft](adr/ADR-002-po
 
 **Open items**
 
-- [ ] Mentor: confirm the FRIIS topic and the latency targets (3 s single route, 6 s multi-agent, instead of 2 s).
+- [x] Mentor: FRIIS topic confirmed (pre-sprint complete, Oct 31).
+- [ ] Mentor: confirm the latency targets (3 s single route, 6 s multi-agent, instead of 2 s).
 - [ ] Mentor: confirm that adding the asset master and returns tables is acceptable (the pack allows extending, not replacing).
 - [ ] Which LLM provider and budget are available? This sets the cost SLO.
 - [ ] Is a chat UI required, or is the REST API enough?
