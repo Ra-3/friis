@@ -563,7 +563,7 @@ stateDiagram-v2
 | Draft disagrees with tool results or sources | `verify_answer` (A8) | One redraft, then escalate (E8 / E9) |
 | Policies disagree | `limit_check.sources_disagree` | Strictest rule, cite all, escalate (E8) |
 | Invalid request | FastAPI validation | 422 problem+json, nothing answered |
-| Unhandled exception | Error handler | 500 problem+json with request ID; no partial answer |
+| Unhandled exception | `RequestContextMiddleware` | 500 problem+json with the `X-Request-ID` header, logged once; no partial answer |
 
 ## 12. Third-party libraries, tools and services
 
@@ -604,7 +604,7 @@ stateDiagram-v2
 
 | Item | Where | State |
 | --- | --- | --- |
-| Run tests and checks | `uv run pytest` · `uv run ruff check .` · `uv run mypy` | Green (164 tests; `FRIIS_TEST_DEPTH=deep` for the long hunt) |
+| Run tests and checks | `uv run pytest` · `uv run ruff check .` · `uv run mypy` | Green (177 tests; `FRIIS_TEST_DEPTH=deep` for the long hunt) |
 | Change routing rules | `src/friis/orchestration/routing.py` | Tests replay every golden query's route |
 | Change the glossary | `config/glossary.yaml` | Loaded at start-up and by `/ready`; tests check expansions |
 | Start the API | `uv run uvicorn friis.api.main:app --reload` → `/docs` | Works without a database |

@@ -41,6 +41,11 @@ def problem(
     )
 
 
+def server_error(request: Request) -> JSONResponse:
+    """The fail-closed 500: no partial answer and no stack trace leaves the service."""
+    return problem(request, 500, "Nothing was answered. Quote the request ID when reporting this.")
+
+
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
@@ -62,10 +67,12 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def unexpected(request: Request, exc: Exception) -> JSONResponse:
-        # Fail closed: no partial answer and no stack trace leaves the service.
-        log.exception(
-            "unhandled error", extra={"request_id": getattr(request.state, "request_id", None)}
-        )
-        return problem(
-            request, 500, "Nothing was answered. Quote the request ID when reporting this."
-        )
+        # Last resort: RequestContextMiddleware answers unhandled errors itself, with the
+        # request-ID headers, and logs them. Starlette still calls this handler when an
+        # error breaks a stream that has started; then it only logs what was not logged.
+        if not getattr(request.state, "error_logged", False):
+            log.exception(
+                "unhandled error",
+                extra={"request_id": getattr(request.state, "request_id", None)},
+            )
+        return server_error(request)

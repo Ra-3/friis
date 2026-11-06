@@ -56,11 +56,10 @@ def test_every_error_is_documented_as_problem_json():
                 assert list(response["content"]) == ["application/problem+json"], (name, status)
 
 
-def test_responses_document_the_request_id_header_except_500():
-    # A 500 loses the header until CR-03 is fixed; the contract must not claim otherwise.
+def test_every_response_documents_the_request_id_header():
     for name, op in operations():
         for status, response in op["responses"].items():
-            assert ("X-Request-ID" in response.get("headers", {})) == (status != "500"), name
+            assert "X-Request-ID" in response.get("headers", {}), (name, status)
 
 
 def test_role_is_one_security_scheme_not_a_header_on_each_route():

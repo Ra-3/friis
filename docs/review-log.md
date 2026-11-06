@@ -2,7 +2,7 @@
 
 Open findings from the Nov 1, 2026 review of the working tree · owner: Rahul Ashish Dsouza
 
-Thirteen findings are open: three high, six medium, four low. All 105 tests pass while every one of these defects exists, because tests check only what someone thought to test. Six findings are reproduced as failing tests in [`tests/test_review_findings.py`](../tests/test_review_findings.py); each is marked `xfail(strict=True)`, so when it is fixed the test passes, strict xfail reports it, and the marker is removed to keep the fix as a regression test.
+Twelve findings are open: three high, five medium, four low. CR-03 was fixed in step 3 of the backend wiring. All 105 tests pass while every one of these defects exists, because tests check only what someone thought to test. Six findings were reproduced as failing tests in [`tests/test_review_findings.py`](../tests/test_review_findings.py); each is marked `xfail(strict=True)`, so when it is fixed the test passes, strict xfail reports it, and the marker is removed to keep the fix as a regression test. CR-03's test has made that change; five remain.
 
 Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behaviour in a realistic case · **Low** a design weakness with no failure yet.
 
@@ -11,7 +11,7 @@ Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behav
 | CR-01 | UI | High | Every question after the first fails with 422 | `test_cr01_…` |
 | CR-02 | Governance | High | A reviewer can approve their own escalation; any reviewer can decide any ticket | `test_cr02_…` |
 | CR-06 | Security | High (outside local) | The caller's role is an unauthenticated header | Accepted until Sprint 8 (ADR-003) |
-| CR-03 | API | Medium | 500 responses lose the `X-Request-ID` header | `test_cr03_…` |
+| CR-03 | API | Medium | **Fixed in step 3:** 500 responses lost the `X-Request-ID` header | `test_cr03_…` (now a regression test) |
 | CR-04 | Config | Medium | A malformed policy file passes startup and `/ready` | `test_cr04_…` |
 | CR-05 | Scale | Medium | Tickets live in process memory | Design (planned fix, Sprint 5) |
 | CR-08 | Safety | Medium | The override rule misses paraphrased override requests | `test_cr08_…` |
@@ -54,7 +54,8 @@ Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behav
 - **Where:** `api/middleware.py`, `api/errors.py`.
 - **What:** the `Exception` handler runs in Starlette's outermost `ServerErrorMiddleware`, outside `RequestContextMiddleware`, so a 500 carries `request_id` in its body but no `X-Request-ID` or `X-Response-Time-ms` header. The comment "outermost: every response gets an ID" in `app.py` is only true for non-500 responses.
 - **Proposed fix:** catch the exception inside `RequestContextMiddleware`, build the problem response there, and add the headers; or rewrite it as pure ASGI middleware, which also avoids `BaseHTTPMiddleware`'s known streaming and context limits.
-- **Decision:** [ ] fix now [ ] defer · **Verified by:** ____
+- **Fix (step 3):** `RequestContextMiddleware` is now pure ASGI middleware. It catches any unhandled error before the response starts, logs it once with the request ID and sends the 500 problem response with both headers. An error after a stream has started is logged and the connection closed, because a second response cannot follow. The contract (`docs/openapi.json`) now documents the headers on 500s too. Tests: `test_cr03_…` and `tests/test_middleware.py` (hostile request IDs, streams, mid-stream failure, 100 concurrent failures).
+- **Decision:** [x] fix now (step 3, ADR-005) [ ] defer · **Verified by:** ____
 
 ### CR-04 · Config: the policy file is not schema-validated
 

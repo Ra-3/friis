@@ -29,7 +29,7 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | Escalation triggers E1–E9; ticket store (in-memory, Postgres in Sprint 5) | Done, tested |
 | Agent budgets (steps, LLM calls, tool calls, tokens) in [`config/agents.yaml`](config/agents.yaml) | Done, tested; enforced by the graph from Sprint 5 |
 | Versioned prompts for every LLM call (A8 verifier, A2 v2 with entities) | Done, tested |
-| Deterministic building blocks: rules-then-model router, rank fusion + MMR + small-to-big + corrective grade, numeric grounding check, confidence formula, glossary query understanding | Done, tested (164 tests, including property tests and API fuzzing); wired into the graph in Sprint 5 |
+| Deterministic building blocks: rules-then-model router, rank fusion + MMR + small-to-big + corrective grade, numeric grounding check, confidence formula, glossary query understanding | Done, tested (177 tests, including property tests and API fuzzing); wired into the graph in Sprint 5 |
 | Evaluation datasets: 120 golden + 230 evaluation items in Langfuse | Planned ([plan](docs/evaluation-datasets-plan.md)); built on go-ahead |
 | LLM: OpenAI gpt-5-mini for every LLM call ([ADR-004](docs/adr/ADR-004-llm-model.md)); only `POST /api/v1/queries` reaches it ([API Reference §1.1](docs/api.md#11-which-endpoints-talk-to-the-llm)) | Decided; LLM client in Sprint 4 |
 | Policy limits with source clauses; 20 SLO targets (SLO 20: repeatability) | Done |

@@ -41,8 +41,7 @@ OPENAPI_TAGS = [
 ]
 
 
-# Every response carries these (api/middleware.py), except a 500, which loses them
-# until CR-03 is fixed.
+# Every response carries these, a 500 included (api/middleware.py).
 RESPONSE_HEADERS = {
     REQUEST_ID_HEADER: {
         "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
@@ -127,8 +126,7 @@ def finish_openapi(app: FastAPI) -> None:
                         content = response.get("content", {})
                         if status.startswith(("4", "5")) and "application/json" in content:
                             content[PROBLEM_JSON] = content.pop("application/json")
-                        if status != "500":
-                            response["headers"] = RESPONSE_HEADERS
+                        response["headers"] = RESPONSE_HEADERS
         assert app.openapi_schema is not None
         return app.openapi_schema
 

@@ -64,7 +64,7 @@ def test_cr02_reviewer_cannot_decide_their_own_ticket():
     assert decided.status_code == 403
 
 
-@pytest.mark.xfail(strict=True, reason="CR-03: 500 responses lose the X-Request-ID header")
+# CR-03, fixed in step 3 (pure ASGI middleware); kept as a regression test.
 def test_cr03_server_errors_keep_the_request_id_header():
     app = create_app()
 

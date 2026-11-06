@@ -2,7 +2,7 @@
 
 How the Python code is laid out, how each file is wired to the others, and why · Nov 1, 2026
 
-Today FRIIS is a working FastAPI service with deterministic domain code behind it. Twelve endpoints are live, 164 tests pass (96% line coverage, plus property tests and API fuzzing), and ruff and strict mypy are clean. The LangGraph agent graph is not wired in yet: `POST /api/v1/queries` always fails closed and opens an E9 ticket for a human analyst. Several modules the graph will use (routing, ranking, number grounding, confidence) are built and unit-tested but not yet called by any endpoint. No code calls an LLM yet; once the graph lands, `POST /api/v1/queries` is the only endpoint that reaches it (OpenAI gpt-5-mini, [ADR-004](adr/ADR-004-llm-model.md)). Known defects found in review are in the [Code Review Log](review-log.md); how each agent and component does its work, step by step, is in the [Component Reference](component-reference.md).
+Today FRIIS is a working FastAPI service with deterministic domain code behind it. Twelve endpoints are live, 177 tests pass (96% line coverage, plus property tests and API fuzzing), and ruff and strict mypy are clean. The LangGraph agent graph is not wired in yet: `POST /api/v1/queries` always fails closed and opens an E9 ticket for a human analyst. Several modules the graph will use (routing, ranking, number grounding, confidence) are built and unit-tested but not yet called by any endpoint. No code calls an LLM yet; once the graph lands, `POST /api/v1/queries` is the only endpoint that reaches it (OpenAI gpt-5-mini, [ADR-004](adr/ADR-004-llm-model.md)). Known defects found in review are in the [Code Review Log](review-log.md); how each agent and component does its work, step by step, is in the [Component Reference](component-reference.md).
 
 ## 1. Layout
 
@@ -12,7 +12,7 @@ Today FRIIS is a working FastAPI service with deterministic domain code behind i
 | --- | --- | --- | --- | --- |
 | `api/main.py` | Interface | ASGI entry point: `app = create_app()` | Live | via `test_api.py` |
 | `api/app.py` | Interface | `create_app()`: settings, app state, CORS, middleware, error handlers, routers; `lifespan` loads config at startup | Live | `test_api.py` |
-| `api/middleware.py` | Interface | `RequestContextMiddleware`: reuse or mint `X-Request-ID`, add `X-Response-Time-ms` | Live | `test_api.py` |
+| `api/middleware.py` | Interface | `RequestContextMiddleware` (pure ASGI): reuse or mint `X-Request-ID`, add `X-Response-Time-ms`, answer any unhandled error with the 500 problem response | Live | `test_middleware.py` |
 | `api/errors.py` | Interface | RFC 9457 `application/problem+json` for 4xx, 422, 404/409 ticket errors and 500 | Live | `test_api.py` |
 | `api/deps.py` | Interface | Dependency injection: settings, ticket repository, `QueryService`, request ID, caller role, reviewer check | Live | `test_api.py` |
 | `api/routers/queries.py` | Interface | `POST /queries` → `await QueryService.answer` (async) | Live | `test_api.py` |
@@ -126,7 +126,7 @@ Left out of the drawing to keep it readable:
 | 8 | `services/query_service.py` | Yields `escalated`, then `answered` with `QueryResponse(route=escalation, confidence=0.0, escalation={ticket_id, …})`; `answer` checks the stream ended with exactly one answer and returns it (otherwise a 500, fail closed) |
 | 9 | `api/middleware.py` | Adds `X-Request-ID` and `X-Response-Time-ms`; FastAPI serialises the response model |
 
-Error paths: a bad body or role goes to `errors.validation_error` (422 problem JSON). Unknown or already-decided tickets raise `TicketNotFoundError` or `TicketAlreadyDecidedError`, mapped to 404 or 409. Anything unexpected goes to `errors.unexpected`: 500, no partial answer, no stack trace, logged with the request ID.
+Error paths: a bad body or role goes to `errors.validation_error` (422 problem JSON). Unknown or already-decided tickets raise `TicketNotFoundError` or `TicketAlreadyDecidedError`, mapped to 404 or 409. Anything unexpected is caught by `RequestContextMiddleware`: it logs the error once with the request ID and returns `errors.server_error`, a 500 with no partial answer, no stack trace and both headers. An error after a stream has started is logged and the connection closed.
 
 When the graph lands, only step 5 changes: `QueryService.events` yields the LangGraph run's events instead of escalating. No route or schema changes. Step 5 is also the only place a request can reach the LLM: the graph's agent nodes call gpt-5-mini through the LLM client, and no file under `api/` imports that client. The other eleven endpoints never get past their router's call into domain code or the ticket repository.
 
@@ -152,7 +152,7 @@ When the graph lands, only step 5 changes: `QueryService.events` yields the Lang
 | Repository + `Protocol` | `escalation/repository.py` | Storage can move to Postgres behind the same interface | In-memory store is per process |
 | Typed settings (12-factor) | `settings.py` | Config from the environment, validated; no secrets in code | Cached: changes need a restart |
 | Config as data, with sources | `config/*.yaml` | Rules change without code; every limit cites its clause | Policy file not schema-validated yet |
-| Fail closed | `query_service.py`, `errors.unexpected`, `routing.decide_route` | When unsure, a person decides | Less autonomy |
+| Fail closed | `query_service.py`, `middleware.py`, `routing.decide_route` | When unsure, a person decides | Less autonomy |
 | Rules, then model | `orchestration/routing.py` | A deterministic floor the model can only make stricter | Regex rules miss paraphrases |
 | Versioned prompts | `prompts/*.v<n>.yaml` | An answer can be traced to the exact prompt | Newest file wins automatically |
 | One error shape (RFC 9457) | `api/errors.py` | Clients parse every error the same way | |
@@ -164,7 +164,7 @@ When the graph lands, only step 5 changes: `QueryService.events` yields the Lang
 
 | Gate | Command | Result today |
 | --- | --- | --- |
-| Tests | `uv run pytest -q` | 164 passed in about 4 s, 17 test files; `test_openapi.py` keeps `docs/openapi.json` and the Swagger examples true |
+| Tests | `uv run pytest -q` | 177 passed in about 4 s, 18 test files; `test_openapi.py` keeps `docs/openapi.json` and the Swagger examples true |
 | Property tests | `tests/test_properties.py` (Hypothesis) | 15 rules that must hold for every input: tiers, approvers, limits, routing, ranking, confidence, grounding |
 | API fuzzing | `tests/test_api_fuzz.py` (Schemathesis) | Requests generated from `/openapi.json`: no 500s, documented codes, types, schemas and headers |
 | Load and races | `tests/test_query_service.py` | 200 concurrent questions, 100 concurrent HTTP requests, 30 reviewers racing on one ticket |
@@ -197,9 +197,9 @@ When the graph lands, only step 5 changes: `QueryService.events` yields the Lang
 | How do you stop the LLM inventing numbers? | Tools compute every figure; `ungrounded_numbers` rejects numbers no source contains; confidence is capped when that happens | `guardrails/numbers.py`, `agents/confidence.py` |
 | Two policies disagree. What does the code do? | `limit_check` lists every limit strictest first and sets `sources_disagree`, which fires E8 | `tools/limit_check.py` |
 | How is the route chosen? | Regex rules first (an override request always escalates), then the model; the stricter route wins | `orchestration/routing.py` |
-| What happens on an unexpected error? | 500 problem JSON, no stack trace, logged with the request ID | `api/errors.py` |
+| What happens on an unexpected error? | The middleware logs it once with the request ID and returns 500 problem JSON with the `X-Request-ID` header; no stack trace leaves the service | `api/middleware.py` |
 | Why are some endpoints `async` and some not? | `POST /queries` is `async` because it consumes a stream of events and will wait on the agent service. The others do short, CPU-bound work, which FastAPI runs in a thread pool | `api/routers/` |
 | How do you know it holds under bad input and load? | API fuzzing generates thousands of requests from the contract, property tests check the rules for any input, and concurrency tests race requests and reviewers. They found six defects in step 2, all fixed with regression tests | `tests/`, [review log](review-log.md) |
 | Does it scale to several workers? | Not for tickets yet: the in-memory store is per process. The Postgres repository fixes it | `escalation/repository.py` |
 | How do you know a prompt change is safe? | Prompts are versioned files; a new version must pass the golden set before merge | `prompts/`, CONTRIBUTING |
-| What would you change? | Validate the policy file with Pydantic, split `schemas.py` into domain and API models, enforce layers with import-linter, use pure ASGI middleware | [Review log](review-log.md) |
+| What would you change? | Validate the policy file with Pydantic, split `schemas.py` into domain and API models, enforce layers with import-linter (the pure ASGI middleware is done, CR-03) | [Review log](review-log.md) |

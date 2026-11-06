@@ -206,7 +206,7 @@ Each decision below is how the API works today or what is proposed. Tick one box
 | M8 | Versioning and errors | URI versioning (`/api/v1`); RFC 9457 problem JSON for every error, with the request ID | Standard, explicit, easy to test | Header versioning; FastAPI's default error shape | [ ] Approve [ ] Change |
 | M9 | LLM boundary and model | Only `POST /api/v1/queries` reaches the LLM, through `QueryService` and the agent graph. Every LLM call goes to OpenAI gpt-5-mini (snapshot `gpt-5-mini-2025-08-07`), at most 8 per question ([ADR-004](adr/ADR-004-llm-model.md)) | One place to control LLM cost, latency, failure and the data sent to OpenAI; every other endpoint works when OpenAI is down | Let the tool or policy endpoints explain their results with the LLM; a different model | [ ] Approve [ ] Change |
 
-Known defects that affect the API are tracked in the [Code Review Log](review-log.md): CR-02 (ticket decisions), CR-03 (request ID missing on 500 responses), CR-04 (policy file not validated) and CR-06 (role header).
+Known defects that affect the API are tracked in the [Code Review Log](review-log.md): CR-02 (ticket decisions), CR-04 (policy file not validated) and CR-06 (role header). CR-03 (request ID missing on 500 responses) was fixed in step 3.
 
 | Mentor | Date | Outcome | Comments |
 | --- | --- | --- | --- |
