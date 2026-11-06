@@ -2,7 +2,7 @@
 
 How the Python code is laid out, how each file is wired to the others, and why · Nov 1, 2026
 
-Today FRIIS is a working FastAPI service with deterministic domain code behind it. Twelve endpoints are live, 105 tests pass (96% line coverage), and ruff and strict mypy are clean. The LangGraph agent graph is not wired in yet: `POST /api/v1/queries` always fails closed and opens an E9 ticket for a human analyst. Several modules the graph will use (routing, ranking, number grounding, confidence) are built and unit-tested but not yet called by any endpoint. No code calls an LLM yet; once the graph lands, `POST /api/v1/queries` is the only endpoint that reaches it (OpenAI gpt-5-mini, [ADR-004](adr/ADR-004-llm-model.md)). Known defects found in review are in the [Code Review Log](review-log.md); how each agent and component does its work, step by step, is in the [Component Reference](component-reference.md).
+Today FRIIS is a working FastAPI service with deterministic domain code behind it. Twelve endpoints are live, 116 tests pass (96% line coverage), and ruff and strict mypy are clean. The LangGraph agent graph is not wired in yet: `POST /api/v1/queries` always fails closed and opens an E9 ticket for a human analyst. Several modules the graph will use (routing, ranking, number grounding, confidence) are built and unit-tested but not yet called by any endpoint. No code calls an LLM yet; once the graph lands, `POST /api/v1/queries` is the only endpoint that reaches it (OpenAI gpt-5-mini, [ADR-004](adr/ADR-004-llm-model.md)). Known defects found in review are in the [Code Review Log](review-log.md); how each agent and component does its work, step by step, is in the [Component Reference](component-reference.md).
 
 ## 1. Layout
 
@@ -20,6 +20,7 @@ Today FRIIS is a working FastAPI service with deterministic domain code behind i
 | `api/routers/tools.py` | Interface | The three deterministic tools over HTTP | Live | `test_api.py` |
 | `api/routers/policy.py` | Interface | Read-only policy limits and triggers | Live | `test_api.py` |
 | `api/routers/health.py` | Interface | `/health`, `/ready`, `/api/v1/version` | Live | `test_api.py` |
+| `api/examples.py` | Interface | Swagger examples, checked against the tools and the service | Live | `test_openapi.py` |
 | `services/query_service.py` | Application | The "answer a question" use case; fails closed until the graph exists | Live | `test_api.py` |
 | `escalation/triggers.py` | Domain | Triggers E1–E9: facts in, fired triggers out | Live | `test_escalation.py` |
 | `escalation/repository.py` | Domain | `EscalationRepository` protocol and the in-memory, thread-locked store | Live | `test_api.py` |
@@ -162,7 +163,7 @@ When the graph lands, only step 5 changes: `QueryService.answer` runs the LangGr
 
 | Gate | Command | Result today |
 | --- | --- | --- |
-| Tests | `uv run pytest -q` | 105 passed, 13 test files |
+| Tests | `uv run pytest -q` | 116 passed, 14 test files; `test_openapi.py` keeps `docs/openapi.json` and the Swagger examples true |
 | Coverage | `uv run --with pytest-cov pytest --cov=friis` | 96%; gaps: `tools/sql_query.py` (0%, needs a database), the 500 handler, the `/ready` failure branch |
 | Lint and format | `uv run ruff check .` and `ruff format --check` | Clean |
 | Types | `uv run mypy` | Strict, 38 files, clean |
@@ -172,7 +173,7 @@ When the graph lands, only step 5 changes: `QueryService.answer` runs the LangGr
 ## 8. What is not built yet
 
 - The LangGraph workflow and agent nodes A1–A8 (Sprints 4–6). Until then every question escalates.
-- Authentication: the role is an unauthenticated header until JWT in Sprint 8.
+- Authentication: the role is an unauthenticated header until JWT login (step 5, ADR-005).
 - Database access: schema written, not loaded; `sql_query` has no caller and no test.
 - Document ingestion, embeddings and hybrid search; only the ranking maths exists.
 - Tracing to Langfuse and the evaluation harness.
@@ -187,7 +188,7 @@ When the graph lands, only step 5 changes: `QueryService.answer` runs the LangGr
 | Which endpoints call the LLM? | Only `POST /api/v1/queries`, and only indirectly: route → `QueryService` → graph → agent nodes → LLM client → OpenAI gpt-5-mini. Today none does, because the graph is not built | [API Reference §1.1](api.md#11-which-endpoints-talk-to-the-llm) |
 | Which model, and is it deterministic? | gpt-5-mini, pinned to its snapshot. It is a reasoning model and accepts only its default temperature, so repeatability comes from rules, strict schemas, code checks, the confidence formula and the cache; SLO 20 compares facts, not wording | [ADR-004](adr/ADR-004-llm-model.md), CR-13 |
 | How do you test without a database or LLM? | Domain functions are pure; the API is tested with `TestClient` and the in-memory repository | `tests/test_api.py` |
-| How is authentication done? | It isn't yet. The `X-FRIIS-Role` header defaults to the least-privileged role and must not leave local or staging; JWT in Sprint 8 | `api/deps.py`, ADR-003 |
+| How is authentication done? | It isn't yet. The `X-FRIIS-Role` header defaults to the least-privileged role and must not leave local or staging; JWT login at step 5 (ADR-005) | `api/deps.py`, ADR-003 |
 | How do you stop the LLM inventing numbers? | Tools compute every figure; `ungrounded_numbers` rejects numbers no source contains; confidence is capped when that happens | `guardrails/numbers.py`, `agents/confidence.py` |
 | Two policies disagree. What does the code do? | `limit_check` lists every limit strictest first and sets `sources_disagree`, which fires E8 | `tools/limit_check.py` |
 | How is the route chosen? | Regex rules first (an override request always escalates), then the model; the stricter route wins | `orchestration/routing.py` |

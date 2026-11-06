@@ -1,0 +1,2238 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "FRIIS API",
+    "description": "\nCited, SLO-bound answers to portfolio-risk and investment-policy questions.\nEvery number comes from a deterministic tool, every claim cites its source, and\nevery high-risk or uncertain case goes to a person. FRIIS approves nothing.\n\nSynthetic data only; advisory, not investment advice.\n",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Liveness probe",
+        "operationId": "getHealth",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthStatus"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Readiness probe: config, budgets and prompts load",
+        "operationId": "getReadiness",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessStatus"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A dependency failed to load",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessStatus"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/version": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Service name, version and environment",
+        "operationId": "getVersion",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionInfo"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/queries": {
+      "post": {
+        "tags": [
+          "queries"
+        ],
+        "summary": "Ask a portfolio-risk or policy question",
+        "description": "Returns a cited answer with route, risk level, confidence and data provenance. Any trigger E1-E9 sets escalation.required and opens a ticket. Until the agent graph exists every question fails closed to a human analyst (E9). This is the only endpoint that reaches the LLM (OpenAI gpt-5-mini), through the agent graph.",
+        "operationId": "askQuestion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              },
+              "examples": {
+                "globalGrowthFund": {
+                  "summary": "A limit check on the Global Growth Fund",
+                  "value": {
+                    "question": "Is the Global Growth Fund within its concentration limits?",
+                    "thread_id": "pm-session-1"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryResponse"
+                },
+                "examples": {
+                  "failClosedToday": {
+                    "summary": "Today: no agent graph yet, so every question goes to a person (E9)",
+                    "value": {
+                      "answer": "FRIIS cannot answer this yet, so the question has been passed to a human analyst.",
+                      "route": "escalation",
+                      "confidence": 0.0,
+                      "citations": [],
+                      "data_provenance": [],
+                      "escalation": {
+                        "required": true,
+                        "triggers": [
+                          "E9"
+                        ],
+                        "assigned_to": "Human analyst",
+                        "ticket_id": "3f6c0d2e-8b1a-4c5e-9d2f-6a7b8c9d0e1f"
+                      }
+                    }
+                  },
+                  "citedAnswerTarget": {
+                    "summary": "From Sprint 5: a cited answer that is also escalated (sources disagree, E8)",
+                    "value": {
+                      "answer": "Not fully. Apple Inc (8.5%) and Microsoft Corp (7.2%) are above the 5% single-issuer limit in FRIIS-DOC-001 §2, although within the 12% limit for High-risk portfolios in FRIIS-DOC-002 §4. The policies disagree, so the stricter 5% applies and a Risk Manager will review this (E8). The Technology sector, at 15.7%, is within its 25% limit (FRIIS-DOC-001 §3).",
+                      "route": "hybrid",
+                      "risk_level": "high",
+                      "confidence": 0.92,
+                      "citations": [
+                        {
+                          "doc": "FRIIS-DOC-001",
+                          "section": "§2"
+                        },
+                        {
+                          "doc": "FRIIS-DOC-002",
+                          "section": "§4"
+                        },
+                        {
+                          "doc": "FRIIS-DOC-001",
+                          "section": "§3"
+                        }
+                      ],
+                      "data_provenance": [
+                        {
+                          "tool": "sql_query",
+                          "table": "portfolio_holdings",
+                          "params": {
+                            "template": "holdings_by_portfolio",
+                            "portfolio_id": 1
+                          }
+                        },
+                        {
+                          "tool": "limit_check",
+                          "table": "config/policy_limits.yaml",
+                          "params": {
+                            "portfolio_category": "High"
+                          }
+                        }
+                      ],
+                      "escalation": {
+                        "required": true,
+                        "triggers": [
+                          "E8"
+                        ],
+                        "assigned_to": "Strictest rule applied and both cited, then Risk Manager",
+                        "ticket_id": "3f6c0d2e-8b1a-4c5e-9d2f-6a7b8c9d0e1f"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "questionTooShort": {
+                    "summary": "A question under 3 characters",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Unprocessable Entity",
+                      "status": 422,
+                      "detail": "One or more fields are invalid.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d",
+                      "errors": [
+                        {
+                          "loc": [
+                            "body",
+                            "question"
+                          ],
+                          "msg": "String should have at least 3 characters",
+                          "type": "string_too_short"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "CallerRole": []
+          }
+        ]
+      }
+    },
+    "/api/v1/escalations": {
+      "get": {
+        "tags": [
+          "escalations"
+        ],
+        "summary": "List escalation tickets, newest first",
+        "operationId": "listEscalations",
+        "security": [
+          {
+            "CallerRole": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TicketStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EscalationTicket"
+                  },
+                  "title": "Response Listescalations"
+                },
+                "examples": {
+                  "pending": {
+                    "summary": "One pending ticket",
+                    "value": [
+                      {
+                        "ticket_id": "3f6c0d2e-8b1a-4c5e-9d2f-6a7b8c9d0e1f",
+                        "created_at": "2026-11-06T09:30:00Z",
+                        "status": "pending",
+                        "triggers": [
+                          "E9"
+                        ],
+                        "assigned_to": "Human analyst",
+                        "context": {
+                          "question": "Is the Global Growth Fund within its concentration limits?",
+                          "thread_id": "pm-session-1",
+                          "user_role": "portfolio_manager",
+                          "request_id": "6b1e9f0a2c3d",
+                          "reason": "agent graph not built yet (fail closed)"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/escalations/{ticket_id}": {
+      "get": {
+        "tags": [
+          "escalations"
+        ],
+        "summary": "Get one ticket with its context packet",
+        "operationId": "getEscalation",
+        "security": [
+          {
+            "CallerRole": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticket Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EscalationTicket"
+                },
+                "examples": {
+                  "pending": {
+                    "summary": "A pending E9 ticket",
+                    "value": {
+                      "ticket_id": "3f6c0d2e-8b1a-4c5e-9d2f-6a7b8c9d0e1f",
+                      "created_at": "2026-11-06T09:30:00Z",
+                      "status": "pending",
+                      "triggers": [
+                        "E9"
+                      ],
+                      "assigned_to": "Human analyst",
+                      "context": {
+                        "question": "Is the Global Growth Fund within its concentration limits?",
+                        "thread_id": "pm-session-1",
+                        "user_role": "portfolio_manager",
+                        "request_id": "6b1e9f0a2c3d",
+                        "reason": "agent graph not built yet (fail closed)"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/escalations/{ticket_id}/decision": {
+      "post": {
+        "tags": [
+          "escalations"
+        ],
+        "summary": "Record a reviewer's decision",
+        "description": "A person approves or rejects; the decision is final and recorded once.",
+        "operationId": "decideEscalation",
+        "security": [
+          {
+            "CallerRole": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticket Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionRequest"
+              },
+              "examples": {
+                "reject": {
+                  "summary": "Reject until a current risk assessment exists",
+                  "value": {
+                    "outcome": "rejected",
+                    "note": "Needs a current risk assessment first."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EscalationTicket"
+                },
+                "examples": {
+                  "rejected": {
+                    "summary": "The ticket after a rejection",
+                    "value": {
+                      "ticket_id": "3f6c0d2e-8b1a-4c5e-9d2f-6a7b8c9d0e1f",
+                      "created_at": "2026-11-06T09:30:00Z",
+                      "status": "rejected",
+                      "triggers": [
+                        "E9"
+                      ],
+                      "assigned_to": "Human analyst",
+                      "context": {
+                        "question": "Is the Global Growth Fund within its concentration limits?",
+                        "thread_id": "pm-session-1",
+                        "user_role": "portfolio_manager",
+                        "request_id": "6b1e9f0a2c3d",
+                        "reason": "agent graph not built yet (fail closed)"
+                      },
+                      "decision": {
+                        "outcome": "rejected",
+                        "note": "Needs a current risk assessment first.",
+                        "decided_by": "risk_manager",
+                        "decided_at": "2026-11-06T10:05:00Z"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policy/limits": {
+      "get": {
+        "tags": [
+          "policy"
+        ],
+        "summary": "Policy limits used by the deterministic tools",
+        "operationId": "getPolicyLimits",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Getpolicylimits"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/policy/escalation-triggers": {
+      "get": {
+        "tags": [
+          "policy"
+        ],
+        "summary": "Escalation triggers E1-E9 and who they go to",
+        "operationId": "listEscalationTriggers",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TriggerRule"
+                  },
+                  "type": "array",
+                  "title": "Response Listescalationtriggers"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tools/risk-tier": {
+      "post": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "Map a 0-100 risk score to its DOC-007 tier",
+        "operationId": "computeRiskTier",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RiskTierRequest"
+              },
+              "examples": {
+                "score78": {
+                  "summary": "The Emerging Market ETF's latest score",
+                  "value": {
+                    "score": 78
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiskTier"
+                },
+                "examples": {
+                  "tier4": {
+                    "summary": "Score 78 is Tier 4",
+                    "value": {
+                      "tier": 4,
+                      "level": "High",
+                      "min_score": 66,
+                      "max_score": 80,
+                      "max_position_pct": 5.0,
+                      "source": "FRIIS-DOC-007 §2"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tools/limit-check": {
+      "post": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "Check holdings and sectors against every limit",
+        "operationId": "checkLimits",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LimitCheckRequest"
+              },
+              "examples": {
+                "globalGrowthFund": {
+                  "summary": "Two Global Growth Fund holdings",
+                  "value": {
+                    "portfolio_category": "High",
+                    "holdings": [
+                      {
+                        "asset_name": "Apple Inc",
+                        "sector": "Technology",
+                        "allocation_pct": 8.5,
+                        "risk_score": 45
+                      },
+                      {
+                        "asset_name": "Microsoft Corp",
+                        "sector": "Technology",
+                        "allocation_pct": 7.2
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LimitResult"
+                  },
+                  "type": "array",
+                  "title": "Response Checklimits"
+                },
+                "examples": {
+                  "strictestWins": {
+                    "summary": "Both holdings breach 5%; the sources disagree",
+                    "value": [
+                      {
+                        "check": "single_holding",
+                        "subject": "Apple Inc",
+                        "actual_pct": 8.5,
+                        "limits": [
+                          {
+                            "limit_pct": 5.0,
+                            "source": "FRIIS-DOC-001 §2"
+                          },
+                          {
+                            "limit_pct": 10.0,
+                            "source": "FRIIS-DOC-007 §2 (Tier 2)"
+                          },
+                          {
+                            "limit_pct": 12.0,
+                            "source": "FRIIS-DOC-002 §4"
+                          }
+                        ],
+                        "passed": false,
+                        "sources_disagree": true
+                      },
+                      {
+                        "check": "single_holding",
+                        "subject": "Microsoft Corp",
+                        "actual_pct": 7.2,
+                        "limits": [
+                          {
+                            "limit_pct": 5.0,
+                            "source": "FRIIS-DOC-001 §2"
+                          },
+                          {
+                            "limit_pct": 12.0,
+                            "source": "FRIIS-DOC-002 §4"
+                          }
+                        ],
+                        "passed": false,
+                        "sources_disagree": true
+                      },
+                      {
+                        "check": "sector",
+                        "subject": "Technology",
+                        "actual_pct": 15.7,
+                        "limits": [
+                          {
+                            "limit_pct": 25.0,
+                            "source": "FRIIS-DOC-001 §2"
+                          },
+                          {
+                            "limit_pct": 25.0,
+                            "source": "FRIIS-DOC-001 §3"
+                          },
+                          {
+                            "limit_pct": 25.0,
+                            "source": "FRIIS-DOC-002 §4"
+                          },
+                          {
+                            "limit_pct": 25.0,
+                            "source": "FRIIS-DOC-005 §7"
+                          }
+                        ],
+                        "passed": true,
+                        "sources_disagree": false
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tools/approval-route": {
+      "post": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "Name the approver a decision needs",
+        "operationId": "findApprovalRoute",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRouteRequest"
+              },
+              "examples": {
+                "etfDecision": {
+                  "summary": "A $2M decision on a score-78 asset",
+                  "value": {
+                    "score": 78,
+                    "amount": 2000000
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRoute"
+                },
+                "examples": {
+                  "level4": {
+                    "summary": "The stricter of score and amount decides",
+                    "value": {
+                      "level": 4,
+                      "approver": "CRO + Investment Committee",
+                      "by_risk_score": 4,
+                      "by_amount": 2,
+                      "sources": [
+                        "FRIIS-DOC-007 §3",
+                        "FRIIS-DOC-003 §4"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApprovalRoute": {
+        "properties": {
+          "level": {
+            "type": "integer",
+            "title": "Level"
+          },
+          "approver": {
+            "type": "string",
+            "title": "Approver"
+          },
+          "by_risk_score": {
+            "type": "integer",
+            "title": "By Risk Score"
+          },
+          "by_amount": {
+            "type": "integer",
+            "title": "By Amount"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "level",
+          "approver",
+          "by_risk_score",
+          "by_amount",
+          "sources"
+        ],
+        "title": "ApprovalRoute"
+      },
+      "ApprovalRouteRequest": {
+        "properties": {
+          "score": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Score"
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "score",
+          "amount"
+        ],
+        "title": "ApprovalRouteRequest"
+      },
+      "Citation": {
+        "properties": {
+          "doc": {
+            "type": "string",
+            "title": "Doc"
+          },
+          "section": {
+            "type": "string",
+            "title": "Section"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          }
+        },
+        "type": "object",
+        "required": [
+          "doc",
+          "section"
+        ],
+        "title": "Citation"
+      },
+      "DataProvenance": {
+        "properties": {
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "table": {
+            "type": "string",
+            "title": "Table"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tool",
+          "table"
+        ],
+        "title": "DataProvenance"
+      },
+      "Decision": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "rejected"
+            ],
+            "title": "Outcome"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "decided_by": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Decided At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "note",
+          "decided_by",
+          "decided_at"
+        ],
+        "title": "Decision"
+      },
+      "DecisionRequest": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "rejected"
+            ],
+            "title": "Outcome"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 3,
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "note"
+        ],
+        "title": "DecisionRequest"
+      },
+      "Escalation": {
+        "properties": {
+          "required": {
+            "type": "boolean",
+            "title": "Required"
+          },
+          "triggers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Triggers"
+          },
+          "assigned_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned To"
+          },
+          "ticket_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "required"
+        ],
+        "title": "Escalation"
+      },
+      "EscalationTicket": {
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "title": "Ticket Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TicketStatus",
+            "default": "pending"
+          },
+          "triggers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Triggers"
+          },
+          "assigned_to": {
+            "type": "string",
+            "title": "Assigned To"
+          },
+          "context": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Context"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Decision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticket_id",
+          "created_at",
+          "triggers",
+          "assigned_to",
+          "context"
+        ],
+        "title": "EscalationTicket"
+      },
+      "HealthStatus": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status",
+            "default": "ok"
+          }
+        },
+        "type": "object",
+        "title": "HealthStatus"
+      },
+      "Holding": {
+        "properties": {
+          "asset_name": {
+            "type": "string",
+            "title": "Asset Name"
+          },
+          "sector": {
+            "type": "string",
+            "title": "Sector"
+          },
+          "allocation_pct": {
+            "type": "number",
+            "title": "Allocation Pct"
+          },
+          "risk_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asset_name",
+          "sector",
+          "allocation_pct"
+        ],
+        "title": "Holding"
+      },
+      "Limit": {
+        "properties": {
+          "limit_pct": {
+            "type": "number",
+            "title": "Limit Pct"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "limit_pct",
+          "source"
+        ],
+        "title": "Limit"
+      },
+      "LimitCheckRequest": {
+        "properties": {
+          "portfolio_category": {
+            "type": "string",
+            "title": "Portfolio Category",
+            "examples": [
+              "High"
+            ]
+          },
+          "holdings": {
+            "items": {
+              "$ref": "#/components/schemas/Holding"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Holdings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "portfolio_category",
+          "holdings"
+        ],
+        "title": "LimitCheckRequest"
+      },
+      "LimitResult": {
+        "properties": {
+          "check": {
+            "type": "string",
+            "enum": [
+              "single_holding",
+              "sector"
+            ],
+            "title": "Check"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "actual_pct": {
+            "type": "number",
+            "title": "Actual Pct"
+          },
+          "limits": {
+            "items": {
+              "$ref": "#/components/schemas/Limit"
+            },
+            "type": "array",
+            "title": "Limits"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed"
+          },
+          "sources_disagree": {
+            "type": "boolean",
+            "title": "Sources Disagree"
+          }
+        },
+        "type": "object",
+        "required": [
+          "check",
+          "subject",
+          "actual_pct",
+          "limits",
+          "passed",
+          "sources_disagree"
+        ],
+        "title": "LimitResult"
+      },
+      "ProblemDetail": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type",
+            "default": "about:blank"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "status": {
+            "type": "integer",
+            "title": "Status"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "instance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instance"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Errors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "status"
+        ],
+        "title": "ProblemDetail",
+        "description": "RFC 9457 error body, returned as application/problem+json."
+      },
+      "QueryRequest": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 3,
+            "title": "Question"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question"
+        ],
+        "title": "QueryRequest"
+      },
+      "QueryResponse": {
+        "properties": {
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          },
+          "route": {
+            "$ref": "#/components/schemas/Route"
+          },
+          "risk_level": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confidence": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "data_provenance": {
+            "items": {
+              "$ref": "#/components/schemas/DataProvenance"
+            },
+            "type": "array",
+            "title": "Data Provenance"
+          },
+          "escalation": {
+            "$ref": "#/components/schemas/Escalation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "answer",
+          "route",
+          "confidence",
+          "escalation"
+        ],
+        "title": "QueryResponse"
+      },
+      "ReadinessStatus": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "not_ready"
+            ],
+            "title": "Status"
+          },
+          "checks": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Checks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "checks"
+        ],
+        "title": "ReadinessStatus"
+      },
+      "RiskLevel": {
+        "type": "string",
+        "enum": [
+          "low",
+          "moderate",
+          "medium",
+          "high",
+          "critical"
+        ],
+        "title": "RiskLevel",
+        "description": "The five FRIIS-DOC-007 §2 tier levels."
+      },
+      "RiskTier": {
+        "properties": {
+          "tier": {
+            "type": "integer",
+            "title": "Tier"
+          },
+          "level": {
+            "type": "string",
+            "title": "Level"
+          },
+          "min_score": {
+            "type": "integer",
+            "title": "Min Score"
+          },
+          "max_score": {
+            "type": "integer",
+            "title": "Max Score"
+          },
+          "max_position_pct": {
+            "type": "number",
+            "title": "Max Position Pct"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tier",
+          "level",
+          "min_score",
+          "max_score",
+          "max_position_pct",
+          "source"
+        ],
+        "title": "RiskTier"
+      },
+      "RiskTierRequest": {
+        "properties": {
+          "score": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "score"
+        ],
+        "title": "RiskTierRequest"
+      },
+      "Role": {
+        "type": "string",
+        "enum": [
+          "portfolio_manager",
+          "risk_manager",
+          "compliance_officer",
+          "cio"
+        ],
+        "title": "Role"
+      },
+      "Route": {
+        "type": "string",
+        "enum": [
+          "rag",
+          "sql",
+          "hybrid",
+          "multi_agent",
+          "escalation"
+        ],
+        "title": "Route"
+      },
+      "TicketStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected"
+        ],
+        "title": "TicketStatus"
+      },
+      "TriggerRule": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "when": {
+            "type": "string",
+            "title": "When"
+          },
+          "goes_to": {
+            "type": "string",
+            "title": "Goes To"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "when",
+          "goes_to",
+          "source"
+        ],
+        "title": "TriggerRule"
+      },
+      "VersionInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "environment": {
+            "type": "string",
+            "title": "Environment"
+          },
+          "api_prefix": {
+            "type": "string",
+            "title": "Api Prefix"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "environment",
+          "api_prefix"
+        ],
+        "title": "VersionInfo"
+      }
+    },
+    "securitySchemes": {
+      "CallerRole": {
+        "type": "apiKey",
+        "description": "Caller's role until JWT login: portfolio_manager (the default when absent), risk_manager, compliance_officer or cio. Not authentication (CR-06).",
+        "in": "header",
+        "name": "X-FRIIS-Role"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "health",
+      "description": "Liveness, readiness and version probes."
+    },
+    {
+      "name": "queries",
+      "description": "Ask a question; get a cited answer or a handoff. The only endpoint that reaches the LLM (gpt-5-mini)."
+    },
+    {
+      "name": "escalations",
+      "description": "Human sign-off queue (reviewer roles only)."
+    },
+    {
+      "name": "policy",
+      "description": "Policy limits and triggers, each with its clause."
+    },
+    {
+      "name": "tools",
+      "description": "The deterministic tools the agents call."
+    }
+  ]
+}

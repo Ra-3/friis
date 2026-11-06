@@ -1,9 +1,11 @@
 """Escalation tickets: the human sign-off queue (A7). FRIIS itself approves nothing."""
 
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Body
 
+from friis.api import examples
 from friis.api.deps import Escalations, ReviewerRole
 from friis.api.errors import PROBLEM_RESPONSE
 from friis.schemas import Decision, DecisionRequest, EscalationTicket, TicketStatus
@@ -15,7 +17,12 @@ router = APIRouter(
 )
 
 
-@router.get("", summary="List escalation tickets, newest first")
+@router.get(
+    "",
+    operation_id="listEscalations",
+    summary="List escalation tickets, newest first",
+    responses=examples.TICKET_LIST_RESPONSES,
+)
 def list_escalations(
     repo: Escalations, _: ReviewerRole, status: TicketStatus | None = None
 ) -> list[EscalationTicket]:
@@ -24,8 +31,9 @@ def list_escalations(
 
 @router.get(
     "/{ticket_id}",
+    operation_id="getEscalation",
     summary="Get one ticket with its context packet",
-    responses={404: PROBLEM_RESPONSE},
+    responses={**examples.TICKET_RESPONSES, 404: PROBLEM_RESPONSE},
 )
 def get_escalation(ticket_id: str, repo: Escalations, _: ReviewerRole) -> EscalationTicket:
     return repo.get(ticket_id)
@@ -33,12 +41,16 @@ def get_escalation(ticket_id: str, repo: Escalations, _: ReviewerRole) -> Escala
 
 @router.post(
     "/{ticket_id}/decision",
+    operation_id="decideEscalation",
     summary="Record a reviewer's decision",
     description="A person approves or rejects; the decision is final and recorded once.",
-    responses={404: PROBLEM_RESPONSE, 409: PROBLEM_RESPONSE},
+    responses={**examples.DECISION_RESPONSES, 404: PROBLEM_RESPONSE, 409: PROBLEM_RESPONSE},
 )
 def decide_escalation(
-    ticket_id: str, body: DecisionRequest, repo: Escalations, role: ReviewerRole
+    ticket_id: str,
+    body: Annotated[DecisionRequest, Body(openapi_examples=examples.DECISION_REQUEST)],
+    repo: Escalations,
+    role: ReviewerRole,
 ) -> EscalationTicket:
     decision = Decision(
         outcome=body.outcome, note=body.note, decided_by=role, decided_at=datetime.now(UTC)

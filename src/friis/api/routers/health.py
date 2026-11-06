@@ -23,13 +23,14 @@ READINESS_CHECKS: dict[str, Callable[[], Any]] = {
 }
 
 
-@router.get("/health", summary="Liveness probe")
+@router.get("/health", operation_id="getHealth", summary="Liveness probe")
 def health() -> HealthStatus:
     return HealthStatus()
 
 
 @router.get(
     "/ready",
+    operation_id="getReadiness",
     summary="Readiness probe: config, budgets and prompts load",
     responses={503: {"model": ReadinessStatus, "description": "A dependency failed to load"}},
 )
@@ -51,7 +52,9 @@ def ready(response: Response) -> ReadinessStatus:
 version_router = APIRouter(tags=["health"])
 
 
-@version_router.get("/version", summary="Service name, version and environment")
+@version_router.get(
+    "/version", operation_id="getVersion", summary="Service name, version and environment"
+)
 def version(settings: AppSettings) -> VersionInfo:
     return VersionInfo(
         name="friis",

@@ -1,14 +1,17 @@
 """Application factory: the one place that wires settings, middleware, errors and routers."""
 
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from friis import __version__
 from friis.agents.budgets import load_budgets
-from friis.api.errors import register_error_handlers
+from friis.api import examples
+from friis.api.errors import PROBLEM_JSON, PROBLEM_RESPONSE, register_error_handlers
 from friis.api.middleware import REQUEST_ID_HEADER, RESPONSE_TIME_HEADER, RequestContextMiddleware
 from friis.api.routers import escalations, health, policy, queries, tools
 from friis.escalation.repository import InMemoryEscalationRepository
@@ -27,11 +30,29 @@ Synthetic data only; advisory, not investment advice.
 
 OPENAPI_TAGS = [
     {"name": "health", "description": "Liveness, readiness and version probes."},
-    {"name": "queries", "description": "Ask a question; get a cited answer or a handoff."},
+    {
+        "name": "queries",
+        "description": "Ask a question; get a cited answer or a handoff. "
+        "The only endpoint that reaches the LLM (gpt-5-mini).",
+    },
     {"name": "escalations", "description": "Human sign-off queue (reviewer roles only)."},
     {"name": "policy", "description": "Policy limits and triggers, each with its clause."},
     {"name": "tools", "description": "The deterministic tools the agents call."},
 ]
+
+
+# Every response carries these (api/middleware.py), except a 500, which loses them
+# until CR-03 is fixed.
+RESPONSE_HEADERS = {
+    REQUEST_ID_HEADER: {
+        "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+        "schema": {"type": "string"},
+    },
+    RESPONSE_TIME_HEADER: {
+        "description": "Time the service took, in milliseconds",
+        "schema": {"type": "string"},
+    },
+}
 
 
 @asynccontextmanager
@@ -52,6 +73,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         description=DESCRIPTION,
         openapi_tags=OPENAPI_TAGS,
         lifespan=lifespan,
+        responses={500: PROBLEM_RESPONSE | examples.SERVER_PROBLEMS[500]},
+        swagger_ui_parameters={"persistAuthorization": True, "displayRequestDuration": True},
     )
     app.state.settings = settings
     app.state.escalations = InMemoryEscalationRepository()
@@ -75,4 +98,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tools.router,
     ):
         app.include_router(router, prefix=settings.api_prefix)
+    finish_openapi(app)
     return app
+
+
+def finish_openapi(app: FastAPI) -> None:
+    """Document what the middleware and error handlers really send."""
+    generate = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is None:
+            for operations in generate()["paths"].values():
+                for operation in operations.values():
+                    for status, response in operation["responses"].items():
+                        content = response.get("content", {})
+                        if status.startswith(("4", "5")) and "application/json" in content:
+                            content[PROBLEM_JSON] = content.pop("application/json")
+                        if status != "500":
+                            response["headers"] = RESPONSE_HEADERS
+        assert app.openapi_schema is not None
+        return app.openapi_schema
+
+    app.openapi = openapi  # type: ignore[method-assign]
+
+
+def openapi_document() -> str:
+    """The contract as committed in docs/openapi.json: default settings, no .env file."""
+    app = create_app(Settings(_env_file=None))
+    return json.dumps(app.openapi(), indent=2, ensure_ascii=False) + "\n"

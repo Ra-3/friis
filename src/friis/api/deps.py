@@ -6,7 +6,9 @@ defaults to the least-privileged role, Portfolio Manager.
 
 from typing import Annotated
 
-from fastapi import Depends, Header, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Security
+from fastapi.exceptions import RequestValidationError
+from fastapi.security import APIKeyHeader
 
 from friis.escalation.repository import EscalationRepository
 from friis.schemas import REVIEWER_ROLES, Role
@@ -35,12 +37,35 @@ def get_request_id(request: Request) -> str:
     return request_id
 
 
-def get_role(
-    x_friis_role: Annotated[
-        Role, Header(description="Caller's role until JWT login (Sprint 8).")
-    ] = Role.PORTFOLIO_MANAGER,
-) -> Role:
-    return x_friis_role
+# Declared once as a security scheme, so Swagger shows an Authorize button. It is
+# not authentication: any caller can claim any role (CR-06) until JWT login.
+ROLE_HEADER = APIKeyHeader(
+    name="X-FRIIS-Role",
+    scheme_name="CallerRole",
+    description=(
+        "Caller's role until JWT login: portfolio_manager (the default when absent), "
+        "risk_manager, compliance_officer or cio. Not authentication (CR-06)."
+    ),
+    auto_error=False,
+)
+
+
+def get_role(raw: Annotated[str | None, Security(ROLE_HEADER)]) -> Role:
+    if raw is None:
+        return Role.PORTFOLIO_MANAGER
+    try:
+        return Role(raw)
+    except ValueError:
+        allowed = ", ".join(r.value for r in Role)
+        raise RequestValidationError(
+            [
+                {
+                    "loc": ("header", "x-friis-role"),
+                    "msg": f"Input should be one of: {allowed}",
+                    "type": "enum",
+                }
+            ]
+        ) from None
 
 
 def require_reviewer(role: Annotated[Role, Depends(get_role)]) -> Role:

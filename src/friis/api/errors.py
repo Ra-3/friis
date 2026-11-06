@@ -13,7 +13,9 @@ from friis.escalation.repository import TicketAlreadyDecidedError, TicketNotFoun
 from friis.schemas import ProblemDetail
 
 PROBLEM_JSON = "application/problem+json"
-PROBLEM_RESPONSE: dict[str, Any] = {"model": ProblemDetail, "content": {PROBLEM_JSON: {}}}
+# FastAPI files the model under application/json; app.py moves every error response to
+# application/problem+json, the media type the handlers below actually send.
+PROBLEM_RESPONSE: dict[str, Any] = {"model": ProblemDetail}
 
 log = logging.getLogger("friis.api")
 

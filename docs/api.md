@@ -2,7 +2,7 @@
 
 Tracker Task 14 · Sprint 3 · API version `v1` · Oct 31, 2026 · updated Nov 1, 2026 for mentor approval
 
-The FRIIS API is a FastAPI service. It answers questions with citations, exposes the deterministic tools, and runs the human sign-off queue. Interactive docs are served by the running app at `/docs` (Swagger UI) and `/redoc`; the machine-readable contract is `/openapi.json`. Design decisions are in [ADR-003](adr/ADR-003-api-design.md) and the LLM choice (OpenAI gpt-5-mini) in [ADR-004](adr/ADR-004-llm-model.md); the decisions that need mentor sign-off are in [section 7](#7-decisions-for-mentor-approval).
+The FRIIS API is a FastAPI service. It answers questions with citations, exposes the deterministic tools, and runs the human sign-off queue. Interactive docs are served by the running app at `/docs` (Swagger UI) and `/redoc`; the machine-readable contract is `/openapi.json`, committed as [`docs/openapi.json`](openapi.json): `tests/test_openapi.py` fails when the app drifts from it, so every API change is a reviewable diff (regenerate with `uv run python scripts/export_openapi.py`). Every operation has a readable `operationId` (such as `askQuestion`) and named examples checked against the code. Design decisions are in [ADR-003](adr/ADR-003-api-design.md), the protocols (REST, SSE, gRPC and the payment webhook) in [ADR-005](adr/ADR-005-protocols-and-cloud.md) and the LLM choice (OpenAI gpt-5-mini) in [ADR-004](adr/ADR-004-llm-model.md); the decisions that need mentor sign-off are in [section 7](#7-decisions-for-mentor-approval).
 
 ```bash
 uv sync
@@ -23,7 +23,7 @@ Every endpoint is a FastAPI route defined in `src/friis/api/routers/`. The other
 | C. Deterministic data processing | `POST /api/v1/tools/risk-tier`, `…/limit-check`, `…/approval-route` | Caller-supplied scores, holdings and amounts → tier, limit verdicts, approver | `routers/tools` → `tools/risk_tier`, `tools/limit_check`, `tools/approval_route` → `policy` | Evaluation harness; reviewers re-checking a number; agents call the same functions in process | No LLM, no database: pure functions over `config/policy_limits.yaml` |
 | D. Policy reference | `GET /api/v1/policy/limits`, `GET /api/v1/policy/escalation-triggers` | Nothing: returns configuration with source clauses | `routers/policy` → `policy` | UI, reviewers, auditors | No LLM. Reads `config/policy_limits.yaml` |
 | E. Operations | `GET /health`, `GET /ready`, `GET /api/v1/version` | Nothing: reports service state | `routers/health` → config loaders | Container orchestrator probes, monitoring | No LLM, no database |
-| F. Planned | `POST /api/v1/auth/token` (Sprint 8), `GET /api/v1/threads/{thread_id}` (Sprint 4), `POST /api/v1/ingestions` (Sprint 4), `GET /metrics` (Sprint 7) | Login, conversation history, re-ingesting the PDFs, SLO metrics | Not built | | No LLM; `/ingestions` will call the embedding model, not gpt-5-mini |
+| F. Planned | `POST /api/v1/auth/token` (step 5, ADR-005), `GET /api/v1/threads/{thread_id}` (Sprint 4), `POST /api/v1/ingestions` (Sprint 4), `GET /metrics` (Sprint 7) | Login, conversation history, re-ingesting the PDFs, SLO metrics | Not built | | No LLM; `/ingestions` will call the embedding model, not gpt-5-mini |
 
 Every request passes the same chain before its router runs: `RequestContextMiddleware` (request ID, timing) → CORS → validation against the Pydantic model; errors leave through `api/errors.py` as RFC 9457 problem JSON. The [Codebase Guide](codebase-guide.md#4-a-request-file-by-file) traces `POST /queries` through each file.
 
@@ -89,7 +89,7 @@ All business endpoints sit under `/api/v1`. Probes sit at the root so orchestrat
 | 10 | POST | `/api/v1/tools/risk-tier` | Score 0–100 → DOC-007 tier and position cap | any role | 200 `RiskTier` | 422 | Live |
 | 11 | POST | `/api/v1/tools/limit-check` | Holdings and sectors vs every limit | any role | 200 `LimitResult[]` | 422 | Live |
 | 12 | POST | `/api/v1/tools/approval-route` | Score + amount → required approver | any role | 200 `ApprovalRoute` | 422 | Live |
-| 13 | POST | `/api/v1/auth/token` | Log in; JWT with role claim | anyone | 200 token | 401 | Planned, Sprint 8 |
+| 13 | POST | `/api/v1/auth/token` | Log in; JWT with role claim | anyone | 200 token | 401 | Planned, step 5 (ADR-005) |
 | 14 | GET | `/api/v1/threads/{thread_id}` | Conversation history for a thread | owner, reviewers | 200 thread | 403, 404 | Planned, Sprint 4 |
 | 15 | POST | `/api/v1/ingestions` | Re-ingest the policy PDFs (admin) | admin | 202 job | 403 | Planned, Sprint 4 |
 | 16 | GET | `/metrics` | Prometheus metrics for the SLO dashboard | scraper | 200 text | none | Planned, Sprint 7 |
@@ -103,7 +103,7 @@ Reviewer roles are `risk_manager`, `compliance_officer` and `cio` (DOC-003 §4�
 | Versioning | URI prefix `/api/v1`. Breaking changes go to `/api/v2`; additive fields do not bump the version. |
 | Paths | Plural kebab-case nouns; actions on a resource are sub-resources (`/decision`). |
 | Bodies | JSON, snake_case fields, validated by Pydantic v2. Unknown roles or enum values are rejected with 422. |
-| Caller role | Header `X-FRIIS-Role` (`portfolio_manager`, `risk_manager`, `compliance_officer`, `cio`); defaults to `portfolio_manager`, the least-privileged role. Replaced by a JWT claim in Sprint 8. |
+| Caller role | Header `X-FRIIS-Role` (`portfolio_manager`, `risk_manager`, `compliance_officer`, `cio`); defaults to `portfolio_manager`, the least-privileged role. Declared once as the `CallerRole` security scheme: in Swagger, click Authorize and enter a role. Replaced by a JWT claim at step 5 (ADR-005). |
 | Request ID | Send `X-Request-ID` (1–64 chars of `A–Z a–z 0–9 . _ -`) to correlate logs and traces; otherwise the API mints one. Every response returns it. |
 | Timing | Every response carries `X-Response-Time-ms`. |
 | Errors | RFC 9457 `application/problem+json`: `type`, `title`, `status`, `detail`, `instance`, `request_id`, and `errors` for validation failures. |
@@ -184,6 +184,7 @@ curl -s localhost:8000/api/v1/tools/risk-tier -H 'Content-Type: application/json
 | `friis/api/middleware.py` | `RequestContextMiddleware`: request ID and response time |
 | `friis/api/errors.py` | RFC 9457 problem responses for every error path |
 | `friis/api/routers/` | `health`, `queries`, `escalations`, `policy`, `tools` |
+| `friis/api/examples.py` | Swagger examples from the starter data, checked against the code by `tests/test_openapi.py` |
 | `friis/services/query_service.py` | The answer use case; swaps to the LangGraph run in Sprint 5 |
 | `friis/escalation/repository.py` | `EscalationRepository` protocol and the in-memory store |
 | LLM client adapter (planned, Sprint 4) | The only code that calls OpenAI gpt-5-mini; agent nodes call it, `friis/api` never imports it ([ADR-004](adr/ADR-004-llm-model.md)) |
@@ -196,7 +197,7 @@ Each decision below is how the API works today or what is proposed. Tick one box
 | --- | --- | --- | --- | --- | --- |
 | M1 | Endpoint set | The 12 live endpoints in groups A–E above; the 4 in group F are planned | Keeps the query contract stable while the graph is built behind it | Fewer endpoints: only `/queries` and probes | [ ] Approve [ ] Change |
 | M2 | One query endpoint, one response | `POST /api/v1/queries` returns the whole answer in one JSON response; streaming to the UI comes in Sprint 7 | One contract for the UI and the evaluation harness | Server-sent events from the start | [ ] Approve [ ] Change |
-| M3 | Caller role until Sprint 8 | `X-FRIIS-Role` header, defaulting to Portfolio Manager, local and staging only (review CR-06) | Lets the UI and tests exercise roles before login exists | JWT now | [ ] Approve [ ] Change |
+| M3 | Caller role until JWT login (step 5, ADR-005) | `X-FRIIS-Role` header, defaulting to Portfolio Manager, local and staging only (review CR-06) | Lets the UI and tests exercise roles before login exists | JWT now | [ ] Approve [ ] Change |
 | M4 | Who may decide a ticket | Risk Manager, Compliance Officer or CIO. Proposed addition: nobody decides a ticket they raised, and the decider's role must match the ticket's assignee (review CR-02) | Four-eyes principle, DOC-003 §4 | Any reviewer decides any ticket (current behaviour) | [ ] Approve [ ] Change |
 | M5 | Tools over HTTP | The three tool endpoints stay public and read-only | Any number in an answer can be re-checked with the function that produced it | Keep tools internal to the agents | [ ] Approve [ ] Change |
 | M6 | Behaviour before the graph exists | Every question fails closed: route `escalation`, confidence 0, an E9 ticket | FRIIS never answers without evidence, and the contract is final from day one | Return 501 Not Implemented | [ ] Approve [ ] Change |

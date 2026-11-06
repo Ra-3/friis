@@ -604,7 +604,7 @@ stateDiagram-v2
 
 | Item | Where | State |
 | --- | --- | --- |
-| Run tests and checks | `uv run pytest` · `uv run ruff check .` · `uv run mypy` | Green (105 tests) |
+| Run tests and checks | `uv run pytest` · `uv run ruff check .` · `uv run mypy` | Green (116 tests) |
 | Change routing rules | `src/friis/orchestration/routing.py` | Tests replay every golden query's route |
 | Change the glossary | `config/glossary.yaml` | Loaded at start-up and by `/ready`; tests check expansions |
 | Start the API | `uv run uvicorn friis.api.main:app --reload` → `/docs` | Works without a database |
@@ -614,7 +614,7 @@ stateDiagram-v2
 | Change a prompt | Add `<id>.v<n+1>.yaml` in `src/friis/prompts/` | Loader picks the newest; tests check budgets and tags |
 | Add an endpoint | New router in `friis/api/routers/`, include it in `create_app`, add a row to `docs/api.md` | Convention in [3](#3-naming-conventions) |
 | Change the LLM model | `FRIIS_CLASSIFIER_MODEL`, `FRIIS_WRITER_MODEL` in `.env`, recorded in a new ADR | Run the full evaluation first (FR-33) |
-| Decisions | `docs/adr/` | ADR-001, ADR-002 drafts; ADR-003 (API) and ADR-004 (LLM: gpt-5-mini) accepted |
+| Decisions | `docs/adr/` | ADR-001, ADR-002 drafts; ADR-003 (API), ADR-004 (LLM: gpt-5-mini) and ADR-005 (protocols, cloud readiness) accepted |
 
 ## 14. Open items
 
