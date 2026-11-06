@@ -104,7 +104,7 @@ All business endpoints sit under `/api/v1`. Probes sit at the root so orchestrat
 | 2 | GET | `/ready` | Readiness: policy, budgets and prompts load | anyone | 200 `ReadinessStatus` | 503 | Live |
 | 3 | GET | `/api/v1/version` | Service name, version, environment | anyone | 200 `VersionInfo` | none | Live |
 | 4 | POST | `/api/v1/queries` | Ask a question; get a cited answer or a handoff. One of the two endpoints that reach the LLM (gpt-5-mini, from step 12) | any role | 200 `QueryResponse` | 422, 500 | Live (fails closed until the graph exists) |
-| 5 | GET | `/api/v1/escalations` | List tickets, newest first; `?status=pending` | reviewer roles | 200 `EscalationTicket[]` | 403, 422 | Live (in-memory store) |
+| 5 | GET | `/api/v1/escalations` | List tickets, newest first; `?status=pending`, `?limit=` (default 50, max 200) | reviewer roles | 200 `EscalationTicket[]` | 403, 422, 503 | Live (PostgreSQL or memory) |
 | 6 | GET | `/api/v1/escalations/{ticket_id}` | One ticket with its context packet | reviewer roles | 200 `EscalationTicket` | 403, 404 | Live |
 | 7 | POST | `/api/v1/escalations/{ticket_id}/decision` | Record a reviewer's approve / reject, once | reviewer roles | 200 `EscalationTicket` | 403, 404, 409, 422 | Live |
 | 8 | GET | `/api/v1/policy/limits` | Policy limits with their source clauses | any role | 200 object | none | Live |
@@ -132,6 +132,8 @@ Reviewer roles are `risk_manager`, `compliance_officer` and `cio` (DOC-003 §4�
 | Request ID | Send `X-Request-ID` (1–64 chars of `A–Z a–z 0–9 . _ -`) to correlate logs and traces; otherwise the API mints one. Every response returns it. |
 | Timing | Every response carries `X-Response-Time-ms`. |
 | Errors | RFC 9457 `application/problem+json`: `type`, `title`, `status`, `detail`, `instance`, `request_id`, and `errors` for validation failures. Headers set by the framework survive: a 405 lists the allowed methods in `Allow`. A body that is not valid JSON gets a 400. |
+| Database outage | When PostgreSQL is down, saturated or too slow, a request that needs it gets 503 problem JSON with `Retry-After: 5`, never a 500 or a hang; `/health` stays 200 and `/ready` says why it is not ready. |
+| Text fields | Questions, thread IDs and notes refuse control characters other than tab, newline and carriage return (a schema `pattern`) and unpaired surrogates: 422. |
 | Tool inputs | JSON numbers only: `true`, `false` and numeric strings are refused (422). Scores and percentages are 0–100, amounts are non-negative, names are non-empty, and `portfolio_category` is `Low`, `Medium`, `High` or `Moderate` (the policy file's categories and alias). |
 | CORS | Allowed origins from `FRIIS_CORS_ORIGINS` (default the Streamlit UI at `http://localhost:8501`); methods GET and POST. |
 | Fail closed | Any unhandled error returns 500 with no partial answer. Until the agent graph exists, every question returns `route = escalation` and opens an E9 ticket. |
@@ -215,7 +217,8 @@ curl -s localhost:8000/api/v1/tools/risk-tier -H 'Content-Type: application/json
 | `friis/observability/metrics.py` | Prometheus metrics, one registry per app; labels use route templates, never raw paths |
 | `friis/observability/ops_feed.py` | The operations feed: bounded queue per watcher, 60 s SLO window, redaction; the ticket repository wrapper that reports tickets |
 | `friis/services/query_service.py` | The answer use case; swaps to the LangGraph run in Sprint 5 |
-| `friis/escalation/repository.py` | `EscalationRepository` protocol and the in-memory store |
+| `friis/escalation/repository.py` | `EscalationRepository` async protocol and the in-memory store |
+| `friis/escalation/postgres.py` | The PostgreSQL store: one conditional `UPDATE` per decision, an audit row in the same transaction |
 | LLM client adapter (planned, Sprint 4) | The only code that calls OpenAI gpt-5-mini; agent nodes call it, `friis/api` never imports it ([ADR-004](adr/ADR-004-llm-model.md)) |
 
 ## 7. Decisions for mentor approval
@@ -230,7 +233,7 @@ Each decision below is how the API works today or what is proposed. Tick one box
 | M4 | Who may decide a ticket | Risk Manager, Compliance Officer or CIO. Proposed addition: nobody decides a ticket they raised, and the decider's role must match the ticket's assignee (review CR-02) | Four-eyes principle, DOC-003 §4 | Any reviewer decides any ticket (current behaviour) | [ ] Approve [ ] Change |
 | M5 | Tools over HTTP | The three tool endpoints stay public and read-only | Any number in an answer can be re-checked with the function that produced it | Keep tools internal to the agents | [ ] Approve [ ] Change |
 | M6 | Behaviour before the graph exists | Every question fails closed: route `escalation`, confidence 0, an E9 ticket | FRIIS never answers without evidence, and the contract is final from day one | Return 501 Not Implemented | [ ] Approve [ ] Change |
-| M7 | Ticket storage | In memory, single worker, until the Postgres repository in Sprint 5 (review CR-05) | Unblocks the sign-off flow now | Postgres now | [ ] Approve [ ] Change |
+| M7 | Ticket storage | PostgreSQL (`FRIIS_TICKET_STORE=postgres`), shared by replicas and kept across restarts, with an append-only audit row per ticket and decision; memory only for tests (CR-05 fixed in step 5) | Unblocks the sign-off flow now | Postgres now | [ ] Approve [ ] Change |
 | M8 | Versioning and errors | URI versioning (`/api/v1`); RFC 9457 problem JSON for every error, with the request ID | Standard, explicit, easy to test | Header versioning; FastAPI's default error shape | [ ] Approve [ ] Change |
 | M9 | LLM boundary and model | Only the question endpoints (`POST /api/v1/queries` and `POST /api/v1/queries/stream`) reach the LLM, through `QueryService` and the agent graph. Every LLM call goes to OpenAI gpt-5-mini (snapshot `gpt-5-mini-2025-08-07`), at most 8 per question ([ADR-004](adr/ADR-004-llm-model.md)) | One place to control LLM cost, latency, failure and the data sent to OpenAI; every other endpoint works when OpenAI is down | Let the tool or policy endpoints explain their results with the LLM; a different model | [ ] Approve [ ] Change |
 

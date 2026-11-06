@@ -71,7 +71,8 @@ Never stored: card numbers or any card details (not even brand or last four digi
 ## Consequences
 
 - JWT login moves earlier than Sprint 8, because the operations feed and the paywall need real users. That also closes CR-06. Until step 6, the operations feed is limited to reviewer roles through the existing role header, like the ticket endpoints.
-- Step 5 needs a running Postgres, through Docker Compose or a local install.
+- Step 5 runs on a local PostgreSQL 15; CI uses the PostgreSQL 16 + pgvector image, and Docker Compose follows.
 - FRIIS becomes two services, the gateway and the agent service, so Compose gains one container and each adapter needs its own tests.
 - Swagger documents REST, SSE and the webhook; the `.proto` file documents gRPC.
+- Decided in step 5: migrations are numbered SQL files run by a small built-in runner (`friis.db.migrate`): each in its own transaction, recorded with a checksum, edits refused, replicas serialised by an advisory lock. Alembic was the alternative; it would add SQLAlchemy to an app that talks to PostgreSQL through psycopg only. Tickets move to PostgreSQL behind `FRIIS_TICKET_STORE`; a database outage is a 503 with `Retry-After`, never a 500 or a hang. The vector table waits for step 9, the first step that needs pgvector.
 - Still open: the payment provider, plans and prices, test mode for the capstone and mentor approval (ADR-006, before step 7); the embedding model (before step 9); CR-14 and CR-15 (before step 12).

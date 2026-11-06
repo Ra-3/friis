@@ -31,6 +31,7 @@ router = APIRouter(prefix="/queries", tags=["queries"])
     responses={
         **examples.QUERY_RESPONSES,
         422: PROBLEM_RESPONSE | examples.QUERY_PROBLEMS[422],
+        503: PROBLEM_RESPONSE,
     },
 )
 async def create_query(
@@ -55,7 +56,7 @@ async def create_query(
         "reaches the LLM (gpt-5-mini) through the agent graph."
     ),
     response_class=EventSourceResponse,
-    responses={422: PROBLEM_RESPONSE},
+    responses={422: PROBLEM_RESPONSE, 503: PROBLEM_RESPONSE},
 )
 async def stream_query(
     body: Annotated[QueryRequest, Body(openapi_examples=examples.QUERY_REQUEST)],

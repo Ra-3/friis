@@ -156,7 +156,7 @@ The agents' LLM calls, all to gpt-5-mini, add up to 8, exactly the per-query cap
 
 ### 1.4 A4 Portfolio Analytics · `query_portfolio`
 
-**Kind:** agent, LLM (gpt-5-mini, router tier) · **Status:** node planned; its tool `sql_query` is built (no database tests yet, CR-12); prompt [`a4_template_selector.v1`](../src/friis/prompts/a4_template_selector.v1.yaml) is written.
+**Kind:** agent, LLM (gpt-5-mini, router tier) · **Status:** node planned; its tool `sql_query` is built and tested on PostgreSQL; prompt [`a4_template_selector.v1`](../src/friis/prompts/a4_template_selector.v1.yaml) is written.
 
 **Job:** fetch the portfolio facts the question needs, without ever writing SQL.
 
@@ -243,7 +243,7 @@ The agents' LLM calls, all to gpt-5-mini, add up to 8, exactly the per-query cap
 
 ### 1.9 A7 Escalation Manager · `escalate`, `await_signoff`
 
-**Kind:** agent, no LLM · **Status:** partly built: triggers E1–E9 and the ticket queue are built and tested (in memory); `interrupt()`, the Postgres store and the audit row are planned (Sprint 5).
+**Kind:** agent, no LLM · **Status:** partly built: triggers E1–E9, the ticket queue (PostgreSQL) and the audit rows are built and tested; `interrupt()` is planned (step 12).
 
 **Job:** the only path to a person. It decides whether a person must decide, opens a ticket with the context packet, pauses the thread and resumes it after the decision.
 
@@ -334,7 +334,7 @@ Levels: 1 Portfolio Manager · 2 Portfolio Manager + Risk Manager · 3 Investmen
 
 ### 4.4 `sql_query(template, params, conn)` · [`tools/sql_query.py`](../src/friis/tools/sql_query.py)
 
-**Kind:** tool · **Status:** built, not yet tested (needs the database, CR-12) · **Used by:** A4.
+**Kind:** tool · **Status:** built and tested on PostgreSQL (rows per template, read-only, bound parameters, statement timeout) · **Used by:** A4.
 
 Looks the template up in a fixed dictionary (an unknown name raises before any database call), opens a transaction, runs `SET TRANSACTION READ ONLY`, executes the template with bound parameters, and returns the rows with the template name, table and parameters.
 
@@ -373,9 +373,9 @@ Takes `EscalationFacts` and returns every trigger whose condition holds, in orde
 
 ### 5.2 Ticket repository · [`escalation/repository.py`](../src/friis/escalation/repository.py)
 
-**Kind:** store adapter · **Status:** partly built: the in-memory store is built and tested; the Postgres store is planned (Sprint 5).
+**Kind:** store adapter · **Status:** built: the PostgreSQL store and the in-memory store pass the same contract tests.
 
-`EscalationRepository` is a `Protocol` with four methods, so a Postgres implementation can replace the in-memory one without changing the API or A7:
+`EscalationRepository` is an async `Protocol` with four methods; `FRIIS_TICKET_STORE` picks the implementation, and the API and A7 never know which:
 
 - `create` stores a `pending` ticket with a UUID and a UTC timestamp;
 - `get` raises `TicketNotFoundError`, which becomes a 404;
@@ -383,6 +383,8 @@ Takes `EscalationFacts` and returns every trigger whose condition holds, in orde
 - `decide` records the decision once.
 
 `decide` runs under a lock: it checks the ticket exists and is still `pending` (otherwise `TicketAlreadyDecidedError`, a 409), then stores a copy with the new status and the decision. A ticket's life is `pending → approved` or `pending → rejected`, never both.
+
+**The PostgreSQL store** ([`escalation/postgres.py`](../src/friis/escalation/postgres.py)) keeps tickets in `escalations` across restarts and replicas. A decision is one `UPDATE … WHERE ticket_id = … AND status = 'pending' RETURNING …`, so the database guarantees a single winner (tested: 40 reviewers across two connection pools, one decision, one audit row). Each ticket and decision writes an `audit_log` row (`ticket_opened`, `ticket_decided`: triggers, outcome, role, request ID; never the question or the note) in the same transaction, and a trigger refuses any update or delete of that log. A ticket ID that is not a UUID is "not found", never a database error. The table's check constraints refuse an impossible ticket even from raw SQL: a decision without a decider, no triggers, or a state FRIIS does not use.
 
 ## 6. Retrieval and ingestion steps
 
@@ -419,7 +421,9 @@ The online steps are covered under A3 (1.3). The offline ingestion pipeline is p
 
 | Component | How it works | Status |
 | --- | --- | --- |
-| `finance_risk_db` (PostgreSQL 16 + pgvector) | The pack's five tables plus FRIIS's asset master, monthly returns, escalations, append-only audit log (a trigger rejects updates and deletes) and `document_chunks` (vector column and a generated full-text column with a GIN index) | Schema and starter data written; not loaded |
+| `finance_risk_db` (PostgreSQL) | The pack's five tables plus FRIIS's asset master, monthly returns, escalations and append-only audit log (migration 0001); `document_chunks` with pgvector arrives in step 9 | Migrated and seeded locally (PostgreSQL 15); CI uses PostgreSQL 16 + pgvector |
+| Migrations ([`db/migrate.py`](../src/friis/db/migrate.py)) | Numbered SQL files, each applied once in its own transaction under an advisory lock, recorded with a checksum; an edited applied file, a gap or an empty directory is refused | Built; tested for re-runs, edits, failures and six runners at once |
+| Connection pool ([`db/pool.py`](../src/friis/db/pool.py)) | psycopg async pool: statement timeout on every connection, bounded wait for a free one; a database outage becomes 503 with `Retry-After` | Built; 500 concurrent tickets through 10 connections |
 | LangGraph checkpointer | Stores each thread's state in Postgres so `interrupt()` can pause and resume, and so a conversation keeps its recent turns | Planned, Sprints 4–5 |
 | OpenAI API · gpt-5-mini | Every LLM call, from the six LLM agents, at most 8 per question, reached only through `POST /api/v1/queries`. Snapshot `gpt-5-mini-2025-08-07`, reasoning effort minimal, strict JSON outputs, through one LLM client wrapping the `openai` SDK. It cannot run at temperature 0, so repeatability comes from code ([Solution Architecture](solution-architecture.md) §7) | Chosen ([ADR-004](adr/ADR-004-llm-model.md)); client planned, Sprint 4; OpenAI retires the snapshot on Dec 11, 2026 |
 | Embedding model | Embeds chunks during ingestion and the question at search time (A3, A6) | Not chosen yet |

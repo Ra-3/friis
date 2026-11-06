@@ -98,7 +98,7 @@ FRIIS is grouped by concern, each owned by one package: agents choose the route,
 
 *Drawn as code in [`docs/architecture/index.html`](architecture/index.html), where it is animated; this image is exported from it by `scripts/build_pdfs.py`. Box colour is build status. The eight boxes with a teal **AGENT** tag are the agents A1–A8 ("LLM" means it calls gpt-5-mini, "NO LLM" that it does not); every other box is deterministic code, data, a service or a person.*
 
-Built: the FastAPI service (15 endpoints, including two SSE streams and Prometheus metrics; it fails closed, opening an E9 ticket, until the agents exist) and the deterministic tools. Partly built: A7 has triggers E1–E9 and an in-memory ticket queue; the database schema is written but not yet loaded; observability has the Langfuse stack configured, the SLO targets and 10 of 50 golden queries.
+Built: the FastAPI service (15 endpoints, including two SSE streams and Prometheus metrics; it fails closed, opening an E9 ticket, until the agents exist) and the deterministic tools. Partly built: A7 has triggers E1–E9 and a ticket queue in PostgreSQL with an audit log; the database is migrated and seeded; observability has the Langfuse stack configured, the SLO targets and 10 of 50 golden queries.
 
 | Data flow | From → to | What moves | When |
 | --- | --- | --- | --- |

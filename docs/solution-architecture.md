@@ -196,7 +196,7 @@ Each pattern is here because it solves a specific FRIIS problem; the last column
 | **Application factory** | `friis.api.app.create_app(settings)` | Isolated app per test; one place wires the service |
 | **Dependency injection** | FastAPI `Depends` in `friis.api.deps` (settings, repository, service, role) | Routers stay thin; tests swap implementations |
 | **Service layer** | `friis.services.QueryService` | HTTP and use cases change independently; graph swap needs no API change |
-| **Repository** | `EscalationRepository` protocol; in-memory now, Postgres in Sprint 5 | Storage changes without touching the API or A7 |
+| **Repository** | `EscalationRepository` async protocol; PostgreSQL in production, memory in tests | Storage changes without touching the API or A7 |
 | **Interceptor (middleware)** | `RequestContextMiddleware`: request ID and response time | Cross-cutting concerns in one place |
 | **State machine** | Ticket: `pending → approved / rejected`, decided once (409 after) | No double decisions; clean audit trail |
 | **Fail closed + bounded retry** | One retry per step, budgets, `hard_stop`, cost cap → E9 | A failure or uncertainty becomes a handoff, never a guess |
@@ -563,6 +563,7 @@ stateDiagram-v2
 | Draft disagrees with tool results or sources | `verify_answer` (A8) | One redraft, then escalate (E8 / E9) |
 | Policies disagree | `limit_check.sources_disagree` | Strictest rule, cite all, escalate (E8) |
 | Invalid request | FastAPI validation | 422 problem+json, nothing answered |
+| Database down, saturated or too slow | psycopg error handler | 503 problem JSON with `Retry-After: 5`; `/ready` 503; `/health` stays 200 |
 | Unhandled exception | `RequestContextMiddleware` | 500 problem+json with the `X-Request-ID` header, logged once; no partial answer |
 
 ## 12. Third-party libraries, tools and services
@@ -575,7 +576,7 @@ stateDiagram-v2
 | `uvicorn[standard]` | ASGI server | container `api` |
 | `pydantic` v2, `pydantic-settings` | Schemas, validation, typed settings from `FRIIS_*` env | everywhere |
 | `pyyaml` | Policy, budget and prompt files | `friis.policy`, `friis.agents.budgets`, `friis.prompts` |
-| `psycopg[binary]` 3 | PostgreSQL driver, read-only transactions | `friis.tools.sql_query` |
+| `psycopg[binary]` 3, `psycopg-pool` | PostgreSQL driver and async pool; read-only transactions for `sql_query` | `friis.db`, `friis.escalation.postgres`, `friis.tools.sql_query` |
 | `pgvector` | Vector type and operators for Postgres | `friis.retrieval` |
 | `langgraph` | Multi-agent `StateGraph`, checkpointer, `interrupt()` | `friis.orchestration` |
 | `pdfplumber` | Table-first PDF parsing | ingestion |
@@ -606,10 +607,12 @@ stateDiagram-v2
 
 | Item | Where | State |
 | --- | --- | --- |
-| Run tests and checks | `uv run pytest` · `uv run ruff check .` · `uv run mypy` | Green (195 tests; `FRIIS_TEST_DEPTH=deep` for the long hunt) |
+| Run tests and checks | `uv run pytest` · `uv run ruff check .` · `uv run mypy` | Green (243 tests; `FRIIS_TEST_DEPTH=deep` for the long hunt) |
 | Change routing rules | `src/friis/orchestration/routing.py` | Tests replay every golden query's route |
 | Change the glossary | `config/glossary.yaml` | Loaded at start-up and by `/ready`; tests check expansions |
-| Start the API | `uv run uvicorn friis.api.main:app --reload` → `/docs` | Works without a database |
+| Prepare the database | `uv run python -m friis.db migrate seed` | Migrations applied once each; seed only into an empty database |
+| Change the schema | Add `db/migrations/NNNN_name.sql`; never edit an applied one | The runner refuses edits and gaps |
+| Start the API | `uv run uvicorn friis.api.main:app --reload` → `/docs` | `FRIIS_TICKET_STORE=memory` runs without a database |
 | Start everything | `docker compose up` (add `--profile observability` for Langfuse) | Written; not yet run |
 | Change a limit | `config/policy_limits.yaml` (keep the `source`) | Tests check every rule cites a document |
 | Change a budget | `config/agents.yaml` | Tests check the caps add up |

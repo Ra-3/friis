@@ -14,7 +14,9 @@ from friis.api import examples
 from friis.api.errors import PROBLEM_JSON, PROBLEM_RESPONSE, register_error_handlers
 from friis.api.middleware import REQUEST_ID_HEADER, RESPONSE_TIME_HEADER, RequestContextMiddleware
 from friis.api.routers import escalations, health, ops, policy, queries, tools
-from friis.escalation.repository import InMemoryEscalationRepository
+from friis.db.pool import make_pool
+from friis.escalation.postgres import PostgresEscalationRepository
+from friis.escalation.repository import EscalationRepository, InMemoryEscalationRepository
 from friis.observability.metrics import Metrics
 from friis.observability.ops_feed import ObservedEscalations, OpsFeed
 from friis.policy import load_policy
@@ -70,7 +72,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     load_budgets()
     load_prompts()
     load_glossary()
-    yield
+    pool = app.state.db_pool
+    if pool is not None:
+        # Do not wait: with the database down the service still starts, /ready says
+        # why it is not ready, and requests that need the database get a 503.
+        await pool.open(wait=False)
+    try:
+        yield
+    finally:
+        if pool is not None:
+            await pool.close()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -87,7 +98,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.metrics = metrics = Metrics()
     app.state.ops_feed = feed = OpsFeed()
-    app.state.escalations = ObservedEscalations(InMemoryEscalationRepository(), feed, metrics)
+    store: EscalationRepository
+    if settings.ticket_store == "postgres":
+        app.state.db_pool = pool = make_pool(settings)
+        store = PostgresEscalationRepository(pool)
+    else:
+        app.state.db_pool = None
+        store = InMemoryEscalationRepository()
+    app.state.escalations = ObservedEscalations(store, feed, metrics)
 
     app.add_middleware(
         CORSMiddleware,

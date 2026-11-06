@@ -3,11 +3,13 @@
 from collections.abc import Callable
 from typing import Any
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Request, Response
+from psycopg_pool import AsyncConnectionPool
 
 from friis import __version__
 from friis.agents.budgets import load_budgets
 from friis.api.deps import AppSettings, MetricsDep
+from friis.db.migrate import discover
 from friis.policy import load_policy
 from friis.prompts import load_prompts
 from friis.retrieval.query import load_glossary
@@ -31,10 +33,10 @@ def health() -> HealthStatus:
 @router.get(
     "/ready",
     operation_id="getReadiness",
-    summary="Readiness probe: config, budgets and prompts load",
+    summary="Readiness probe: config loads; the database answers and is migrated",
     responses={503: {"model": ReadinessStatus, "description": "A dependency failed to load"}},
 )
-def ready(response: Response) -> ReadinessStatus:
+async def ready(request: Request, response: Response) -> ReadinessStatus:
     checks: dict[str, str] = {}
     for name, load in READINESS_CHECKS.items():
         try:
@@ -42,8 +44,12 @@ def ready(response: Response) -> ReadinessStatus:
             checks[name] = "ok"
         except Exception as exc:  # report, never raise, from a probe
             checks[name] = f"failed: {type(exc).__name__}"
-    ok = all(v == "ok" for v in checks.values())
-    checks["database"] = "not checked until the schema is loaded (Sprint 4)"
+    pool: AsyncConnectionPool | None = request.app.state.db_pool
+    if pool is None:
+        checks["database"] = "not used (FRIIS_TICKET_STORE=memory)"
+    else:
+        checks["database"] = await _database_check(pool)
+    ok = all(v == "ok" or v.startswith("not used") for v in checks.values())
     if not ok:
         response.status_code = 503
     return ReadinessStatus(status="ready" if ok else "not_ready", checks=checks)
@@ -64,6 +70,18 @@ def ready(response: Response) -> ReadinessStatus:
 def metrics(metrics: MetricsDep) -> Response:
     body, content_type = metrics.render()
     return Response(body, media_type=content_type)
+
+
+async def _database_check(pool: AsyncConnectionPool) -> str:
+    """The database answers within 2 s and every migration on disk is applied."""
+    try:
+        async with pool.connection(timeout=2) as conn:
+            cur = await conn.execute("SELECT coalesce(max(version), 0) FROM schema_migrations")
+            row = await cur.fetchone()
+        missing = len(discover()) - (row[0] if row else 0)
+    except Exception as exc:  # report, never raise, from a probe
+        return f"failed: {type(exc).__name__}"
+    return "ok" if missing == 0 else f"failed: {missing} migration(s) pending"
 
 
 version_router = APIRouter(tags=["health"])

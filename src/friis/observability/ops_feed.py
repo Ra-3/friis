@@ -191,10 +191,12 @@ class ObservedEscalations:
         self._feed = feed
         self._metrics = metrics
 
-    def create(
+    async def create(
         self, triggers: list[str], assigned_to: str, context: dict[str, Any]
     ) -> EscalationTicket:
-        ticket = self._inner.create(triggers=triggers, assigned_to=assigned_to, context=context)
+        ticket = await self._inner.create(
+            triggers=triggers, assigned_to=assigned_to, context=context
+        )
         for trigger in ticket.triggers:
             self._metrics.escalations.labels(trigger=trigger).inc()
         self._feed.publish(
@@ -206,16 +208,16 @@ class ObservedEscalations:
         )
         return ticket
 
-    def get(self, ticket_id: str) -> EscalationTicket:
-        return self._inner.get(ticket_id)
+    async def get(self, ticket_id: str) -> EscalationTicket:
+        return await self._inner.get(ticket_id)
 
-    def list_tickets(
+    async def list_tickets(
         self, status: TicketStatus | None = None, limit: int | None = None
     ) -> list[EscalationTicket]:
-        return self._inner.list_tickets(status, limit)
+        return await self._inner.list_tickets(status, limit)
 
-    def decide(self, ticket_id: str, decision: Decision) -> EscalationTicket:
-        ticket = self._inner.decide(ticket_id, decision)
+    async def decide(self, ticket_id: str, decision: Decision) -> EscalationTicket:
+        ticket = await self._inner.decide(ticket_id, decision)
         self._metrics.decisions.labels(outcome=decision.outcome).inc()
         self._feed.publish(
             TicketDecided(

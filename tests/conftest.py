@@ -4,18 +4,25 @@ uv run pytest                              # quick: what CI runs on every push
 FRIIS_TEST_DEPTH=deep uv run pytest        # long hunt before a release or a gate
 """
 
+import itertools
 import os
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Any
 
+import psycopg
 import pytest
 import uvicorn
 from fastapi import FastAPI
 from hypothesis import settings
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
+from psycopg_pool import AsyncConnectionPool
 
 from friis.api.app import create_app
+from friis.db.migrate import migrate, seed
 
 DEPTH = os.environ.get("FRIIS_TEST_DEPTH", "quick")
 settings.register_profile("quick", max_examples=100, deadline=None)
@@ -29,11 +36,14 @@ class LiveServer:
     app: FastAPI
 
 
-@pytest.fixture(scope="module")
-def live_server() -> Iterator[LiveServer]:
-    """uvicorn on a free local port, for what an in-process client cannot test:
-    endless streams, client disconnects and load over real sockets."""
-    app = create_app()
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@contextmanager
+def serve(app: FastAPI) -> Iterator[LiveServer]:
+    """Run `app` under uvicorn on a free local port until the block ends."""
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -43,6 +53,88 @@ def live_server() -> Iterator[LiveServer]:
             raise RuntimeError("uvicorn did not start")
         time.sleep(0.02)
     port = server.servers[0].sockets[0].getsockname()[1]
-    yield LiveServer(url=f"http://127.0.0.1:{port}", app=app)
-    server.should_exit = True
-    thread.join(timeout=10)
+    try:
+        yield LiveServer(url=f"http://127.0.0.1:{port}", app=app)
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+@pytest.fixture(scope="session")
+def server_for() -> Any:
+    """`with server_for(app) as live:` runs any app on a real socket."""
+    return serve
+
+
+@pytest.fixture(scope="module")
+def live_server() -> Iterator[LiveServer]:
+    """uvicorn on a free local port, for what an in-process client cannot test:
+    endless streams, client disconnects and load over real sockets."""
+    with serve(create_app()) as live:
+        yield live
+
+
+# ---- PostgreSQL ---------------------------------------------------------------------
+
+TEST_DATABASE_URL = os.environ.get(
+    "FRIIS_TEST_DATABASE_URL", "postgresql://localhost:5432/friis_test"
+)
+_scratch = itertools.count(1)
+
+
+def with_dbname(url: str, dbname: str) -> str:
+    return make_conninfo(**{**conninfo_to_dict(url), "dbname": dbname})
+
+
+def recreate_database(url: str) -> str:
+    """Drop and create the database `url` names, empty; return `url`."""
+    name = conninfo_to_dict(url)["dbname"]
+    with psycopg.connect(with_dbname(url, "postgres"), autocommit=True) as admin:
+        admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        admin.execute(f'CREATE DATABASE "{name}"')
+    return url
+
+
+@pytest.fixture(scope="session")
+def postgres_available() -> None:
+    try:
+        psycopg.connect(with_dbname(TEST_DATABASE_URL, "postgres"), connect_timeout=2).close()
+    except psycopg.OperationalError as exc:
+        pytest.skip(f"no PostgreSQL for tests ({type(exc).__name__}); set FRIIS_TEST_DATABASE_URL")
+
+
+@pytest.fixture(scope="session")
+def database_url(postgres_available: None) -> str:
+    """A fresh test database, migrated and seeded with the starter data."""
+    url = recreate_database(TEST_DATABASE_URL)
+    migrate(url)
+    seed(url)
+    return url
+
+
+@pytest.fixture
+def scratch_database(postgres_available: None) -> Iterator[str]:
+    """An empty database of its own, dropped afterwards (for migration tests)."""
+    name = f"{conninfo_to_dict(TEST_DATABASE_URL)['dbname']}_scratch_{next(_scratch)}"
+    url = recreate_database(with_dbname(TEST_DATABASE_URL, name))
+    yield url
+    with psycopg.connect(with_dbname(url, "postgres"), autocommit=True) as admin:
+        admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+@pytest.fixture
+def clean_tickets(database_url: str) -> str:
+    """The test database with no tickets and no audit rows."""
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        conn.execute("TRUNCATE escalations, audit_log RESTART IDENTITY")
+    return database_url
+
+
+@pytest.fixture
+async def pg_pool(clean_tickets: str) -> AsyncIterator[AsyncConnectionPool]:
+    pool = AsyncConnectionPool(clean_tickets, min_size=1, max_size=10, timeout=5, open=False)
+    await pool.open(wait=True)
+    try:
+        yield pool
+    finally:
+        await pool.close()

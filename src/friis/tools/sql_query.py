@@ -53,12 +53,14 @@ class SqlResult(BaseModel):
     rows: list[dict[str, Any]]
 
 
-def sql_query(template: str, params: dict[str, Any], conn: psycopg.Connection) -> SqlResult:
+async def sql_query(
+    template: str, params: dict[str, Any], conn: psycopg.AsyncConnection
+) -> SqlResult:
     if template not in TEMPLATES:
         raise ValueError(f"unknown query template: {template}")
     table, query = TEMPLATES[template]
-    with conn.transaction(), conn.cursor(row_factory=dict_row) as cur:
-        cur.execute("SET TRANSACTION READ ONLY")
-        cur.execute(query, params)
-        rows = cur.fetchall()
+    async with conn.transaction(), conn.cursor(row_factory=dict_row) as cur:
+        await cur.execute("SET TRANSACTION READ ONLY")
+        await cur.execute(query, params)
+        rows = await cur.fetchall()
     return SqlResult(template=template, table=table, params=params, rows=rows)

@@ -1,7 +1,8 @@
 """Escalation ticket store (repository pattern).
 
-The in-memory store backs the API until the Postgres `escalations` table is
-loaded (Sprint 5); both satisfy the same protocol, so the API never changes.
+Two stores satisfy one async protocol, so the API never changes: the in-memory
+store (tests, and running without a database) and the Postgres store
+(escalation/postgres.py), chosen by FRIIS_TICKET_STORE.
 """
 
 from datetime import UTC, datetime
@@ -21,17 +22,17 @@ class TicketAlreadyDecidedError(RuntimeError):
 
 
 class EscalationRepository(Protocol):
-    def create(
+    async def create(
         self, triggers: list[str], assigned_to: str, context: dict[str, Any]
     ) -> EscalationTicket: ...
 
-    def get(self, ticket_id: str) -> EscalationTicket: ...
+    async def get(self, ticket_id: str) -> EscalationTicket: ...
 
-    def list_tickets(
+    async def list_tickets(
         self, status: TicketStatus | None = None, limit: int | None = None
     ) -> list[EscalationTicket]: ...
 
-    def decide(self, ticket_id: str, decision: Decision) -> EscalationTicket: ...
+    async def decide(self, ticket_id: str, decision: Decision) -> EscalationTicket: ...
 
 
 class InMemoryEscalationRepository:
@@ -39,7 +40,7 @@ class InMemoryEscalationRepository:
         self._tickets: dict[str, EscalationTicket] = {}
         self._lock = Lock()
 
-    def create(
+    async def create(
         self, triggers: list[str], assigned_to: str, context: dict[str, Any]
     ) -> EscalationTicket:
         ticket = EscalationTicket(
@@ -53,14 +54,14 @@ class InMemoryEscalationRepository:
             self._tickets[ticket.ticket_id] = ticket
         return ticket
 
-    def get(self, ticket_id: str) -> EscalationTicket:
+    async def get(self, ticket_id: str) -> EscalationTicket:
         with self._lock:
             ticket = self._tickets.get(ticket_id)
         if ticket is None:
             raise TicketNotFoundError(ticket_id)
         return ticket
 
-    def list_tickets(
+    async def list_tickets(
         self, status: TicketStatus | None = None, limit: int | None = None
     ) -> list[EscalationTicket]:
         with self._lock:
@@ -69,7 +70,7 @@ class InMemoryEscalationRepository:
             tickets = [t for t in tickets if t.status == status]
         return sorted(tickets, key=lambda t: t.created_at, reverse=True)[:limit]
 
-    def decide(self, ticket_id: str, decision: Decision) -> EscalationTicket:
+    async def decide(self, ticket_id: str, decision: Decision) -> EscalationTicket:
         with self._lock:
             ticket = self._tickets.get(ticket_id)
             if ticket is None:

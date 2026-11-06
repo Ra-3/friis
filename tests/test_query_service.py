@@ -32,11 +32,6 @@ REVIEWER = {"X-FRIIS-Role": "risk_manager"}
 QUESTION = QueryRequest(question="Is the Global Growth Fund within limits?", thread_id="t-1")
 
 
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
-
-
 def http_client(app: Any, raise_app_exceptions: bool = True) -> httpx.AsyncClient:
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=raise_app_exceptions)
     return httpx.AsyncClient(transport=transport, base_url="http://friis")
@@ -66,7 +61,7 @@ async def test_answer_is_the_final_event_and_its_ticket_holds_the_context():
     repo = InMemoryEscalationRepository()
     response = await QueryService(repo).answer(QUESTION, Role.RISK_MANAGER, "r-2")
     assert response.route == Route.ESCALATION and response.confidence == 0.0
-    ticket = repo.get(response.escalation.ticket_id or "")
+    ticket = await repo.get(response.escalation.ticket_id or "")
     assert ticket.context["question"] == QUESTION.question
     assert ticket.context["user_role"] == "risk_manager"
     assert ticket.context["request_id"] == "r-2"
@@ -147,8 +142,9 @@ async def test_200_concurrent_questions_each_get_their_own_ticket():
     )
     ticket_ids = {r.escalation.ticket_id for r in responses}
     assert len(ticket_ids) == 200
-    assert len(repo.list_tickets()) == 200
-    stored = {t.context["request_id"]: t.context["question"] for t in repo.list_tickets()}
+    tickets = await repo.list_tickets()
+    assert len(tickets) == 200
+    stored = {t.context["request_id"]: t.context["question"] for t in tickets}
     assert all(stored[f"r-{i}"] == q.question for i, q in enumerate(questions))
 
 

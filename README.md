@@ -26,7 +26,7 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | --- | --- |
 | FastAPI service: app factory, `/api/v1` routers, RFC 9457 errors, request IDs, CORS, escalation ticket queue | Done, tested; `/api/v1/queries` fails closed (E9 ticket) until the agent graph exists |
 | Deterministic tools `risk_tier`, `limit_check`, `approval_route`, `sql_query` (also exposed at `/api/v1/tools/*`) | Done, tested |
-| Escalation triggers E1–E9; ticket store (in-memory, Postgres in Sprint 5) | Done, tested |
+| Escalation triggers E1–E9; ticket store in PostgreSQL (`FRIIS_TICKET_STORE=postgres`) or in memory for tests; audit log | Done, tested on a real database |
 | Agent budgets (steps, LLM calls, tool calls, tokens) in [`config/agents.yaml`](config/agents.yaml) | Done, tested; enforced by the graph from Sprint 5 |
 | Versioned prompts for every LLM call (A8 verifier, A2 v2 with entities) | Done, tested |
 | Deterministic building blocks: rules-then-model router, rank fusion + MMR + small-to-big + corrective grade, numeric grounding check, confidence formula, glossary query understanding | Done, tested (177 tests, including property tests and API fuzzing); wired into the graph in Sprint 5 |
@@ -34,7 +34,7 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | Streams and metrics: `POST /api/v1/queries/stream` (SSE), `GET /api/v1/ops/stream` (live operations feed, SSE), `GET /metrics` (Prometheus), `scripts/load_test.py` | Done, tested under load |
 | LLM: OpenAI gpt-5-mini for every LLM call ([ADR-004](docs/adr/ADR-004-llm-model.md)); only the question endpoints (`/queries`, `/queries/stream`) reach it ([API Reference §1.1](docs/api.md#11-which-endpoints-talk-to-the-llm)) | Decided; LLM client in Sprint 4 |
 | Policy limits with source clauses; 20 SLO targets (SLO 20: repeatability) | Done |
-| Database schema and starter data | Written; not yet loaded |
+| Database: versioned migrations (`python -m friis.db migrate`), starter-data seed, async connection pool, 503 when the database is down | Done, tested on PostgreSQL 15 locally; CI uses the PostgreSQL 16 + pgvector image |
 | Document ingestion, retrieval, LangGraph workflow, guardrails, tracing | Sprints 4–6 |
 
 ## What sets FRIIS apart
@@ -71,7 +71,7 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 ```
 config/            policy_limits.yaml (limits + source clauses) · agents.yaml (budgets) · slos.yaml
 data/documents/    FRIIS-DOC-001..007 PDFs (RAG corpus)
-db/init/           schema and starter data for finance_risk_db
+db/migrations/     versioned schema (0001_core_schema.sql …) · db/seed/ starter data
 docs/              solution architecture, API, prompts, blueprint, evaluation plan, ADRs, PDFs
 eval/              golden query set
 scripts/           build_pdfs.py (Markdown + Mermaid → PDF)
@@ -108,9 +108,19 @@ docker compose up --build                            # API :8000 (docs at /docs)
 docker compose --profile observability up --build    # also Langfuse at http://localhost:3000
 ```
 
-The database is created from [`db/init`](db/init) on its first start only; reload it with `docker compose down -v`. Langfuse signs you in with the `LANGFUSE_INIT_USER_*` values from `.env`.
+The one-shot `migrate` service applies the migrations and loads the starter data before the API starts (untested until Docker is set up). Langfuse signs you in with the `LANGFUSE_INIT_USER_*` values from `.env`.
 
-Run without Docker: `uv run uvicorn friis.api.main:app --reload` (Swagger UI at http://localhost:8000/docs) and `uv run streamlit run ui/app.py`. The API runs without a database today.
+Run without Docker: `uv run uvicorn friis.api.main:app --reload` (Swagger UI at http://localhost:8000/docs) and `uv run streamlit run ui/app.py`. With `FRIIS_TICKET_STORE=memory` the API runs without a database.
+
+Prepare a local PostgreSQL (15 or newer; steps 5–8 need no pgvector):
+
+```bash
+createuser friis --pwprompt && createdb finance_risk_db -O friis   # password: friis
+uv run python -m friis.db migrate seed      # apply migrations, load the starter data
+uv run python -m friis.db status            # pending migrations, if any
+```
+
+With `FRIIS_TICKET_STORE=postgres` in `.env`, tickets are stored there; `GET /ready` checks the database answers and is fully migrated. The database tests create their own `friis_test` database (override with `FRIIS_TEST_DATABASE_URL`) and are skipped when no PostgreSQL answers.
 
 ## Design rules
 

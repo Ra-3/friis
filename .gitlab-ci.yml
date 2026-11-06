@@ -10,6 +10,18 @@ cache:
 
 stages: [test]
 
+# The database tests run against the image Compose and the cloud plan use. Each run
+# creates and drops its own databases (tests/conftest.py), so the role is a superuser.
+.postgres: &postgres
+  services:
+    - name: pgvector/pgvector:0.8.1-pg16
+      alias: postgres
+  variables:
+    POSTGRES_USER: friis
+    POSTGRES_PASSWORD: friis
+    POSTGRES_DB: postgres
+    FRIIS_TEST_DATABASE_URL: postgresql://friis:friis@postgres:5432/friis_test
+
 lint:
   stage: test
   script:
@@ -20,6 +32,7 @@ lint:
 
 test:
   stage: test
+  <<: *postgres
   script:
     - uv sync --frozen
     - uv run pytest
@@ -29,7 +42,12 @@ test:
 pressure:
   stage: test
   when: manual
+  <<: *postgres
   variables:
+    POSTGRES_USER: friis
+    POSTGRES_PASSWORD: friis
+    POSTGRES_DB: postgres
+    FRIIS_TEST_DATABASE_URL: postgresql://friis:friis@postgres:5432/friis_test
     FRIIS_TEST_DEPTH: deep
   script:
     - uv sync --frozen

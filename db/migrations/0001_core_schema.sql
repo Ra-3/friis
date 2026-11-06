@@ -1,8 +1,7 @@
--- finance_risk_db schema.
--- Runs automatically on the first start of the db container (docker-entrypoint-initdb.d).
--- Needs PostgreSQL 16 with pgvector. Load before 02_starter_data.sql.
-
-CREATE EXTENSION IF NOT EXISTS vector;
+-- 0001 · Core schema for finance_risk_db.
+-- Applied by `python -m friis.db migrate` (src/friis/db/migrate.py), never edited
+-- once applied: a change is a new numbered file. Plain PostgreSQL 15+; the vector
+-- extension and document_chunks arrive with RAG in step 9, which needs pgvector.
 
 -- ---------------------------------------------------------------------------
 -- Core tables, exactly as defined in the capstone dataset package.
@@ -86,33 +85,50 @@ CREATE TABLE portfolio_returns_monthly (
     PRIMARY KEY (portfolio_id, month)
 );
 
--- Human sign-off queue (layer 6). One row per escalation ticket.
+-- Indexes on the foreign keys and filters the sql_query templates use.
+CREATE INDEX portfolio_holdings_portfolio_idx ON portfolio_holdings (portfolio_id);
+CREATE INDEX investment_decisions_portfolio_idx ON investment_decisions (portfolio_id);
+CREATE INDEX investment_decisions_status_idx ON investment_decisions (approval_status);
+CREATE INDEX asset_risk_logs_score_idx ON asset_risk_logs (risk_score);
+
+-- ---------------------------------------------------------------------------
+-- FRIIS tables (ours to define; the API's names and states, times with zones).
+-- ---------------------------------------------------------------------------
+
+-- Human sign-off queue (A7). One row per escalation ticket; decided at most once.
 CREATE TABLE escalations (
     ticket_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    thread_id VARCHAR(100),
-    triggers TEXT[] NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    status VARCHAR(20) NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'rejected')),
+    triggers TEXT[] NOT NULL CHECK (cardinality(triggers) > 0),
     assigned_to VARCHAR(150) NOT NULL,
-    context_packet JSONB NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'open'
-        CHECK (status IN ('open', 'approved', 'rejected')),
-    reviewer VARCHAR(150),
+    context JSONB NOT NULL,
+    decided_by VARCHAR(50),
     decision_note TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    decided_at TIMESTAMP
+    decided_at TIMESTAMPTZ,
+    -- A decision is all or nothing, and exists exactly when the ticket is decided.
+    CONSTRAINT escalations_decision_complete CHECK (
+        (status = 'pending') = (decided_by IS NULL AND decision_note IS NULL AND decided_at IS NULL)
+        AND (decided_by IS NULL) = (decision_note IS NULL)
+        AND (decided_by IS NULL) = (decided_at IS NULL)
+    )
 );
+CREATE INDEX escalations_created_idx ON escalations (created_at DESC, ticket_id DESC);
+CREATE INDEX escalations_status_created_idx ON escalations (status, created_at DESC);
 
--- Append-only trace of every answer and decision.
+-- Append-only trail of tickets and decisions; answers join it in step 12.
+-- `detail` holds what happened (triggers, outcome), never the question or the note.
 CREATE TABLE audit_log (
     audit_id BIGSERIAL PRIMARY KEY,
-    thread_id VARCHAR(100),
-    user_role VARCHAR(50),
-    query TEXT NOT NULL,
-    route VARCHAR(20),
-    sources JSONB,
-    tool_calls JSONB,
-    outcome VARCHAR(50),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    event VARCHAR(50) NOT NULL,
+    request_id VARCHAR(64),
+    actor_role VARCHAR(50),
+    ticket_id UUID,
+    detail JSONB NOT NULL DEFAULT '{}'::jsonb
 );
+CREATE INDEX audit_log_ticket_idx ON audit_log (ticket_id);
 
 CREATE FUNCTION audit_log_append_only() RETURNS trigger AS $$
 BEGIN
@@ -123,19 +139,3 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER audit_log_append_only
     BEFORE UPDATE OR DELETE ON audit_log
     FOR EACH ROW EXECUTE FUNCTION audit_log_append_only();
-
--- RAG chunks from the seven FRIIS documents, with document, section and page
--- for citations. The embedding dimension (and its HNSW index) is set once the
--- embedding model is chosen in Sprint 2.
-CREATE TABLE document_chunks (
-    chunk_id BIGSERIAL PRIMARY KEY,
-    doc_id VARCHAR(20) NOT NULL,
-    section VARCHAR(20),
-    page INTEGER,
-    content TEXT NOT NULL,
-    content_tsv TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', content)) STORED,
-    embedding VECTOR,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX document_chunks_tsv_idx ON document_chunks USING GIN (content_tsv);

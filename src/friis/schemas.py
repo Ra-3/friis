@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -36,9 +36,16 @@ class RiskLevel(StrEnum):
     CRITICAL = "critical"
 
 
+# Text a person typed: no control characters (tab, newline and carriage return aside).
+# PostgreSQL cannot store NUL; found by fuzzing the API on Postgres, where it caused a
+# 500. A pattern, so the contract says it too; Pydantic already refuses unpaired
+# surrogates (string_unicode).
+PlainText = Annotated[str, Field(pattern=r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f]*$")]
+
+
 class QueryRequest(BaseModel):
-    question: str = Field(min_length=3, max_length=2000)
-    thread_id: str | None = Field(default=None, max_length=64)
+    question: PlainText = Field(min_length=3, max_length=2000)
+    thread_id: PlainText | None = Field(default=None, max_length=64)
 
 
 class Citation(BaseModel):
@@ -81,7 +88,7 @@ class TicketStatus(StrEnum):
 
 class DecisionRequest(BaseModel):
     outcome: Literal["approved", "rejected"]
-    note: str = Field(min_length=3, max_length=2000)
+    note: PlainText = Field(min_length=3, max_length=2000)
 
 
 class Decision(BaseModel):

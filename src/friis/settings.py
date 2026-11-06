@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -13,6 +14,13 @@ class Settings(BaseSettings):
 
     environment: str = "local"
     database_url: str = "postgresql://friis:friis@localhost:5432/finance_risk_db"
+    # Tickets: "memory" for tests and running without a database; "postgres" to share
+    # them across replicas and keep them across restarts (CR-05).
+    ticket_store: Literal["memory", "postgres"] = "memory"
+    db_pool_min: int = 1
+    db_pool_max: int = 10
+    db_wait_timeout_s: float = 5.0  # longest wait for a free connection, then 503
+    db_statement_timeout_ms: int = 5000
     policy_path: Path = REPO_ROOT / "config" / "policy_limits.yaml"
     agents_path: Path = REPO_ROOT / "config" / "agents.yaml"
     prompts_dir: Path = REPO_ROOT / "src" / "friis" / "prompts"

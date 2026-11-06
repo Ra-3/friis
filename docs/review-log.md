@@ -2,7 +2,7 @@
 
 Open findings from the Nov 1, 2026 review of the working tree · owner: Rahul Ashish Dsouza
 
-Twelve findings are open: three high, five medium, four low. CR-03 was fixed in step 3 of the backend wiring. All 105 tests pass while every one of these defects exists, because tests check only what someone thought to test. Six findings were reproduced as failing tests in [`tests/test_review_findings.py`](../tests/test_review_findings.py); each is marked `xfail(strict=True)`, so when it is fixed the test passes, strict xfail reports it, and the marker is removed to keep the fix as a regression test. CR-03's test has made that change; five remain.
+Eleven findings are open: three high, four medium, four low. CR-03 was fixed in step 3 of the backend wiring and CR-05 in step 5. All 105 tests pass while every one of these defects exists, because tests check only what someone thought to test. Six findings were reproduced as failing tests in [`tests/test_review_findings.py`](../tests/test_review_findings.py); each is marked `xfail(strict=True)`, so when it is fixed the test passes, strict xfail reports it, and the marker is removed to keep the fix as a regression test. CR-03's test has made that change; five remain.
 
 Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behaviour in a realistic case · **Low** a design weakness with no failure yet.
 
@@ -13,9 +13,9 @@ Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behav
 | CR-06 | Security | High (outside local) | The caller's role is an unauthenticated header | Accepted until Sprint 8 (ADR-003) |
 | CR-03 | API | Medium | **Fixed in step 3:** 500 responses lost the `X-Request-ID` header | `test_cr03_…` (now a regression test) |
 | CR-04 | Config | Medium | A malformed policy file passes startup and `/ready` | `test_cr04_…` |
-| CR-05 | Scale | Medium | Tickets live in process memory | Design (planned fix, Sprint 5) |
+| CR-05 | Scale | Medium | **Fixed in step 5:** tickets lived in process memory | `tests/test_postgres.py` (restart, two replicas) |
 | CR-08 | Safety | Medium | The override rule misses paraphrased override requests | `test_cr08_…` |
-| CR-12 | Tests | Medium | No tests for SQL, the 500 path, `/ready` failure or the UI | Coverage report |
+| CR-12 | Tests | Medium | No tests for the UI (SQL, the 500 path and `/ready` failure are now tested) | Coverage report |
 | CR-13 | Model | Medium | The prompt files set `temperature: 0`, which gpt-5-mini rejects | Model decision review ([ADR-004](adr/ADR-004-llm-model.md)) |
 | CR-07 | Operations | Low | `/ready` cannot see config changes after start; database unchecked | Code reading |
 | CR-09 | Safety | Low | Number grounding ignores units | `test_cr09_…` |
@@ -69,7 +69,8 @@ Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behav
 - **Where:** `escalation/repository.py`, `api/app.py`.
 - **What:** tickets are lost on restart, and with more than one worker a ticket created on one worker returns 404 on another.
 - **Proposed fix:** the Postgres repository behind the same protocol (Sprint 5); run one worker until then.
-- **Decision:** [ ] accepted until Sprint 5 · **Verified by:** ____
+- **Fix (step 5):** `PostgresEscalationRepository`, selected by `FRIIS_TICKET_STORE=postgres`. Tickets survive a restart and are shared by replicas; a decision is one conditional `UPDATE`, so racing reviewers on two connection pools record exactly one. Tests: `tests/test_postgres.py`.
+- **Decision:** [x] fixed in step 5 (ADR-005) · **Verified by:** ____
 
 ### CR-08 · Safety: paraphrased overrides slip past the rules
 
@@ -81,6 +82,7 @@ Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behav
 ### CR-12 · Tests: untested paths
 
 - **What:** `tools/sql_query.py` has 0% coverage (no database in tests); the 500 handler, the `/ready` failure branch and the UI have no tests. Coverage is 96% overall.
+- **Progress:** the 500 path is tested since step 3; `sql_query` (every template, read-only, bound parameters, statement timeout) and `/ready` failing on an unreachable or unmigrated database since step 5. The UI remains.
 - **Proposed fix:** database integration tests once the schema loads (Sprint 4), a `/ready` test with a broken config, and Streamlit `AppTest` tests for the UI.
 - **Decision:** [ ] plan for Sprint 4 · **Verified by:** ____
 
@@ -122,9 +124,9 @@ Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behav
 - **Proposed fix:** move domain types to `friis/domain/models.py` and keep `schemas.py` for API models; add an import-linter contract so the layer rule is checked in CI.
 - **Decision:** [ ] fix now [ ] defer · **Verified by:** ____
 
-## Fixed by pressure testing (steps 2 and 4)
+## Fixed by pressure testing (steps 2, 4 and 5)
 
-Property tests (Hypothesis) and API fuzzing (Schemathesis), added in step 2 of the backend wiring, found six defects that the 116 example-based tests had missed; the step 4 load test found a seventh. Each is fixed and kept as a regression test.
+Property tests (Hypothesis) and API fuzzing (Schemathesis), added in step 2 of the backend wiring, found six defects that the 116 example-based tests had missed; the step 4 load test found a seventh, and fuzzing the API on PostgreSQL in step 5 an eighth. Each is fixed and kept as a regression test.
 
 | # | Found by | Defect | Fix | Regression test |
 | --- | --- | --- | --- | --- |
@@ -135,3 +137,4 @@ Property tests (Hypothesis) and API fuzzing (Schemathesis), added in step 2 of t
 | F5 | Fuzzing | `portfolio_category` was documented as any string but only the policy's categories work | An enum of the policy's categories and alias, checked against the policy file | `test_api.py::test_limit_check_accepts_exactly_the_policy_categories` |
 | F6 | Property test | `limit_check` judged the unrounded float but reported the rounded one: holdings of 16.76% + 7.40% + 0.84% (exactly 25.00%) showed "25.0%, limit 25%, breached", a false escalation | Judge the rounded value that is reported | `test_limit_check.py::test_a_sector_at_exactly_its_limit_passes_despite_float_drift` |
 | F7 | Load test | `GET /escalations` returned every ticket ever opened. Under load (50 users, 20 s, about 3,900 tickets) each call serialised about 1 MB on the shared event loop and slowed every request | A `limit` (default 50, max 200), passed down to the repository so Postgres can `LIMIT` | `test_api.py::test_the_reviewer_queue_is_bounded_newest_first`; measured: 323 → 528 requests/s, question P95 518 → 339 ms |
+| F8 | Fuzzing on PostgreSQL | A question or note containing NUL (`\u0000`) became a 500: PostgreSQL cannot store it, and the in-memory store had accepted it, so the API behaved differently per store | Text fields refuse control characters (a schema `pattern`, so the contract says so) and unpaired surrogates, with 422 on every store | `test_postgres.py::test_unstorable_text_is_a_422_on_every_store` |

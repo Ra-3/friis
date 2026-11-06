@@ -102,8 +102,3 @@ async def test_100_concurrent_failures_each_keep_their_own_request_id(app):
     assert all(r.status_code == 500 for r in responses)
     assert [r.headers["X-Request-ID"] for r in responses] == [f"fail-{i}" for i in range(100)]
     assert [r.json()["request_id"] for r in responses] == [f"fail-{i}" for i in range(100)]
-
-
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"

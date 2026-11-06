@@ -17,12 +17,22 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - ./db/init:/docker-entrypoint-initdb.d:ro
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U friis -d finance_risk_db"]
       interval: 5s
       retries: 10
+
+  # One-shot: applies pending migrations and loads the starter data into an empty
+  # database, then exits. In the cloud this is the release job that runs before rollout.
+  migrate:
+    build: .
+    command: ["python", "-m", "friis.db", "migrate", "seed"]
+    environment:
+      FRIIS_DATABASE_URL: postgresql://friis:${FRIIS_DB_PASSWORD:-friis}@db:5432/finance_risk_db
+    depends_on:
+      db:
+        condition: service_healthy
 
   api:
     build: .
@@ -31,12 +41,13 @@ services:
         required: false
     environment:
       FRIIS_DATABASE_URL: postgresql://friis:${FRIIS_DB_PASSWORD:-friis}@db:5432/finance_risk_db
+      FRIIS_TICKET_STORE: postgres
       LANGFUSE_BASE_URL: http://langfuse-web:3000
     ports:
       - "8000:8000"
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   ui:
     build: .

@@ -31,7 +31,7 @@ class QueryService:
 
         # No graph yet: confidence 0 and missing data fire E9 (human analyst).
         hits = evaluate(EscalationFacts(confidence=0.0, missing_data=True))
-        ticket = self._escalations.create(
+        ticket = await self._escalations.create(
             triggers=[h.id for h in hits],
             assigned_to=hits[0].goes_to,
             context={

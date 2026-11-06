@@ -27,7 +27,10 @@ Today FRIIS is a working FastAPI service with deterministic domain code behind i
 | `services/query_service.py` | Application | The "answer a question" use case as one stream of events; `answer` keeps the final one. Fails closed until the graph exists | Live | `test_query_service.py` |
 | `services/events.py` | Application | The event types every protocol forwards (`received` … `answered`) | Live | `test_query_service.py` |
 | `escalation/triggers.py` | Domain | Triggers E1–E9: facts in, fired triggers out | Live | `test_escalation.py` |
-| `escalation/repository.py` | Domain | `EscalationRepository` protocol and the in-memory, thread-locked store | Live | `test_api.py` |
+| `escalation/repository.py` | Domain | `EscalationRepository` async protocol and the in-memory store | Live | `test_postgres.py` |
+| `escalation/postgres.py` | Infrastructure | The PostgreSQL store: conditional `UPDATE` for decisions, audit rows in the same transaction, malformed IDs are "not found" | Live | `test_postgres.py` |
+| `db/migrate.py`, `db/__main__.py` | Infrastructure | Versioned migrations (checksums, one transaction each, advisory lock), the seed, `python -m friis.db migrate / status / seed` | Live | `test_postgres.py` |
+| `db/pool.py` | Infrastructure | The async connection pool: statement timeout, bounded wait, opened by the lifespan | Live | `test_postgres.py` |
 | `tools/risk_tier.py` | Domain | Score 0–100 → DOC-007 §2 tier and position cap | Live | `test_risk_tier.py` |
 | `tools/limit_check.py` | Domain | Every applicable limit per holding and sector, strictest first, flags disagreement | Live | `test_limit_check.py` |
 | `tools/approval_route.py` | Domain | Required approver: higher of DOC-007 §3 and DOC-003 §4 | Live | `test_approval_route.py` |
@@ -111,7 +114,7 @@ Left out of the drawing to keep it readable:
 3. It adds `CORSMiddleware`, then `RequestContextMiddleware`. The last one added runs outermost.
 4. `register_error_handlers()` installs the RFC 9457 handlers.
 5. It includes the routers: `/health` and `/ready` at the root, everything else under `settings.api_prefix` (`/api/v1`).
-6. On startup, `lifespan()` calls `load_policy()`, `load_budgets()`, `load_prompts()` and `load_glossary()`. Budgets, prompts and glossary are validated by Pydantic models, so a malformed file stops the service from starting. The policy file is only parsed as YAML (see CR-04 in the review log).
+6. On startup, `lifespan()` calls `load_policy()`, `load_budgets()`, `load_prompts()` and `load_glossary()`, then opens the database pool when `FRIIS_TICKET_STORE=postgres` (without waiting, so a database outage shows in `/ready` rather than stopping startup). Budgets, prompts and glossary are validated by Pydantic models, so a malformed file stops the service from starting. The policy file is only parsed as YAML (see CR-04 in the review log).
 
 ## 4. A request, file by file
 
@@ -143,7 +146,8 @@ When the graph lands, only step 5 changes: `QueryService.events` yields the Lang
 | `config/glossary.yaml` | `retrieval/query.py` | 15 synonym groups, 4 portfolio aliases, 9 document hints |
 | `src/friis/prompts/*.v<n>.yaml` | `prompts/__init__.py` | 7 prompt files for 6 prompts (A2 has v1 and v2) |
 | `config/slos.yaml` | evaluation harness (Sprint 3+) | The SLO targets |
-| `db/init/*.sql` | Postgres container on first start | Schema and starter data (not yet loaded) |
+| `db/migrations/NNNN_*.sql` | `db/migrate.py` | The schema, one numbered file per change; never edited once applied |
+| `db/seed/starter_data.sql` | `db/migrate.py` `seed` | The pack's starter data, loaded once into an empty database |
 
 ## 6. Patterns and practices, and where they live
 
@@ -167,7 +171,7 @@ When the graph lands, only step 5 changes: `QueryService.events` yields the Lang
 
 | Gate | Command | Result today |
 | --- | --- | --- |
-| Tests | `uv run pytest -q` | 195 passed in about 8 s, 20 test files; `test_openapi.py` keeps `docs/openapi.json` and the Swagger examples true |
+| Tests | `uv run pytest -q` | 243 passed in about 18 s, 21 test files (database tests need PostgreSQL; skipped without it); `test_openapi.py` keeps `docs/openapi.json` and the Swagger examples true |
 | Property tests | `tests/test_properties.py` (Hypothesis) | 15 rules that must hold for every input: tiers, approvers, limits, routing, ranking, confidence, grounding |
 | API fuzzing | `tests/test_api_fuzz.py` (Schemathesis) | Requests generated from `/openapi.json`: no 500s, documented codes, types, schemas and headers |
 | Load and races | `tests/test_query_service.py` | 200 concurrent questions, 100 concurrent HTTP requests, 30 reviewers racing on one ticket |
@@ -184,7 +188,7 @@ When the graph lands, only step 5 changes: `QueryService.events` yields the Lang
 
 - The LangGraph workflow and agent nodes A1–A8 (Sprints 4–6). Until then every question escalates.
 - Authentication: the role is an unauthenticated header until JWT login (step 5, ADR-005).
-- Database access: schema written, not loaded; `sql_query` has no caller and no test.
+- `sql_query` is tested against PostgreSQL but has no caller until A4 (step 12); document chunks and pgvector arrive in step 9.
 - Document ingestion, embeddings and hybrid search; only the ranking maths exists.
 - Tracing to Langfuse and the evaluation harness.
 
@@ -205,6 +209,7 @@ When the graph lands, only step 5 changes: `QueryService.events` yields the Lang
 | What happens on an unexpected error? | The middleware logs it once with the request ID and returns 500 problem JSON with the `X-Request-ID` header; no stack trace leaves the service | `api/middleware.py` |
 | Why are some endpoints `async` and some not? | `POST /queries` is `async` because it consumes a stream of events and will wait on the agent service. The others do short, CPU-bound work, which FastAPI runs in a thread pool | `api/routers/` |
 | How do you know it holds under bad input and load? | API fuzzing generates thousands of requests from the contract, property tests check the rules for any input, and concurrency tests race requests and reviewers. They found six defects in step 2, all fixed with regression tests | `tests/`, [review log](review-log.md) |
-| Does it scale to several workers? | Not for tickets yet: the in-memory store is per process. The Postgres repository fixes it | `escalation/repository.py` |
+| Does it scale to several workers? | Yes, with `FRIIS_TICKET_STORE=postgres`: tickets are shared, and a decision is one conditional `UPDATE`, so 40 reviewers racing across two pools record exactly one | `escalation/postgres.py`, `tests/test_postgres.py` |
+| How is the schema changed? | A new numbered migration file. The runner refuses an edited one, applies each in a transaction, and serialises replicas with an advisory lock | `db/migrate.py` |
 | How do you know a prompt change is safe? | Prompts are versioned files; a new version must pass the golden set before merge | `prompts/`, CONTRIBUTING |
 | What would you change? | Validate the policy file with Pydantic, split `schemas.py` into domain and API models, enforce layers with import-linter (the pure ASGI middleware is done, CR-03) | [Review log](review-log.md) |

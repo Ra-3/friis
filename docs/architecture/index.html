@@ -351,7 +351,7 @@ html.print .wrap { max-width: none; padding: 0; }
         <h3>About the values</h3>
         <ul>
           <li>The Global Growth Fund result is what <code>limit_check</code> returns today, checked in <code>tests/test_limit_check.py</code>.</li>
-          <li>Rows, scores and holdings come from the starter data in <code>db/init/02_starter_data.sql</code>.</li>
+          <li>Rows, scores and holdings come from the starter data in <code>db/seed/starter_data.sql</code>.</li>
           <li>Confidence scores, ticket numbers and thread IDs are examples. Step times are the P95 budget from the evaluation plan, not measurements.</li>
         </ul>
       </div>
@@ -457,7 +457,7 @@ const NODES = {
   rules: { x: 360, y: 772, w: 184, h: 34, st: "planned", t: "extract_rules", s: "rule → metric → value", code: true,
     layer: "RAG", codePath: "src/friis/retrieval/", what: "Extracts each numeric rule with its category, value and source clause, linked to the database column it governs (DOC-005 §7).", now: "Planned for Sprints 4–5." },
   chunks: { x: 40, y: 880, w: 256, h: 38, st: "partial", t: "document_chunks index", s: "HNSW + GIN · read by both searches", code: true,
-    layer: "RAG", codePath: "db/init/01_schema.sql", what: "The vector and keyword index both searches read; lives in PostgreSQL.", now: "Partly built: table in the schema, not yet loaded." },
+    layer: "RAG", codePath: "db/migrations/", what: "The vector and keyword index both searches read; lives in PostgreSQL.", now: "Planned: its migration arrives with RAG in step 9 (needs pgvector)." },
   rulegraph: { x: 360, y: 880, w: 184, h: 38, st: "planned", t: "policy_rule_graph", s: "conflicts · KPI → column", code: true,
     layer: "RAG", codePath: "src/friis/retrieval/", what: "Rules as structured data: conflicts P1–P7 are found by lookup, and SQL results join to the rule that judges them. Reviewed rules seed policy_limits.yaml.", now: "Planned for Sprints 4–5." },
   sql: { x: 592, y: 520, w: 120, h: 40, st: "built", t: "sql_query", s: "6 templates", code: true,
@@ -475,7 +475,7 @@ const NODES = {
   db: { x: 592, y: 796, w: 288, h: 180, st: "partial", t: "finance_risk_db", s: "",
     chips: [["portfolios", 0], ["portfolio_holdings", 0], ["asset_risk_logs", 0], ["market_indicators", 0], ["investment_decisions", 0],
       ["assets", 1], ["portfolio_returns_monthly", 1], ["document_chunks", 1], ["escalations", 1], ["audit_log", 1], ["checkpoints", 1]],
-    layer: "Data", code: "db/init/01_schema.sql", what: "Solid chips: the pack's five tables. Dashed: what FRIIS adds (asset master, returns, chunks, escalations, append-only audit log, LangGraph checkpoints).", now: "Partly built: schema and starter data written, not yet loaded." },
+    layer: "Data", code: "db/migrations/0001_core_schema.sql", what: "Solid chips: the pack's five tables. Dashed: what FRIIS adds (asset master, returns, chunks, escalations, append-only audit log, LangGraph checkpoints).", now: "Partly built: migrated and seeded; tickets and audit rows live here. Chunks (step 9) and checkpoints (step 12) to come." },
   reviewers: { x: 928, y: 52, w: 320, h: 48, st: "human", t: "Reviewers", s: "Risk Manager · CRO · IC · Board · Compliance",
     layer: "Human-in-the-loop", code: "—", what: "People who approve or reject. Committee approves scores 46–80 (with the CRO from 66); the Board decides 81–100 (DOC-007 §3).", now: "Decide through POST /api/v1/escalations/{id}/decision. FRIIS approves nothing." },
   a7: { x: 928, y: 268, w: 320, h: 180, st: "partial", t: "A7 Escalation Manager", s: "",

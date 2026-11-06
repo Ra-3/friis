@@ -1,5 +1,5 @@
--- Starter data from the capstone dataset package. It validates correctness;
--- scaled data comes from data/generator once issues D1-D9 are fixed (Sprint 4).
+-- Starter data from the capstone dataset package, loaded by `python -m friis.db seed`
+-- into an empty database. Scaled data comes from data/generator once D1-D9 are fixed.
 
 INSERT INTO portfolios
 (portfolio_id, portfolio_name, portfolio_manager, risk_category,
@@ -63,3 +63,11 @@ SELECT setval('portfolio_holdings_holding_id_seq', (SELECT MAX(holding_id) FROM 
 SELECT setval('asset_risk_logs_risk_id_seq', (SELECT MAX(risk_id) FROM asset_risk_logs));
 SELECT setval('market_indicators_indicator_id_seq', (SELECT MAX(indicator_id) FROM market_indicators));
 SELECT setval('investment_decisions_decision_id_seq', (SELECT MAX(decision_id) FROM investment_decisions));
+
+-- The rows above set their IDs explicitly, so move each sequence past them; otherwise
+-- the next insert collides with a starter row (data issue D3).
+SELECT setval(pg_get_serial_sequence('portfolios', 'portfolio_id'), (SELECT max(portfolio_id) FROM portfolios));
+SELECT setval(pg_get_serial_sequence('portfolio_holdings', 'holding_id'), (SELECT max(holding_id) FROM portfolio_holdings));
+SELECT setval(pg_get_serial_sequence('asset_risk_logs', 'risk_id'), (SELECT max(risk_id) FROM asset_risk_logs));
+SELECT setval(pg_get_serial_sequence('market_indicators', 'indicator_id'), (SELECT max(indicator_id) FROM market_indicators));
+SELECT setval(pg_get_serial_sequence('investment_decisions', 'decision_id'), (SELECT max(decision_id) FROM investment_decisions));

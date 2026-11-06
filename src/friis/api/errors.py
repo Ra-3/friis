@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from http import HTTPStatus
 from typing import Any
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -56,6 +57,22 @@ def register_error_handlers(app: FastAPI) -> None:
     async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
         errors = [{"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in exc.errors()]
         return problem(request, 422, "One or more fields are invalid.", errors)
+
+    @app.exception_handler(psycopg.OperationalError)
+    async def database_unavailable(request: Request, exc: psycopg.OperationalError) -> JSONResponse:
+        # Down, saturated (no free connection in time) or too slow (statement timeout):
+        # tell the client to retry instead of hanging or guessing.
+        log.warning(
+            "database unavailable: %s",
+            type(exc).__name__,
+            extra={"request_id": getattr(request.state, "request_id", None)},
+        )
+        return problem(
+            request,
+            503,
+            "The database is unavailable, so nothing was answered. Try again shortly.",
+            headers={"Retry-After": "5"},
+        )
 
     @app.exception_handler(TicketNotFoundError)
     async def ticket_not_found(request: Request, exc: TicketNotFoundError) -> JSONResponse:

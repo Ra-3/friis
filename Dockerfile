@@ -13,6 +13,8 @@ RUN uv sync --frozen --no-dev --no-install-project --extra ui --extra observabil
 
 COPY src ./src
 COPY config ./config
+# Migrations and the starter data: `python -m friis.db migrate seed` reads them.
+COPY db ./db
 COPY ui ./ui
 RUN uv sync --frozen --no-dev --extra ui --extra observability
 

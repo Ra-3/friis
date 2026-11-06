@@ -27,11 +27,6 @@ V1 = "/api/v1"
 REVIEWER = {"X-FRIIS-Role": "risk_manager"}
 
 
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
-
-
 def sse_data(text: str) -> list[dict[str, Any]]:
     return [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
 
