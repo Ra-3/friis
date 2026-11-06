@@ -32,6 +32,13 @@ dev = [
     "pre-commit>=4.0",
     "hypothesis>=6.170.14",
     "schemathesis>=4.33.1",
+    "pytest-cov>=7.1.0",
+    "pytest-timeout>=2.4.0",
+    "pytest-randomly>=5.0.0",
+    "pytest-xdist>=3.8.0",
+    "mutmut>=3.8.1",
+    "bandit>=1.9.4",
+    "pip-audit>=2.10.1",
 ]
 
 [build-system]
@@ -43,6 +50,53 @@ packages = ["src/friis"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Unknown markers and config keys are errors; every test has a time limit, so a hung
+# stream or server fails one test instead of stalling CI. docs/testing.md explains it.
+addopts = ["--strict-markers", "--strict-config", "-ra"]
+timeout = 120
+xfail_strict = true
+markers = [
+    "db: needs PostgreSQL at FRIIS_TEST_DATABASE_URL; skipped when none answers (automatic)",
+    "live: runs a real uvicorn server on a local port (automatic)",
+    "property: Hypothesis property and state-machine tests",
+    "fuzz: Schemathesis API fuzzing from the OpenAPI contract",
+    "load: concurrency and load runs with timing assertions",
+    "chaos: injected infrastructure failures: outages, lock contention, timeouts",
+]
+
+[tool.coverage.run]
+source = ["friis"]
+branch = true
+
+[tool.coverage.report]
+# Branch coverage was 97-98% when the gate was set (step "testing framework"); the
+# margin absorbs run-to-run noise, not neglect. Raise it as coverage grows.
+fail_under = 95
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", 'if __name__ == "__main__":']
+
+[tool.mutmut]
+# Mutation testing: small deliberate bugs are planted in the code that decides money
+# and safety outcomes; a planted bug the tests still pass is a gap in the tests.
+#   uv run mutmut run && uv run mutmut results       (manual CI job: mutation)
+source_paths = ["src/"]
+only_mutate = [
+    "src/friis/tools/risk_tier.py",
+    "src/friis/tools/limit_check.py",
+    "src/friis/tools/approval_route.py",
+    "src/friis/escalation/triggers.py",
+    "src/friis/orchestration/routing.py",
+    "src/friis/agents/confidence.py",
+    "src/friis/guardrails/numbers.py",
+    "src/friis/retrieval/ranking.py",
+]
+also_copy = ["config/", "eval/", "docs/", "scripts/"]
+# Fast, deterministic tests only: no database, servers, fuzzing or timing.
+pytest_add_cli_args = [
+    "-p", "no:randomly", "-p", "no:cacheprovider",
+    "-m", "not db and not live and not fuzz and not load and not chaos",
+]
 
 [tool.mypy]
 python_version = "3.12"

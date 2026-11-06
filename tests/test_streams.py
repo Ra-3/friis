@@ -116,6 +116,7 @@ async def test_a_watcher_gets_a_snapshot_then_each_event():
     assert feed.subscribers == 0
 
 
+@pytest.mark.load
 @pytest.mark.anyio
 async def test_a_slow_watcher_loses_events_but_never_slows_publishing():
     feed = OpsFeed(queue_size=3)
@@ -144,6 +145,7 @@ def test_the_slo_window_reports_nearest_rank_p95_and_forgets_old_traffic():
     assert feed.snapshot().requests == 0 and feed.snapshot().p95_ms is None
 
 
+@pytest.mark.load
 @pytest.mark.anyio
 async def test_events_published_from_many_threads_all_arrive():
     feed = OpsFeed(queue_size=5000)
@@ -278,6 +280,7 @@ def load_test_module() -> Any:
     return module
 
 
+@pytest.mark.load
 @pytest.mark.anyio
 async def test_a_load_smoke_run_has_no_errors_and_meets_the_latency_slo(live_server):
     load = load_test_module()

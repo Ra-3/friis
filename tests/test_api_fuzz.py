@@ -8,10 +8,13 @@ Depth: 25 requests per operation, 500 with FRIIS_TEST_DEPTH=deep (tests/conftest
 
 import os
 
+import pytest
 import schemathesis
 from hypothesis import HealthCheck, settings
 
 from friis.api.app import create_app
+
+pytestmark = pytest.mark.fuzz
 
 FUZZ_EXAMPLES = 500 if os.environ.get("FRIIS_TEST_DEPTH") == "deep" else 25
 

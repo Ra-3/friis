@@ -25,6 +25,20 @@ from friis.api.app import create_app
 from friis.db.migrate import migrate, seed
 
 DEPTH = os.environ.get("FRIIS_TEST_DEPTH", "quick")
+DB_FIXTURES = {"postgres_available", "database_url", "scratch_database", "clean_tickets", "pg_pool"}
+LIVE_FIXTURES = {"live_server", "server_for", "postgres_server"}
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Mark tests by what they need, so `-m "not db"` or `-m live` cannot miss one."""
+    for item in items:
+        used = set(getattr(item, "fixturenames", ()))
+        if used & DB_FIXTURES:
+            item.add_marker(pytest.mark.db)
+        if used & LIVE_FIXTURES:
+            item.add_marker(pytest.mark.live)
+
+
 settings.register_profile("quick", max_examples=100, deadline=None)
 settings.register_profile("deep", max_examples=3000, deadline=None)
 settings.load_profile(DEPTH)
@@ -76,14 +90,26 @@ def live_server() -> Iterator[LiveServer]:
 
 # ---- PostgreSQL ---------------------------------------------------------------------
 
-TEST_DATABASE_URL = os.environ.get(
+_BASE_TEST_DATABASE_URL = os.environ.get(
     "FRIIS_TEST_DATABASE_URL", "postgresql://localhost:5432/friis_test"
 )
+# Under pytest-xdist each worker gets its own databases (friis_test_gw0, …).
+_WORKER = os.environ.get("PYTEST_XDIST_WORKER", "")
 _scratch = itertools.count(1)
 
 
 def with_dbname(url: str, dbname: str) -> str:
     return make_conninfo(**{**conninfo_to_dict(url), "dbname": dbname})
+
+
+TEST_DATABASE_URL = (
+    with_dbname(
+        _BASE_TEST_DATABASE_URL,
+        f"{conninfo_to_dict(_BASE_TEST_DATABASE_URL)['dbname']}_{_WORKER}",
+    )
+    if _WORKER
+    else _BASE_TEST_DATABASE_URL
+)
 
 
 def recreate_database(url: str) -> str:
@@ -104,12 +130,14 @@ def postgres_available() -> None:
 
 
 @pytest.fixture(scope="session")
-def database_url(postgres_available: None) -> str:
-    """A fresh test database, migrated and seeded with the starter data."""
+def database_url(postgres_available: None) -> Iterator[str]:
+    """A fresh test database, migrated and seeded with the starter data; dropped after."""
     url = recreate_database(TEST_DATABASE_URL)
     migrate(url)
     seed(url)
-    return url
+    yield url
+    with psycopg.connect(with_dbname(url, "postgres"), autocommit=True) as admin:
+        admin.execute(f'DROP DATABASE IF EXISTS "{conninfo_to_dict(url)["dbname"]}" WITH (FORCE)')
 
 
 @pytest.fixture

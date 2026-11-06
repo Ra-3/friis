@@ -217,3 +217,11 @@ def test_the_reviewer_queue_is_bounded_newest_first(client):
     assert (
         client.get(f"{V1}/escalations", params={"limit": 201}, headers=REVIEWER).status_code == 422
     )
+
+
+def test_the_asgi_entry_point_builds_the_app():
+    from fastapi import FastAPI
+
+    from friis.api.main import app
+
+    assert isinstance(app, FastAPI) and app.title == "FRIIS API"

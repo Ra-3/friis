@@ -41,7 +41,7 @@ Examples: `feat(tools): add benchmark_compare`, `docs(blueprint): add ingestion 
 A task is done when:
 
 1. The code is reviewed and merged through a merge request.
-2. CI is green: ruff, mypy and pytest. Before a gate, the manual `pressure` job (`FRIIS_TEST_DEPTH=deep`) is green too.
+2. CI is green: lint, tests (random order, parallel, branch coverage at least 95%) and security. Before a gate, the nightly `pressure`, `load` and `mutation` jobs are green too ([Testing Framework](docs/testing.md)).
 3. New behaviour has tests; safety rules (escalation, no approvals, citations) have explicit tests.
 4. Docs are updated: README status, blueprint or an ADR when the design changes.
 5. The tracker task is marked Done with a link to the evidence.

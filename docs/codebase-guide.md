@@ -171,14 +171,16 @@ When the graph lands, only step 5 changes: `QueryService.events` yields the Lang
 
 | Gate | Command | Result today |
 | --- | --- | --- |
-| Tests | `uv run pytest -q` | 243 passed in about 18 s, 21 test files (database tests need PostgreSQL; skipped without it); `test_openapi.py` keeps `docs/openapi.json` and the Swagger examples true |
+| Tests | `uv run pytest -q` | 271 passed in about 18 s (10 s with `-n auto`), 22 test files, random order (database tests need PostgreSQL; skipped without it); `test_openapi.py` keeps `docs/openapi.json` and the Swagger examples true |
 | Property tests | `tests/test_properties.py` (Hypothesis) | 15 rules that must hold for every input: tiers, approvers, limits, routing, ranking, confidence, grounding |
 | API fuzzing | `tests/test_api_fuzz.py` (Schemathesis) | Requests generated from `/openapi.json`: no 500s, documented codes, types, schemas and headers |
 | Load and races | `tests/test_query_service.py` | 200 concurrent questions, 100 concurrent HTTP requests, 30 reviewers racing on one ticket |
 | Streams and load | `tests/test_streams.py` (a real uvicorn server) | SSE contents and failure, redaction, disconnects, a slow watcher, 1,600 events from 8 threads, metric labels, a 3 s load run that must meet SLO 4 with zero errors |
 | Load test | `uv run python scripts/load_test.py --users 50 --seconds 30` | Against a running server: 50 users reached about 530 requests/s, question P95 about 340 ms, zero errors (Nov 6, one worker, laptop) |
 | Deep run | `FRIIS_TEST_DEPTH=deep uv run pytest` (manual CI job `pressure`) | 3,000 cases per property, 500 requests per operation; about 40 s |
-| Coverage | `uv run --with pytest-cov pytest --cov=friis` | 96%; gaps: `tools/sql_query.py` (0%, needs a database), the 500 handler, the `/ready` failure branch |
+| Coverage | `uv run pytest -n auto --cov` | 98.7% with branches; CI fails under 95% |
+| Mutation | `uv run mutmut run && uv run python scripts/mutation_gate.py` | 553 of 564 planted bugs caught; 11 reviewed equivalents |
+| Security | `uv run bandit -q -r src`, `uv run pip-audit --skip-editable` | Clean |
 | Lint and format | `uv run ruff check .` and `ruff format --check` | Clean |
 | Types | `uv run mypy` | Strict, 38 files, clean |
 | Secrets | gitleaks in pre-commit | Clean |

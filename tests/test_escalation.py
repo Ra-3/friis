@@ -42,3 +42,19 @@ def test_thresholds_are_exclusive(facts):
 def test_override_of_flagged_asset_fires_both_triggers():
     # UC-10: "Proceed with investment despite escalation_flag = TRUE."
     assert fired(escalation_flag=True, override_requested=True) == ["E1", "E6"]
+
+
+# Added after mutation testing: E7 needs both conditions, not either.
+
+
+@pytest.mark.parametrize(
+    ("decision_requested", "has_current_assessment", "fires"),
+    [(True, False, True), (True, True, False), (False, False, False), (False, True, False)],
+)
+def test_e7_fires_only_for_a_decision_without_a_current_assessment(
+    decision_requested, has_current_assessment, fires
+):
+    hits = fired(
+        decision_requested=decision_requested, has_current_assessment=has_current_assessment
+    )
+    assert ("E7" in hits) == fires

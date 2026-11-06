@@ -157,7 +157,8 @@ def finish_openapi(app: FastAPI) -> None:
                                 merged |= entry
                             response["content"] = {PROBLEM_JSON: merged}
                         response["headers"] = RESPONSE_HEADERS
-        assert app.openapi_schema is not None
+        if app.openapi_schema is None:  # generate() always sets it
+            raise RuntimeError("OpenAPI schema was not generated")
         return app.openapi_schema
 
     app.openapi = openapi  # type: ignore[method-assign]

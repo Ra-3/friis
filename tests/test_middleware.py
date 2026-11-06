@@ -92,6 +92,7 @@ def test_an_error_mid_stream_is_logged_and_the_connection_closed(app, caplog):
     assert [r.request_id for r in records] == ["trace-stream"]  # type: ignore[attr-defined]
 
 
+@pytest.mark.load
 @pytest.mark.anyio
 async def test_100_concurrent_failures_each_keep_their_own_request_id(app):
     transport = httpx.ASGITransport(app=app)

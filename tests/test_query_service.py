@@ -133,6 +133,7 @@ async def test_the_api_fails_closed_when_the_stream_is_broken():
 # ---- Load and races -------------------------------------------------------------
 
 
+@pytest.mark.load
 async def test_200_concurrent_questions_each_get_their_own_ticket():
     repo = InMemoryEscalationRepository()
     service = QueryService(repo)
@@ -148,6 +149,7 @@ async def test_200_concurrent_questions_each_get_their_own_ticket():
     assert all(stored[f"r-{i}"] == q.question for i, q in enumerate(questions))
 
 
+@pytest.mark.load
 async def test_100_concurrent_http_requests_keep_their_own_request_ids():
     async with http_client(create_app()) as client:
         responses = await asyncio.gather(
@@ -170,6 +172,7 @@ async def test_100_concurrent_http_requests_keep_their_own_request_ids():
     )
 
 
+@pytest.mark.load
 async def test_racing_reviewers_record_exactly_one_decision():
     async with http_client(create_app()) as client:
         ask = await client.post(f"{V1}/queries", json={"question": "Approve the ETF?"})

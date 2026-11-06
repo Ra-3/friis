@@ -6,6 +6,7 @@ prints the smallest input that breaks the rule.
 
 from collections import defaultdict
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -23,6 +24,8 @@ from friis.schemas import Route
 from friis.tools.approval_route import approval_route
 from friis.tools.limit_check import Holding, limit_check
 from friis.tools.risk_tier import risk_tier
+
+pytestmark = pytest.mark.property
 
 POLICY = load_policy()
 CATEGORIES = [*POLICY["portfolio_categories"], *POLICY["category_aliases"]]

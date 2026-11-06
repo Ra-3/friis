@@ -29,7 +29,7 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | Escalation triggers E1–E9; ticket store in PostgreSQL (`FRIIS_TICKET_STORE=postgres`) or in memory for tests; audit log | Done, tested on a real database |
 | Agent budgets (steps, LLM calls, tool calls, tokens) in [`config/agents.yaml`](config/agents.yaml) | Done, tested; enforced by the graph from Sprint 5 |
 | Versioned prompts for every LLM call (A8 verifier, A2 v2 with entities) | Done, tested |
-| Deterministic building blocks: rules-then-model router, rank fusion + MMR + small-to-big + corrective grade, numeric grounding check, confidence formula, glossary query understanding | Done, tested (177 tests, including property tests and API fuzzing); wired into the graph in Sprint 5 |
+| Deterministic building blocks: rules-then-model router, rank fusion + MMR + small-to-big + corrective grade, numeric grounding check, confidence formula, glossary query understanding | Done, tested (271 tests: 98.7% branch coverage, 98.0% mutation score, property, model-based, fuzzing, chaos and load tests; see [Testing Framework](docs/testing.md)); wired into the graph in Sprint 5 |
 | Evaluation datasets: 120 golden + 230 evaluation items in Langfuse | Planned ([plan](docs/evaluation-datasets-plan.md)); built on go-ahead |
 | Streams and metrics: `POST /api/v1/queries/stream` (SSE), `GET /api/v1/ops/stream` (live operations feed, SSE), `GET /metrics` (Prometheus), `scripts/load_test.py` | Done, tested under load |
 | LLM: OpenAI gpt-5-mini for every LLM call ([ADR-004](docs/adr/ADR-004-llm-model.md)); only the question endpoints (`/queries`, `/queries/stream`) reach it ([API Reference §1.1](docs/api.md#11-which-endpoints-talk-to-the-llm)) | Decided; LLM client in Sprint 4 |
@@ -58,6 +58,8 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | [Codebase Guide](docs/codebase-guide.md) | Every Python file, how they import each other, startup and a request traced file by file, patterns, reviewer questions |
 | [Component Reference](docs/component-reference.md) | How each agent (A1–A8), service, tool, retrieval step and guardrail does its work, with real outputs from the code |
 | [ADRs](docs/adr) | ADR-001 orchestration and ADR-002 policy conflicts (drafts), ADR-003 API design, ADR-004 LLM model (gpt-5-mini), ADR-005 protocols (REST, SSE, gRPC, payment webhook), data kept to the minimum, cloud readiness |
+| [Mentor brief, Nov 6](docs/mentor-brief-2026-11-06.md) | Today's backend wiring in diagrams: plan progress, the system now, one question end to end, testing and CI, findings, decisions to confirm, demo script |
+| [Testing Framework](docs/testing.md) | The test layers (property, model-based, fuzzing, database, chaos, load, mutation, security), the gates CI enforces, how to run each, and what they have found |
 | [Code Review Log](docs/review-log.md) | Open review findings with reproductions (`tests/test_review_findings.py`), proposed fixes and decisions |
 | [Prompt Engineering Framework](docs/prompt-engineering.md) | Technique per LLM call, prompt anatomy, versioning, injection defence |
 | [Architecture page](docs/architecture/index.html) | Animated architecture and workflow, six question walkthroughs |

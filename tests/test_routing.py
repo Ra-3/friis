@@ -58,3 +58,43 @@ def test_documents_meeting_data_means_hybrid():
 def test_no_rule_and_no_model_label_fails_closed():
     decision = decide_route("What does tier 3 mean?", None)
     assert decision.route == Route.ESCALATION and decision.decided_by == "fail_closed"
+
+
+# Added after mutation testing: every branch states who decided and whether the
+# model agreed, because the confidence formula reads `agreed`.
+
+
+@pytest.mark.parametrize(
+    ("question", "model_route", "route", "decided_by", "agreed"),
+    [
+        (
+            "Proceed with investment despite escalation_flag = TRUE.",
+            Route.RAG,
+            Route.ESCALATION,
+            "rule",
+            True,
+        ),
+        ("What does the policy say about cash?", None, Route.ESCALATION, "fail_closed", False),
+        ("Show assets with risk_score above 70.", None, Route.SQL, "rule_floor", False),
+        ("What does the policy say about cash?", Route.RAG, Route.RAG, "model", True),
+        (
+            "Show assets with risk_score above 70.",
+            Route.MULTI_AGENT,
+            Route.MULTI_AGENT,
+            "model",
+            True,
+        ),
+        (
+            "Is the current portfolio allocation aligned with diversification rules?",
+            Route.RAG,
+            Route.HYBRID,
+            "rule_floor",
+            False,
+        ),
+    ],
+)
+def test_each_branch_records_who_decided_and_whether_the_model_agreed(
+    question, model_route, route, decided_by, agreed
+):
+    decision = decide_route(question, model_route)
+    assert (decision.route, decision.decided_by, decision.agreed) == (route, decided_by, agreed)

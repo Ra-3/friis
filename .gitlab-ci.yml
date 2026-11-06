@@ -8,7 +8,10 @@ cache:
     files: [uv.lock]
   paths: [.uv-cache]
 
-stages: [test]
+# Every push: lint, test (with coverage gate and reports), security.
+# Nightly (a pipeline schedule) or by hand: pressure, load, mutation.
+# docs/testing.md explains each layer and what a failure means.
+stages: [lint, test, security, pressure]
 
 # The database tests run against the image Compose and the cloud plan use. Each run
 # creates and drops its own databases (tests/conftest.py), so the role is a superuser.
@@ -16,39 +19,88 @@ stages: [test]
   services:
     - name: pgvector/pgvector:0.8.1-pg16
       alias: postgres
-  variables:
+  variables: &postgres_variables
     POSTGRES_USER: friis
     POSTGRES_PASSWORD: friis
     POSTGRES_DB: postgres
     FRIIS_TEST_DATABASE_URL: postgresql://friis:friis@postgres:5432/friis_test
 
+.nightly_or_manual: &nightly_or_manual
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - when: manual
+      allow_failure: true
+
 lint:
-  stage: test
+  stage: lint
   script:
     - uv sync --frozen
     - uv run ruff check .
-    - uv run ruff format --check src tests ui
+    - uv run ruff format --check .
     - uv run mypy
 
+# All tests in random order across CPU cores, branch coverage gated at 95%
+# (pyproject.toml), JUnit and Cobertura reports shown on the merge request.
 test:
   stage: test
   <<: *postgres
   script:
     - uv sync --frozen
-    - uv run pytest
+    - >
+      uv run pytest -n auto --cov --cov-report=term --cov-report=xml:coverage.xml
+      --junitxml=report.xml
+  coverage: '/^TOTAL.*\s(\d+(?:\.\d+)?)%$/'
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
 
-# The long hunt: 3,000 generated cases per property test and 500 generated
-# requests per API operation. Run it from the pipeline page before a gate.
+# Static analysis of our code, and known vulnerabilities in every dependency.
+security:
+  stage: security
+  needs: []
+  script:
+    - uv sync --frozen
+    - uv run bandit -q -r src
+    - uv run pip-audit --skip-editable --progress-spinner off
+
+# The long hunt: 3,000 generated cases per property, 500 generated requests per
+# API operation, 1,000 state-machine runs.
 pressure:
-  stage: test
-  when: manual
-  <<: *postgres
+  stage: pressure
+  <<: [*postgres, *nightly_or_manual]
   variables:
-    POSTGRES_USER: friis
-    POSTGRES_PASSWORD: friis
-    POSTGRES_DB: postgres
-    FRIIS_TEST_DATABASE_URL: postgresql://friis:friis@postgres:5432/friis_test
+    <<: *postgres_variables
     FRIIS_TEST_DEPTH: deep
   script:
     - uv sync --frozen
-    - uv run pytest
+    - uv run pytest -n auto
+
+# 50 users for 60 s against a real server on PostgreSQL; fails on any 5xx or a
+# question P95 above the 3 s SLO.
+load:
+  stage: pressure
+  <<: [*postgres, *nightly_or_manual]
+  variables:
+    <<: *postgres_variables
+    FRIIS_DATABASE_URL: postgresql://friis:friis@postgres:5432/postgres
+    FRIIS_TICKET_STORE: postgres
+  script:
+    - uv sync --frozen
+    - uv run python -m friis.db migrate seed
+    - uv run uvicorn friis.api.main:app --port 8000 --log-level warning &
+    - timeout 30 sh -c 'until uv run python -c "import urllib.request as u; u.urlopen(\"http://localhost:8000/ready\")"; do sleep 1; done'
+    - uv run python scripts/load_test.py --url http://localhost:8000 --users 50 --seconds 60
+
+# Planted bugs in the money and safety logic; any survivor that is not a reviewed
+# equivalent fails (scripts/mutation_gate.py).
+mutation:
+  stage: pressure
+  <<: *nightly_or_manual
+  script:
+    - uv sync --frozen
+    - uv run mutmut run
+    - uv run python scripts/mutation_gate.py

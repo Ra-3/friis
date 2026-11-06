@@ -11,3 +11,8 @@ finance_capstone_data.sql
 # Office lock files (the tracker is often open in Excel)
 ~$*
 .hypothesis/
+mutants/
+.coverage
+.coverage.*
+coverage.xml
+report.xml

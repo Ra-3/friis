@@ -607,7 +607,7 @@ stateDiagram-v2
 
 | Item | Where | State |
 | --- | --- | --- |
-| Run tests and checks | `uv run pytest` · `uv run ruff check .` · `uv run mypy` | Green (243 tests; `FRIIS_TEST_DEPTH=deep` for the long hunt) |
+| Run tests and checks | `uv run pytest` · `uv run ruff check .` · `uv run mypy` | Green (271 tests, branch coverage 98.7%, mutation score 98.0%; [Testing Framework](testing.md); `FRIIS_TEST_DEPTH=deep` for the long hunt) |
 | Change routing rules | `src/friis/orchestration/routing.py` | Tests replay every golden query's route |
 | Change the glossary | `config/glossary.yaml` | Loaded at start-up and by `/ready`; tests check expansions |
 | Prepare the database | `uv run python -m friis.db migrate seed` | Migrations applied once each; seed only into an empty database |

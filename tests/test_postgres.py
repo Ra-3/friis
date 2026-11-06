@@ -98,6 +98,7 @@ def test_a_failing_migration_leaves_nothing_behind(scratch_database, tmp_path):
     assert migrate(scratch_database, directory) == ["0002_broken"]
 
 
+@pytest.mark.load
 def test_replicas_starting_together_apply_each_migration_once(scratch_database):
     applied: list[str] = []
     errors: list[BaseException] = []
@@ -146,7 +147,7 @@ def test_the_seed_loads_once_and_moves_the_id_sequences(scratch_database):
 # ---- The ticket store: one contract, two implementations --------------------------------
 
 
-@pytest.fixture(params=["memory", "postgres"])
+@pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.db)])
 def store(request: pytest.FixtureRequest) -> EscalationRepository:
     if request.param == "memory":
         return InMemoryEscalationRepository()
@@ -200,6 +201,7 @@ async def test_an_unknown_or_malformed_id_is_not_found(store, ticket_id):
 # ---- Postgres under pressure --------------------------------------------------------------
 
 
+@pytest.mark.load
 @pytest.mark.anyio
 async def test_reviewers_on_two_replicas_racing_record_one_decision(pg_pool, clean_tickets):
     second_replica = AsyncConnectionPool(clean_tickets, min_size=1, max_size=10, open=False)
@@ -231,6 +233,7 @@ async def test_reviewers_on_two_replicas_racing_record_one_decision(pg_pool, cle
     assert audit == (1,)  # the losers wrote nothing
 
 
+@pytest.mark.load
 @pytest.mark.anyio
 async def test_500_concurrent_tickets_through_10_connections(pg_pool):
     store = PostgresEscalationRepository(pg_pool)
@@ -322,6 +325,7 @@ def test_ready_checks_the_database_and_its_migrations(database_url, scratch_data
     assert unmigrated.json()["checks"]["database"].startswith("failed")
 
 
+@pytest.mark.chaos
 def test_a_database_outage_is_a_503_to_retry_and_liveness_stays_up():
     down = postgres_settings("postgresql://friis@127.0.0.1:1/friis", db_wait_timeout_s=0.5)
     with TestClient(create_app(down)) as client:
@@ -388,6 +392,7 @@ async def test_parameters_are_bound_never_spliced(pg_pool):
     assert still_there is not None and still_there[0] >= 4
 
 
+@pytest.mark.chaos
 @pytest.mark.anyio
 async def test_a_slow_query_is_cut_off_by_the_statement_timeout(clean_tickets, monkeypatch):
     monkeypatch.setitem(sql_module.TEMPLATES, "slow", ("portfolios", "SELECT pg_sleep(5)"))
@@ -407,7 +412,7 @@ async def test_an_unknown_template_is_refused_before_the_database(pg_pool):
             await sql_query("DROP TABLE portfolios", {}, conn)
 
 
-@pytest.mark.parametrize("store_name", ["memory", "postgres"])
+@pytest.mark.parametrize("store_name", ["memory", pytest.param("postgres", marks=pytest.mark.db)])
 @pytest.mark.parametrize("bad", ["nul \u0000 byte", "lone \ud800 surrogate", "bell \x07"])
 def test_unstorable_text_is_a_422_on_every_store(store_name, bad, request):
     # Found by fuzzing on Postgres: NUL used to reach the database and become a 500.
@@ -458,6 +463,7 @@ def postgres_api(postgres_server):
 postgres_schema = schemathesis.pytest.from_fixture("postgres_api")
 
 
+@pytest.mark.fuzz
 @postgres_schema.parametrize()
 @settings(
     max_examples=500 if os.environ.get("FRIIS_TEST_DEPTH") == "deep" else 25,
@@ -468,6 +474,7 @@ def test_every_operation_honours_its_contract_on_postgres(case):
     case.call_and_validate()
 
 
+@pytest.mark.load
 @pytest.mark.anyio
 async def test_a_load_run_on_postgres_has_no_errors_and_meets_the_slo(postgres_server):
     path = Path(__file__).resolve().parents[1] / "scripts" / "load_test.py"
@@ -480,3 +487,73 @@ async def test_a_load_run_on_postgres_has_no_errors_and_meets_the_slo(postgres_s
     assert report.requests > 100
     assert not any(report.errors.values()), dict(report.errors)
     assert report.percentile("askQuestion", 95) < 3000  # SLO 4, now with a database write
+
+
+def test_the_db_command_line_migrates_reports_and_seeds(scratch_database, monkeypatch, capsys):
+    from friis.db.__main__ import main as cli
+    from friis.settings import get_settings
+
+    monkeypatch.setenv("FRIIS_DATABASE_URL", scratch_database)
+    get_settings.cache_clear()
+    try:
+        assert cli(["status", "migrate", "status", "seed", "seed"]) == 0
+        assert cli(["drop-everything"]) == 2
+    finally:
+        get_settings.cache_clear()
+    lines = capsys.readouterr()
+    assert lines.out.splitlines() == [
+        "pending: 0001_core_schema",
+        "applied: 0001_core_schema",
+        "pending: none (up to date)",
+        "seeded",
+        "not seeded: the database already holds data",
+    ]
+    assert "unknown command 'drop-everything'" in lines.err
+
+
+# ---- Chaos: the database is up but cannot serve ------------------------------------------
+
+
+@pytest.mark.chaos
+def test_a_locked_table_is_a_fast_503_not_a_hang(clean_tickets):
+    # Another session holds the tickets table (a stuck migration, a long batch job).
+    settings = postgres_settings(clean_tickets, db_statement_timeout_ms=300)
+    with psycopg.connect(clean_tickets) as locker:
+        locker.execute("LOCK TABLE escalations IN ACCESS EXCLUSIVE MODE")
+        with TestClient(create_app(settings)) as client:
+            started = time.perf_counter()
+            asked = client.post(f"{V1}/queries", json={"question": "Approve the ETF?"})
+            listed = client.get(f"{V1}/escalations", headers=REVIEWER)
+            elapsed = time.perf_counter() - started
+            tools = client.post(f"{V1}/tools/risk-tier", json={"score": 78})
+        locker.rollback()
+    assert (asked.status_code, listed.status_code) == (503, 503)
+    assert asked.headers["Retry-After"] == "5"
+    assert elapsed < 2  # two statement timeouts of 0.3 s, not a hang
+    assert tools.status_code == 200  # the database-free routes keep working
+
+
+@pytest.mark.chaos
+@pytest.mark.anyio
+async def test_an_exhausted_pool_answers_503_within_the_wait_limit(clean_tickets, server_for):
+    # One connection, held by a request stuck behind a lock; the next request must not
+    # queue until the client gives up: it waits at most db_wait_timeout_s, then 503.
+    settings = postgres_settings(
+        clean_tickets,
+        db_pool_min=1,
+        db_pool_max=1,
+        db_wait_timeout_s=0.3,
+        db_statement_timeout_ms=3000,
+    )
+    with psycopg.connect(clean_tickets) as locker, server_for(create_app(settings)) as live:
+        locker.execute("LOCK TABLE escalations IN ACCESS EXCLUSIVE MODE")
+        async with httpx.AsyncClient(base_url=live.url, timeout=10) as client:
+            stuck = asyncio.create_task(client.post(f"{V1}/queries", json={"question": "First?"}))
+            await asyncio.sleep(0.2)  # let the first request take the only connection
+            started = time.perf_counter()
+            second = await client.post(f"{V1}/queries", json={"question": "Second?"})
+            waited = time.perf_counter() - started
+            locker.rollback()  # release: the first request now completes
+            first = await stuck
+    assert second.status_code == 503 and waited < 1.5
+    assert first.status_code == 200

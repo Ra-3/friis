@@ -53,3 +53,25 @@ def test_a_sector_at_exactly_its_limit_passes_despite_float_drift():
     tech = next(r for r in limit_check("High", holdings) if r.check == "sector")
     assert tech.actual_pct == 25.0
     assert tech.passed and not tech.sources_disagree
+
+
+# Added after mutation testing.
+
+
+def test_an_unknown_category_is_named_in_the_error():
+    holding = Holding(asset_name="A", sector="Energy", allocation_pct=1.0)
+    with pytest.raises(ValueError, match="unknown portfolio risk category: Aggressive"):
+        limit_check("Aggressive", [holding])
+
+
+def test_the_policy_it_is_given_sets_the_tier_cap_too():
+    import copy
+
+    from friis.policy import load_policy
+
+    policy = copy.deepcopy(load_policy())
+    for tier in policy["risk_tiers"]["tiers"]:
+        tier["max_position_pct"] = 1.5
+    holding = Holding(asset_name="A", sector="Energy", allocation_pct=1.0, risk_score=45)
+    single = limit_check("High", [holding], policy)[0]
+    assert 1.5 in [limit.limit_pct for limit in single.limits]
