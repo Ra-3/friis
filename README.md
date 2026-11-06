@@ -94,7 +94,16 @@ tests/
 
 ## Quickstart
 
-Requires [uv](https://docs.astral.sh/uv/) and Docker.
+To try the endpoints in Swagger, one command:
+
+```bash
+./start.sh             # PostgreSQL if it answers, otherwise tickets in memory; opens http://localhost:8000/docs
+./start.sh --memory    # no database
+```
+
+Swagger marks what is still to be completed: those endpoints answer 501 Not Implemented and name the step that builds them. With the server running, `uv run python scripts/smoke_test.py` calls every endpoint once ([Backend, Swagger and smoke test](docs/smoke-test.md)).
+
+For development, requires [uv](https://docs.astral.sh/uv/) and Docker.
 
 ```bash
 cp .env.example .env                         # add OPENAI_API_KEY for gpt-5-mini (used from Sprint 5)

@@ -45,7 +45,7 @@ test:
   stage: test
   <<: *postgres
   script:
-    - uv sync --frozen
+    - uv sync --frozen --extra ui
     - >
       uv run pytest -n auto --cov --cov-report=term --cov-report=xml:coverage.xml
       --junitxml=report.xml
@@ -76,7 +76,7 @@ pressure:
     <<: *postgres_variables
     FRIIS_TEST_DEPTH: deep
   script:
-    - uv sync --frozen
+    - uv sync --frozen --extra ui
     - uv run pytest -n auto
 
 # 50 users for 60 s against a real server on PostgreSQL; fails on any 5xx or a

@@ -20,8 +20,11 @@ FUZZ_EXAMPLES = 500 if os.environ.get("FRIIS_TEST_DEPTH") == "deep" else 25
 
 # The operations feed runs until the client leaves, so a generated reviewer role would
 # hang the run; tests/test_streams.py covers it instead.
-schema = schemathesis.openapi.from_asgi("/openapi.json", create_app()).exclude(
-    path="/api/v1/ops/stream"
+# Endpoints still to be completed answer 501 by design; tests/test_api.py covers them.
+schema = (
+    schemathesis.openapi.from_asgi("/openapi.json", create_app())
+    .exclude(path="/api/v1/ops/stream")
+    .exclude(tag="to be completed")
 )
 
 

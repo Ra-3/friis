@@ -1,0 +1,291 @@
+"""Smoke test: call every FRIIS endpoint once against a running server.
+
+    ./start.sh                                   # one terminal: the API and Swagger
+    uv run python scripts/smoke_test.py          # another: default http://localhost:8000
+    uv run python scripts/smoke_test.py --url http://localhost:8001
+
+Every operation in the server's /openapi.json must have a check in CHECKS. A new
+endpoint therefore fails the smoke test until someone adds its check: that is the
+provision for enhancements. Endpoints still to be completed (login, payments,
+ingestion, history) must answer 501; when one is built, its check changes to the
+real expectation. Requests reuse the examples Swagger shows (friis.api.examples).
+"""
+
+import argparse
+import json
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx
+
+from friis.api import examples
+
+V1 = "/api/v1"
+REVIEWER = "risk_manager"
+ANALYST = "portfolio_manager"
+
+
+@dataclass
+class Context:
+    """Values one check hands to the next (the ticket the question opened)."""
+
+    ticket_id: str = ""
+
+
+Verify = Callable[[httpx.Response, Context], str | None]  # a problem, or None if fine
+
+
+@dataclass
+class Check:
+    operation_id: str
+    method: str
+    path: str  # may contain {ticket_id}
+    expect: int
+    role: str | None = None
+    body: Any = None
+    params: dict[str, Any] = field(default_factory=dict)
+    verify: Verify | None = None
+    stream: str | None = None  # "whole": read to the end; "first": read one event
+
+
+def _json_has(*keys: str) -> Verify:
+    def verify(response: httpx.Response, _: Context) -> str | None:
+        missing = [k for k in keys if k not in response.json()]
+        return f"missing {missing}" if missing else None
+
+    return verify
+
+
+def _keep_ticket(response: httpx.Response, ctx: Context) -> str | None:
+    ctx.ticket_id = response.json()["escalation"]["ticket_id"]
+    return None if ctx.ticket_id else "no ticket_id"
+
+
+def _events(text: str) -> list[dict[str, Any]]:
+    return [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
+
+
+def _answer_stream(response: httpx.Response, _: Context) -> str | None:
+    kinds = [e["type"] for e in _events(response.text)]
+    return None if kinds and kinds[-1] == "answered" else f"stream ended with {kinds[-1:]}"
+
+
+def _ops_stream(response: httpx.Response, _: Context) -> str | None:
+    kinds = [e["kind"] for e in _events(response.text)]
+    return None if kinds == ["slo"] else f"first event was {kinds}"
+
+
+def _not_yet(response: httpx.Response, _: Context) -> str | None:
+    detail = response.json().get("detail", "")
+    return None if "to be completed" in detail else f"unexpected detail: {detail}"
+
+
+def _text(needle: str) -> Verify:
+    return lambda response, _: None if needle in response.text else f"no {needle!r}"
+
+
+def _equals(key: str, value: Any) -> Verify:
+    def verify(response: httpx.Response, _: Context) -> str | None:
+        got = response.json().get(key)
+        return None if got == value else f"{key} = {got!r}, expected {value!r}"
+
+    return verify
+
+
+def _length(n: int) -> Verify:
+    return lambda response, _: None if len(response.json()) == n else "wrong length"
+
+
+def _example(table: dict[str, Any]) -> Any:
+    return next(iter(table.values()))["value"]
+
+
+# In run order: probes, reference data, tools, the question and its ticket, streams,
+# metrics, then the endpoints still to be completed.
+CHECKS = [
+    Check("getHealth", "GET", "/health", 200, verify=_equals("status", "ok")),
+    Check("getReadiness", "GET", "/ready", 200, verify=_equals("status", "ready")),
+    Check("getVersion", "GET", f"{V1}/version", 200, verify=_json_has("version")),
+    Check("getPolicyLimits", "GET", f"{V1}/policy/limits", 200, verify=_json_has("risk_tiers")),
+    Check(
+        "listEscalationTriggers", "GET", f"{V1}/policy/escalation-triggers", 200, verify=_length(9)
+    ),
+    Check(
+        "computeRiskTier",
+        "POST",
+        f"{V1}/tools/risk-tier",
+        200,
+        body=_example(examples.RISK_TIER_REQUEST),
+        verify=_equals("tier", 4),
+    ),
+    Check(
+        "checkLimits",
+        "POST",
+        f"{V1}/tools/limit-check",
+        200,
+        body=_example(examples.LIMIT_CHECK_REQUEST),
+        verify=_length(3),
+    ),
+    Check(
+        "findApprovalRoute",
+        "POST",
+        f"{V1}/tools/approval-route",
+        200,
+        body=_example(examples.APPROVAL_ROUTE_REQUEST),
+        verify=_equals("level", 4),
+    ),
+    Check(
+        "askQuestion",
+        "POST",
+        f"{V1}/queries",
+        200,
+        role=ANALYST,
+        body=_example(examples.QUERY_REQUEST),
+        verify=_keep_ticket,
+    ),
+    Check("listEscalations", "GET", f"{V1}/escalations", 200, role=REVIEWER, params={"limit": 5}),
+    Check(
+        "getEscalation",
+        "GET",
+        f"{V1}/escalations/{{ticket_id}}",
+        200,
+        role=REVIEWER,
+        verify=_equals("status", "pending"),
+    ),
+    Check(
+        "decideEscalation",
+        "POST",
+        f"{V1}/escalations/{{ticket_id}}/decision",
+        200,
+        role=REVIEWER,
+        body=_example(examples.DECISION_REQUEST),
+        verify=_equals("status", "rejected"),
+    ),
+    Check(
+        "askQuestionStreaming",
+        "POST",
+        f"{V1}/queries/stream",
+        200,
+        role=ANALYST,
+        body=_example(examples.QUERY_REQUEST),
+        stream="whole",
+        verify=_answer_stream,
+    ),
+    Check(
+        "streamOperations",
+        "GET",
+        f"{V1}/ops/stream",
+        200,
+        role=REVIEWER,
+        stream="first",
+        verify=_ops_stream,
+    ),
+    Check("getMetrics", "GET", "/metrics", 200, verify=_text("friis_http_requests_total")),
+    # To be completed: each must say so with a 501 until its step lands.
+    Check("issueToken", "POST", f"{V1}/auth/token", 501, verify=_not_yet),
+    Check("getThread", "GET", f"{V1}/threads/smoke-thread", 501, verify=_not_yet),
+    Check("startIngestion", "POST", f"{V1}/ingestions", 501, verify=_not_yet),
+    Check("receivePaymentWebhook", "POST", f"{V1}/payments/webhook", 501, verify=_not_yet),
+]
+
+# Rules that hold across endpoints; not tied to one operation.
+GUARDS = [
+    Check("guard: tickets need a reviewer", "GET", f"{V1}/escalations", 403, role=ANALYST),
+    Check(
+        "guard: a ticket is decided once",
+        "POST",
+        f"{V1}/escalations/{{ticket_id}}/decision",
+        409,
+        role=REVIEWER,
+        body=_example(examples.DECISION_REQUEST),
+    ),
+    Check("guard: bad input is a 422", "POST", f"{V1}/tools/risk-tier", 422, body={"score": 101}),
+    Check("guard: unknown paths are a 404", "GET", f"{V1}/no-such-endpoint", 404),
+]
+
+
+@dataclass
+class Result:
+    name: str
+    method: str
+    path: str
+    status: int | None
+    ms: float
+    problem: str | None
+
+
+def _call(client: httpx.Client, check: Check, ctx: Context) -> Result:
+    path = check.path.format(ticket_id=ctx.ticket_id)
+    headers = {"X-Request-ID": "smoke-test"}
+    if check.role:
+        headers["X-FRIIS-Role"] = check.role
+    started = time.perf_counter()
+    try:
+        with client.stream(
+            check.method, path, headers=headers, params=check.params, json=check.body
+        ) as response:
+            if check.stream == "first":
+                text = ""
+                for line in response.iter_lines():
+                    text += line + "\n"
+                    if line.startswith("data: "):
+                        break
+            else:
+                text = response.read().decode()
+    except httpx.HTTPError as exc:
+        return Result(check.operation_id, check.method, path, None, 0.0, type(exc).__name__)
+    ms = (time.perf_counter() - started) * 1000
+    replay = httpx.Response(response.status_code, headers=response.headers, text=text)
+    problem = None
+    if response.status_code != check.expect:
+        problem = f"status {response.status_code}, expected {check.expect}"
+    elif "x-request-id" not in response.headers:
+        problem = "no X-Request-ID header"
+    elif check.verify:
+        problem = check.verify(replay, ctx)
+    return Result(check.operation_id, check.method, path, response.status_code, ms, problem)
+
+
+def run(base_url: str) -> tuple[list[Result], list[str]]:
+    """Every check, plus the coverage problems: operations without a check, or checks
+    for operations the server no longer has."""
+    with httpx.Client(base_url=base_url, timeout=10) as client:
+        spec = client.get("/openapi.json").json()
+        ctx = Context()
+        results = [_call(client, check, ctx) for check in CHECKS + GUARDS]
+    served = {op["operationId"] for ops in spec["paths"].values() for op in ops.values()}
+    checked = {c.operation_id for c in CHECKS}
+    coverage = [f"no smoke check for operation {o}" for o in sorted(served - checked)]
+    coverage += [f"check for unknown operation {o}" for o in sorted(checked - served)]
+    return results, coverage
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--url", default="http://localhost:8000")
+    args = parser.parse_args()
+    try:
+        results, coverage = run(args.url)
+    except httpx.ConnectError:
+        print(f"No FRIIS API at {args.url}. Start it with ./start.sh", file=sys.stderr)
+        return 2
+    for r in results:
+        mark = "PASS" if r.problem is None else "FAIL"
+        status = r.status if r.status is not None else "---"
+        line = f"{mark}  {status}  {r.ms:7.1f} ms  {r.method:5} {r.path}"
+        print(f"{line:<78}  {r.name}" + (f"\n      -> {r.problem}" if r.problem else ""))
+    for problem in coverage:
+        print(f"FAIL  {problem}")
+    passed = sum(r.problem is None for r in results)
+    print(
+        f"\n{passed} of {len(results)} calls passed; {len(CHECKS)} operations checked"
+        + (f"; {len(coverage)} coverage problem(s)" if coverage else "")
+    )
+    return 0 if passed == len(results) and not coverage else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

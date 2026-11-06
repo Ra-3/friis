@@ -21,7 +21,7 @@ router = APIRouter(prefix="/queries", tags=["queries"])
 @router.post(
     "",
     operation_id="askQuestion",
-    summary="Ask a portfolio-risk or policy question",
+    summary="Ask a portfolio-risk or policy question (answers to be completed: step 12)",
     description=(
         "Returns a cited answer with route, risk level, confidence and data provenance. "
         "Any trigger E1-E9 sets escalation.required and opens a ticket. Until the agent "
@@ -46,7 +46,7 @@ async def create_query(
 @router.post(
     "/stream",
     operation_id="askQuestionStreaming",
-    summary="Ask a question and watch the run (SSE)",
+    summary="Ask a question and watch the run, SSE (answers to be completed: step 12)",
     description=(
         "The same run as `askQuestion`, sent as server-sent events while it happens: one "
         "JSON event per `data:` line, numbered by `seq` and told apart by `type` "

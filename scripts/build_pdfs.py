@@ -37,6 +37,7 @@ DOCS = [
     (["docs/component-reference.md"], "FRIIS_Component_Reference.pdf"),
     (["docs/review-log.md"], "FRIIS_Code_Review_Log.pdf"),
     (["docs/testing.md"], "FRIIS_Testing_Framework.pdf"),
+    (["docs/smoke-test.md"], "FRIIS_Smoke_Test.pdf"),
     (["docs/mentor-brief-2026-11-06.md"], "FRIIS_Mentor_Brief_2026-11-06.pdf"),
     (["docs/prompt-engineering.md"], "FRIIS_Prompt_Engineering.pdf"),
     (["docs/evaluation-datasets-plan.md"], "FRIIS_Evaluation_Datasets_Plan.pdf"),

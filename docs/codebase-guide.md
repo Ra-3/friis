@@ -20,6 +20,7 @@ Today FRIIS is a working FastAPI service with deterministic domain code behind i
 | `api/routers/tools.py` | Interface | The three deterministic tools over HTTP | Live | `test_api.py` |
 | `api/routers/policy.py` | Interface | Read-only policy limits and triggers | Live | `test_api.py` |
 | `api/routers/health.py` | Interface | `/health`, `/ready`, `/api/v1/version`, `/metrics` (Prometheus) | Live | `test_api.py`, `test_streams.py` |
+| `api/routers/planned.py` | Interface | Endpoints still to be completed: in Swagger under *to be completed*, each answers 501 and names its step | Live | `test_api.py` |
 | `api/routers/ops.py` | Interface | `GET /api/v1/ops/stream`: the operations feed as SSE (reviewers) | Live | `test_streams.py` |
 | `observability/metrics.py` | Infrastructure | Prometheus counters and histograms, one registry per app, route-template labels | Live | `test_streams.py` |
 | `observability/ops_feed.py` | Infrastructure | The operations feed (bounded queue per watcher, 60 s SLO window, redaction) and the ticket repository wrapper that reports to it | Live | `test_streams.py` |

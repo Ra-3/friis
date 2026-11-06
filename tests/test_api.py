@@ -225,3 +225,34 @@ def test_the_asgi_entry_point_builds_the_app():
     from friis.api.main import app
 
     assert isinstance(app, FastAPI) and app.title == "FRIIS API"
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "step"),
+    [
+        ("POST", f"{V1}/auth/token", "step 6"),
+        ("GET", f"{V1}/threads/t-1", "step 12"),
+        ("POST", f"{V1}/ingestions", "step 9"),
+        ("POST", f"{V1}/payments/webhook", "step 7"),
+    ],
+)
+def test_endpoints_still_to_be_completed_say_so_with_a_501(client, method, path, step):
+    response = client.request(method, path, headers={"X-Request-ID": "planned-1"})
+    assert response.status_code == 501
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.headers["X-Request-ID"] == "planned-1"
+    assert f"to be completed in {step}" in response.json()["detail"]
+
+
+def test_swagger_marks_what_is_still_to_be_completed(client):
+    spec = client.get("/openapi.json").json()
+    assert "To be completed" in spec["info"]["description"]
+    planned = [
+        op
+        for ops in spec["paths"].values()
+        for op in ops.values()
+        if "to be completed" in op.get("tags", [])
+    ]
+    assert len(planned) == 4
+    assert all(op["summary"].startswith("To be completed (step") for op in planned)
+    assert "to be completed" in spec["paths"][f"{V1}/queries"]["post"]["summary"]

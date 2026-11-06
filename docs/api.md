@@ -24,7 +24,7 @@ Every endpoint is a FastAPI route defined in `src/friis/api/routers/`. The other
 | D. Policy reference | `GET /api/v1/policy/limits`, `GET /api/v1/policy/escalation-triggers` | Nothing: returns configuration with source clauses | `routers/policy` → `policy` | UI, reviewers, auditors | No LLM. Reads `config/policy_limits.yaml` |
 | E. Operations | `GET /health`, `GET /ready`, `GET /api/v1/version`, `GET /metrics` (Prometheus) | Nothing: reports service state | `routers/health` → config loaders | Container orchestrator probes, monitoring | No LLM, no database |
 | F. Live operations | `GET /api/v1/ops/stream` (SSE) | Nothing: a redacted view of this replica's requests, tickets and SLO numbers | `routers/ops` → `observability/ops_feed` | Reviewers watching the system | No LLM, no database |
-| G. Planned | `POST /api/v1/auth/token` (step 5, ADR-005), `GET /api/v1/threads/{thread_id}` (Sprint 4), `POST /api/v1/ingestions` (step 9) | Login, conversation history, re-ingesting the PDFs | Not built | | No LLM; `/ingestions` will call the embedding model, not gpt-5-mini |
+| G. To be completed | `POST /api/v1/auth/token` (step 6), `GET /api/v1/threads/{thread_id}` (step 12), `POST /api/v1/ingestions` (step 9), `POST /api/v1/payments/webhook` (step 7) | Login, conversation history, re-ingesting the PDFs, payment notifications | `routers/planned`: in Swagger under *to be completed*; each answers 501 Not Implemented and names its step | | No LLM; `/ingestions` will call the embedding model, not gpt-5-mini |
 
 Every request passes the same chain before its router runs: `RequestContextMiddleware` (request ID, timing) → CORS → validation against the Pydantic model; errors leave through `api/errors.py` as RFC 9457 problem JSON. The [Codebase Guide](codebase-guide.md#4-a-request-file-by-file) traces `POST /queries` through each file.
 
@@ -115,9 +115,10 @@ All business endpoints sit under `/api/v1`. Probes sit at the root so orchestrat
 | 13 | GET | `/metrics` | Prometheus metrics: requests, latency, errors, escalations, decisions | internal scraper | 200 text | none | Live |
 | 14 | POST | `/api/v1/queries/stream` | The same run as row 4, as server-sent events while it happens | any role | 200 `text/event-stream` | 400, 422 | Live |
 | 15 | GET | `/api/v1/ops/stream` | Live operations feed (SSE): requests, tickets, SLO numbers, redacted | reviewer roles | 200 `text/event-stream` | 403, 422 | Live |
-| 16 | POST | `/api/v1/auth/token` | Log in; JWT with role claim | anyone | 200 token | 401 | Planned, step 6 (ADR-005) |
-| 17 | GET | `/api/v1/threads/{thread_id}` | Conversation history for a thread | owner, reviewers | 200 thread | 403, 404 | Planned |
-| 18 | POST | `/api/v1/ingestions` | Re-ingest the policy PDFs (admin) | admin | 202 job | 403 | Planned, step 9 |
+| 16 | POST | `/api/v1/auth/token` | Log in; JWT with role claim | anyone | 200 token | 401 | To be completed, step 6 (501 until then) |
+| 17 | GET | `/api/v1/threads/{thread_id}` | Conversation history for a thread | owner, reviewers | 200 thread | 403, 404 | To be completed, step 12 (501 until then) |
+| 18 | POST | `/api/v1/ingestions` | Re-ingest the policy PDFs (admin) | admin | 202 job | 403 | To be completed, step 9 (501 until then) |
+| 19 | POST | `/api/v1/payments/webhook` | The payment provider's signed notifications (ADR-005) | the provider | 200 | 400, 401 | To be completed, step 7 (501 until then) |
 
 Reviewer roles are `risk_manager`, `compliance_officer` and `cio` (DOC-003 §4–5, DOC-007 §3–4). The tool endpoints call the same functions the agents call, so a reviewer can re-check any number in an answer.
 
@@ -227,7 +228,7 @@ Each decision below is how the API works today or what is proposed. Tick one box
 
 | # | Decision | Proposal | Why | Alternative | Mentor decision |
 | --- | --- | --- | --- | --- | --- |
-| M1 | Endpoint set | The 15 live endpoints in groups A–F above; the 3 in group G are planned | Keeps the query contract stable while the graph is built behind it | Fewer endpoints: only `/queries` and probes | [ ] Approve [ ] Change |
+| M1 | Endpoint set | The 15 live endpoints in groups A–F above; the 4 in group G are to be completed (they answer 501) | Keeps the query contract stable while the graph is built behind it | Fewer endpoints: only `/queries` and probes | [ ] Approve [ ] Change |
 | M2 | One query endpoint, one response | `POST /api/v1/queries` returns the whole answer in one JSON response; streaming to the UI comes in Sprint 7 | One contract for the UI and the evaluation harness | Server-sent events from the start | [ ] Approve [ ] Change |
 | M3 | Caller role until JWT login (step 5, ADR-005) | `X-FRIIS-Role` header, defaulting to Portfolio Manager, local and staging only (review CR-06) | Lets the UI and tests exercise roles before login exists | JWT now | [ ] Approve [ ] Change |
 | M4 | Who may decide a ticket | Risk Manager, Compliance Officer or CIO. Proposed addition: nobody decides a ticket they raised, and the decider's role must match the ticket's assignee (review CR-02) | Four-eyes principle, DOC-003 §4 | Any reviewer decides any ticket (current behaviour) | [ ] Approve [ ] Change |

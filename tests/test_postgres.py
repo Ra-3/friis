@@ -455,12 +455,15 @@ def postgres_server(database_url, server_for):
 
 @pytest.fixture
 def postgres_api(postgres_server):
-    return schemathesis.openapi.from_url(f"{postgres_server.url}/openapi.json").exclude(
-        path="/api/v1/ops/stream"  # endless; covered by tests/test_streams.py
-    )
+    return schemathesis.openapi.from_url(f"{postgres_server.url}/openapi.json")
 
 
-postgres_schema = schemathesis.pytest.from_fixture("postgres_api")
+# Filters go on the lazy schema: ones applied inside the fixture are ignored.
+postgres_schema = (
+    schemathesis.pytest.from_fixture("postgres_api")
+    .exclude(path="/api/v1/ops/stream")  # endless; covered by tests/test_streams.py
+    .exclude(tag="to be completed")  # 501 by design; covered by tests/test_api.py
+)
 
 
 @pytest.mark.fuzz

@@ -23,6 +23,12 @@ from psycopg_pool import AsyncConnectionPool
 
 from friis.api.app import create_app
 from friis.db.migrate import migrate, seed
+from friis.settings import Settings, get_settings
+
+# Tests never read the developer's .env (./start.sh creates one): each test sets what
+# it needs, so a local FRIIS_TICKET_STORE=postgres cannot change what the suite tests.
+Settings.model_config["env_file"] = None
+get_settings.cache_clear()
 
 DEPTH = os.environ.get("FRIIS_TEST_DEPTH", "quick")
 DB_FIXTURES = {"postgres_available", "database_url", "scratch_database", "clean_tickets", "pg_pool"}

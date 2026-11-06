@@ -13,7 +13,7 @@ from friis.agents.budgets import load_budgets
 from friis.api import examples
 from friis.api.errors import PROBLEM_JSON, PROBLEM_RESPONSE, register_error_handlers
 from friis.api.middleware import REQUEST_ID_HEADER, RESPONSE_TIME_HEADER, RequestContextMiddleware
-from friis.api.routers import escalations, health, ops, policy, queries, tools
+from friis.api.routers import escalations, health, ops, planned, policy, queries, tools
 from friis.db.pool import make_pool
 from friis.escalation.postgres import PostgresEscalationRepository
 from friis.escalation.repository import EscalationRepository, InMemoryEscalationRepository
@@ -30,6 +30,20 @@ Every number comes from a deterministic tool, every claim cites its source, and
 every high-risk or uncertain case goes to a person. FRIIS approves nothing.
 
 Synthetic data only; advisory, not investment advice.
+
+**Build status, Nov 6, 2026**
+
+- **Live and tested:** probes and Prometheus metrics, the human sign-off queue
+  (tickets in PostgreSQL), the deterministic tools, the policy reference and the live
+  operations feed.
+- **To be completed:** answers to questions. Until the agent graph exists (step 12)
+  every question is passed to a human analyst with an E9 ticket.
+- **To be completed:** the endpoints in the *to be completed* section (login, payments,
+  document ingestion, conversation history). Each answers **501 Not Implemented** and
+  names the step that builds it.
+
+Choose a role with **Authorize** (`portfolio_manager`, `risk_manager`,
+`compliance_officer` or `cio`) until login exists.
 """
 
 OPENAPI_TAGS = [
@@ -37,12 +51,17 @@ OPENAPI_TAGS = [
     {
         "name": "queries",
         "description": "Ask a question; get a cited answer or a handoff. "
-        "The only endpoint that reaches the LLM (gpt-5-mini).",
+        "The only endpoints that reach the LLM (gpt-5-mini).",
     },
     {"name": "escalations", "description": "Human sign-off queue (reviewer roles only)."},
     {"name": "policy", "description": "Policy limits and triggers, each with its clause."},
     {"name": "tools", "description": "The deterministic tools the agents call."},
     {"name": "ops", "description": "Live operations feed for reviewers (SSE), redacted."},
+    {
+        "name": planned.TAG,
+        "description": "Designed, not built yet: each answers 501 Not Implemented and names "
+        "the step that builds it (ADR-005).",
+    },
 ]
 
 
@@ -126,6 +145,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         policy.router,
         tools.router,
         ops.router,
+        planned.router,
     ):
         app.include_router(router, prefix=settings.api_prefix)
     finish_openapi(app)
