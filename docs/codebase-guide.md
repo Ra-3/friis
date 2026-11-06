@@ -2,7 +2,7 @@
 
 How the Python code is laid out, how each file is wired to the others, and why · Nov 1, 2026
 
-Today FRIIS is a working FastAPI service with deterministic domain code behind it. Twelve endpoints are live, 177 tests pass (96% line coverage, plus property tests and API fuzzing), and ruff and strict mypy are clean. The LangGraph agent graph is not wired in yet: `POST /api/v1/queries` always fails closed and opens an E9 ticket for a human analyst. Several modules the graph will use (routing, ranking, number grounding, confidence) are built and unit-tested but not yet called by any endpoint. No code calls an LLM yet; once the graph lands, `POST /api/v1/queries` is the only endpoint that reaches it (OpenAI gpt-5-mini, [ADR-004](adr/ADR-004-llm-model.md)). Known defects found in review are in the [Code Review Log](review-log.md); how each agent and component does its work, step by step, is in the [Component Reference](component-reference.md).
+Today FRIIS is a working FastAPI service with deterministic domain code behind it. Fifteen endpoints are live, 195 tests pass (96% line coverage, plus property tests and API fuzzing), and ruff and strict mypy are clean. The LangGraph agent graph is not wired in yet: `POST /api/v1/queries` always fails closed and opens an E9 ticket for a human analyst. Several modules the graph will use (routing, ranking, number grounding, confidence) are built and unit-tested but not yet called by any endpoint. No code calls an LLM yet; once the graph lands, `POST /api/v1/queries` is the only endpoint that reaches it (OpenAI gpt-5-mini, [ADR-004](adr/ADR-004-llm-model.md)). Known defects found in review are in the [Code Review Log](review-log.md); how each agent and component does its work, step by step, is in the [Component Reference](component-reference.md).
 
 ## 1. Layout
 
@@ -19,7 +19,10 @@ Today FRIIS is a working FastAPI service with deterministic domain code behind i
 | `api/routers/escalations.py` | Interface | List, get and decide escalation tickets (reviewer roles) | Live | `test_api.py` |
 | `api/routers/tools.py` | Interface | The three deterministic tools over HTTP | Live | `test_api.py` |
 | `api/routers/policy.py` | Interface | Read-only policy limits and triggers | Live | `test_api.py` |
-| `api/routers/health.py` | Interface | `/health`, `/ready`, `/api/v1/version` | Live | `test_api.py` |
+| `api/routers/health.py` | Interface | `/health`, `/ready`, `/api/v1/version`, `/metrics` (Prometheus) | Live | `test_api.py`, `test_streams.py` |
+| `api/routers/ops.py` | Interface | `GET /api/v1/ops/stream`: the operations feed as SSE (reviewers) | Live | `test_streams.py` |
+| `observability/metrics.py` | Infrastructure | Prometheus counters and histograms, one registry per app, route-template labels | Live | `test_streams.py` |
+| `observability/ops_feed.py` | Infrastructure | The operations feed (bounded queue per watcher, 60 s SLO window, redaction) and the ticket repository wrapper that reports to it | Live | `test_streams.py` |
 | `api/examples.py` | Interface | Swagger examples, checked against the tools and the service | Live | `test_openapi.py` |
 | `services/query_service.py` | Application | The "answer a question" use case as one stream of events; `answer` keeps the final one. Fails closed until the graph exists | Live | `test_query_service.py` |
 | `services/events.py` | Application | The event types every protocol forwards (`received` … `answered`) | Live | `test_query_service.py` |
@@ -128,7 +131,7 @@ Left out of the drawing to keep it readable:
 
 Error paths: a bad body or role goes to `errors.validation_error` (422 problem JSON). Unknown or already-decided tickets raise `TicketNotFoundError` or `TicketAlreadyDecidedError`, mapped to 404 or 409. Anything unexpected is caught by `RequestContextMiddleware`: it logs the error once with the request ID and returns `errors.server_error`, a 500 with no partial answer, no stack trace and both headers. An error after a stream has started is logged and the connection closed.
 
-When the graph lands, only step 5 changes: `QueryService.events` yields the LangGraph run's events instead of escalating. No route or schema changes. Step 5 is also the only place a request can reach the LLM: the graph's agent nodes call gpt-5-mini through the LLM client, and no file under `api/` imports that client. The other eleven endpoints never get past their router's call into domain code or the ticket repository.
+When the graph lands, only step 5 changes: `QueryService.events` yields the LangGraph run's events instead of escalating. No route or schema changes. Step 5 is also the only place a request can reach the LLM, for both `POST /queries` and `POST /queries/stream`: the graph's agent nodes call gpt-5-mini through the LLM client, and no file under `api/` imports that client. The other eleven endpoints never get past their router's call into domain code or the ticket repository.
 
 ## 5. Configuration and data files
 
@@ -164,10 +167,12 @@ When the graph lands, only step 5 changes: `QueryService.events` yields the Lang
 
 | Gate | Command | Result today |
 | --- | --- | --- |
-| Tests | `uv run pytest -q` | 177 passed in about 4 s, 18 test files; `test_openapi.py` keeps `docs/openapi.json` and the Swagger examples true |
+| Tests | `uv run pytest -q` | 195 passed in about 8 s, 20 test files; `test_openapi.py` keeps `docs/openapi.json` and the Swagger examples true |
 | Property tests | `tests/test_properties.py` (Hypothesis) | 15 rules that must hold for every input: tiers, approvers, limits, routing, ranking, confidence, grounding |
 | API fuzzing | `tests/test_api_fuzz.py` (Schemathesis) | Requests generated from `/openapi.json`: no 500s, documented codes, types, schemas and headers |
 | Load and races | `tests/test_query_service.py` | 200 concurrent questions, 100 concurrent HTTP requests, 30 reviewers racing on one ticket |
+| Streams and load | `tests/test_streams.py` (a real uvicorn server) | SSE contents and failure, redaction, disconnects, a slow watcher, 1,600 events from 8 threads, metric labels, a 3 s load run that must meet SLO 4 with zero errors |
+| Load test | `uv run python scripts/load_test.py --users 50 --seconds 30` | Against a running server: 50 users reached about 530 requests/s, question P95 about 340 ms, zero errors (Nov 6, one worker, laptop) |
 | Deep run | `FRIIS_TEST_DEPTH=deep uv run pytest` (manual CI job `pressure`) | 3,000 cases per property, 500 requests per operation; about 40 s |
 | Coverage | `uv run --with pytest-cov pytest --cov=friis` | 96%; gaps: `tools/sql_query.py` (0%, needs a database), the 500 handler, the `/ready` failure branch |
 | Lint and format | `uv run ruff check .` and `ruff format --check` | Clean |
@@ -190,7 +195,7 @@ When the graph lands, only step 5 changes: `QueryService.events` yields the Lang
 | What happens when I ask a question? | Today it always escalates with E9 and returns a ticket ID; the table in section 4 traces every file | `services/query_service.py` |
 | Why an app factory? | So tests create isolated apps, and settings can be injected | `api/app.py` |
 | Where is the business logic? | In plain functions under `tools/` and `escalation/`; routers only validate and delegate | `tools/limit_check.py` |
-| Which endpoints call the LLM? | Only `POST /api/v1/queries`, and only indirectly: route → `QueryService` → graph → agent nodes → LLM client → OpenAI gpt-5-mini. Today none does, because the graph is not built | [API Reference §1.1](api.md#11-which-endpoints-talk-to-the-llm) |
+| Which endpoints call the LLM? | Only the question endpoints (`POST /api/v1/queries` and its streaming twin `POST /api/v1/queries/stream`), and only indirectly: route → `QueryService` → graph → agent nodes → LLM client → OpenAI gpt-5-mini. Today none does, because the graph is not built | [API Reference §1.1](api.md#11-which-endpoints-talk-to-the-llm) |
 | Which model, and is it deterministic? | gpt-5-mini, pinned to its snapshot. It is a reasoning model and accepts only its default temperature, so repeatability comes from rules, strict schemas, code checks, the confidence formula and the cache; SLO 20 compares facts, not wording | [ADR-004](adr/ADR-004-llm-model.md), CR-13 |
 | How do you test without a database or LLM? | Domain functions are pure; the API is tested with `TestClient` and the in-memory repository | `tests/test_api.py` |
 | How is authentication done? | It isn't yet. The `X-FRIIS-Role` header defaults to the least-privileged role and must not leave local or staging; JWT login at step 5 (ADR-005) | `api/deps.py`, ADR-003 |

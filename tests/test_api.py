@@ -202,3 +202,18 @@ def test_limit_check_accepts_exactly_the_policy_categories():
         *policy["portfolio_categories"],
         *policy["category_aliases"],
     }
+
+
+def test_the_reviewer_queue_is_bounded_newest_first(client):
+    # Found by the step 4 load test: the list used to return every ticket ever opened.
+    for i in range(60):
+        ask(client, f"Bounded queue question {i}?")
+    default = client.get(f"{V1}/escalations", headers=REVIEWER).json()
+    assert len(default) == 50
+    assert default[0]["context"]["question"] == "Bounded queue question 59?"
+    assert (
+        len(client.get(f"{V1}/escalations", params={"limit": 200}, headers=REVIEWER).json()) == 60
+    )
+    assert (
+        client.get(f"{V1}/escalations", params={"limit": 201}, headers=REVIEWER).status_code == 422
+    )

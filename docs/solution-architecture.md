@@ -30,7 +30,7 @@ Build status in every diagram: **green** = built and tested · **amber** = partl
 | --- | --- |
 | Interaction | Chat UI and REST API (`/api/v1`). Advisory only: FRIIS answers, recommends and routes; it approves nothing. |
 | Orchestration | LangGraph `StateGraph`: a router (A2, rules then model), a supervisor that drafts (A1, maker), an independent verifier (A8, checker) and five specialists (A3–A7), all sharing one typed state. |
-| LLM | OpenAI **gpt-5-mini** (snapshot `gpt-5-mini-2025-08-07`) for every LLM call, minimal reasoning effort, strict JSON outputs ([ADR-004](adr/ADR-004-llm-model.md)). Six agents call it; only `POST /api/v1/queries` leads to it, through `QueryService` and the graph. |
+| LLM | OpenAI **gpt-5-mini** (snapshot `gpt-5-mini-2025-08-07`) for every LLM call, minimal reasoning effort, strict JSON outputs ([ADR-004](adr/ADR-004-llm-model.md)). Six agents call it; only the question endpoints (`POST /api/v1/queries` and its streaming twin `POST /api/v1/queries/stream`) lead to it, through `QueryService` and the graph. |
 | Knowledge | Seven policy PDFs (RAG over pgvector plus full-text) and `finance_risk_db` (read-only, allow-listed SQL). |
 | Numbers | Only deterministic tools produce numbers: `risk_tier`, `limit_check`, `approval_route`, `sql_query`, `benchmark_compare`. |
 | Safety | Triggers E1–E9 pause the run at `interrupt()` for human sign-off. Policy conflicts take the strictest rule, cite every source and escalate (E8). |
@@ -102,7 +102,7 @@ flowchart TB
   orch -. "OTel / SDK spans" .-> lf
 ```
 
-Only `POST /api/v1/queries` goes from the API through `QueryService` to the graph, so it is the only request that can reach gpt-5-mini. The other eleven endpoints are answered inside the API container from code, configuration and the ticket store ([API Reference §1.1](api.md#11-which-endpoints-talk-to-the-llm)).
+Only the question endpoints (`POST /api/v1/queries` and its streaming twin `POST /api/v1/queries/stream`) go from the API through `QueryService` to the graph, so they are the only requests that can reach gpt-5-mini. The other thirteen endpoints are answered inside the API container from code, configuration and the ticket store ([API Reference §1.1](api.md#11-which-endpoints-talk-to-the-llm)).
 
 ### 2.3 Components and the dependency rule
 
@@ -514,7 +514,7 @@ Token envelope per query, from the budgets: typical single route about 8,500 tok
 
 ## 10. API layer
 
-Twelve live endpoints under one versioned prefix, with RFC 9457 errors and a request ID on every response. Only `POST /api/v1/queries` will reach the LLM, through `QueryService` and the graph; the other eleven never call it ([API Reference §1.1](api.md#11-which-endpoints-talk-to-the-llm)). The full table, schemas and examples are in the [API Reference](api.md).
+Fifteen live endpoints, with RFC 9457 errors and a request ID on every response, including two SSE streams and Prometheus metrics. Only the question endpoints (`POST /api/v1/queries` and its streaming twin `POST /api/v1/queries/stream`) will reach the LLM, through `QueryService` and the graph; the other thirteen never call it ([API Reference §1.1](api.md#11-which-endpoints-talk-to-the-llm)). The full table, schemas and examples are in the [API Reference](api.md).
 
 ```mermaid
 sequenceDiagram
@@ -580,6 +580,8 @@ stateDiagram-v2
 | `langgraph` | Multi-agent `StateGraph`, checkpointer, `interrupt()` | `friis.orchestration` |
 | `pdfplumber` | Table-first PDF parsing | ingestion |
 | `streamlit`, `httpx` (extra `ui`) | Chat UI and its HTTP client | `ui/app.py` |
+| `prometheus-client` | `GET /metrics`: request, latency, escalation and decision metrics | `friis.observability.metrics` |
+| `hypothesis`, `schemathesis` (dev) | Property tests and API fuzzing from the OpenAPI contract | `tests/` |
 | `langfuse` (extra `observability`) | Traces, tokens, cost, latency | orchestration callback |
 | `ragas` (extra `eval`) | Faithfulness, context precision and recall | `eval/` harness |
 | `pytest`, `httpx` (dev) | Unit and API tests (`TestClient`) | `tests/` |
@@ -596,7 +598,7 @@ stateDiagram-v2
 | `openai` | OpenAI SDK for gpt-5-mini, used only by the LLM client ([ADR-004](adr/ADR-004-llm-model.md)) | 4 |
 | `PyJWT` | JWT login and role claims | 8 |
 | Bandit, Semgrep, Trivy | Code, dependency and image scanning | 6 |
-| Locust or k6 | Load tests for P95 latency | 7–8 |
+| Locust or k6 | Larger, distributed load tests, if `scripts/load_test.py` (asyncio and httpx, built in step 4) stops being enough | 7–8 |
 
 **Platform and tooling:** Python 3.12, `uv` (lock file and runs), Docker Compose, PostgreSQL 16 + pgvector image, self-hosted Langfuse, GitLab CI (ruff, mypy, pytest), gitleaks, Mermaid (diagrams as code), headless Chrome (PDF builds of these documents).
 
@@ -604,7 +606,7 @@ stateDiagram-v2
 
 | Item | Where | State |
 | --- | --- | --- |
-| Run tests and checks | `uv run pytest` · `uv run ruff check .` · `uv run mypy` | Green (177 tests; `FRIIS_TEST_DEPTH=deep` for the long hunt) |
+| Run tests and checks | `uv run pytest` · `uv run ruff check .` · `uv run mypy` | Green (195 tests; `FRIIS_TEST_DEPTH=deep` for the long hunt) |
 | Change routing rules | `src/friis/orchestration/routing.py` | Tests replay every golden query's route |
 | Change the glossary | `config/glossary.yaml` | Loaded at start-up and by `/ready`; tests check expansions |
 | Start the API | `uv run uvicorn friis.api.main:app --reload` → `/docs` | Works without a database |

@@ -13,8 +13,10 @@ from friis.agents.budgets import load_budgets
 from friis.api import examples
 from friis.api.errors import PROBLEM_JSON, PROBLEM_RESPONSE, register_error_handlers
 from friis.api.middleware import REQUEST_ID_HEADER, RESPONSE_TIME_HEADER, RequestContextMiddleware
-from friis.api.routers import escalations, health, policy, queries, tools
+from friis.api.routers import escalations, health, ops, policy, queries, tools
 from friis.escalation.repository import InMemoryEscalationRepository
+from friis.observability.metrics import Metrics
+from friis.observability.ops_feed import ObservedEscalations, OpsFeed
 from friis.policy import load_policy
 from friis.prompts import load_prompts
 from friis.retrieval.query import load_glossary
@@ -29,7 +31,7 @@ Synthetic data only; advisory, not investment advice.
 """
 
 OPENAPI_TAGS = [
-    {"name": "health", "description": "Liveness, readiness and version probes."},
+    {"name": "health", "description": "Liveness, readiness, version and Prometheus metrics."},
     {
         "name": "queries",
         "description": "Ask a question; get a cited answer or a handoff. "
@@ -38,6 +40,7 @@ OPENAPI_TAGS = [
     {"name": "escalations", "description": "Human sign-off queue (reviewer roles only)."},
     {"name": "policy", "description": "Policy limits and triggers, each with its clause."},
     {"name": "tools", "description": "The deterministic tools the agents call."},
+    {"name": "ops", "description": "Live operations feed for reviewers (SSE), redacted."},
 ]
 
 
@@ -82,7 +85,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         swagger_ui_parameters={"persistAuthorization": True, "displayRequestDuration": True},
     )
     app.state.settings = settings
-    app.state.escalations = InMemoryEscalationRepository()
+    app.state.metrics = metrics = Metrics()
+    app.state.ops_feed = feed = OpsFeed()
+    app.state.escalations = ObservedEscalations(InMemoryEscalationRepository(), feed, metrics)
 
     app.add_middleware(
         CORSMiddleware,
@@ -91,7 +96,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["Content-Type", "X-FRIIS-Role", REQUEST_ID_HEADER],
         expose_headers=[REQUEST_ID_HEADER, RESPONSE_TIME_HEADER],
     )
-    app.add_middleware(RequestContextMiddleware)  # outermost: every response gets an ID
+    # Outermost: every response gets an ID, is timed and counted, and reaches the feed.
+    app.add_middleware(RequestContextMiddleware, metrics=metrics, feed=feed)
     register_error_handlers(app)
 
     app.include_router(health.router)
@@ -101,6 +107,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         escalations.router,
         policy.router,
         tools.router,
+        ops.router,
     ):
         app.include_router(router, prefix=settings.api_prefix)
     finish_openapi(app)
@@ -124,8 +131,13 @@ def finish_openapi(app: FastAPI) -> None:
                         operation["responses"].setdefault("400", BAD_REQUEST)
                     for status, response in operation["responses"].items():
                         content = response.get("content", {})
-                        if status.startswith(("4", "5")) and "application/json" in content:
-                            content[PROBLEM_JSON] = content.pop("application/json")
+                        if status.startswith(("4", "5")) and content:
+                            # FastAPI files errors under the route's own media type (JSON,
+                            # or text/event-stream for SSE); they are problem JSON.
+                            merged: dict[str, Any] = {}
+                            for entry in content.values():
+                                merged |= entry
+                            response["content"] = {PROBLEM_JSON: merged}
                         response["headers"] = RESPONSE_HEADERS
         assert app.openapi_schema is not None
         return app.openapi_schema

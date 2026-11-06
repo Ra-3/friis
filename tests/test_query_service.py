@@ -166,7 +166,9 @@ async def test_100_concurrent_http_requests_keep_their_own_request_ids():
         )
         assert [r.status_code for r in responses] == [200] * 100
         assert [r.headers["X-Request-ID"] for r in responses] == [f"load-{i}" for i in range(100)]
-        tickets = (await client.get(f"{V1}/escalations", headers=REVIEWER)).json()
+        tickets = (
+            await client.get(f"{V1}/escalations", params={"limit": 200}, headers=REVIEWER)
+        ).json()
     assert sorted(t["context"]["request_id"] for t in tickets) == sorted(
         f"load-{i}" for i in range(100)
     )

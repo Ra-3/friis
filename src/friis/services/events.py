@@ -6,6 +6,7 @@ the same run. Every stream ends with exactly one `answered` event.
 
 Today the fail-closed path yields `received`, `escalated`, `answered`. The agent
 graph (step 12) adds `routed`, `evidence`, `drafted` and `verified` in between.
+A streaming adapter ends a broken run with `failed` instead of an answer.
 """
 
 from typing import Annotated, Literal
@@ -60,8 +61,16 @@ class Answered(_Event):
     response: QueryResponse
 
 
+class Failed(_Event):
+    """Sent by a streaming adapter, never by the service, when a run breaks."""
+
+    type: Literal["failed"] = "failed"
+    detail: str
+    request_id: str
+
+
 QueryEvent = Annotated[
-    Received | Routed | EvidenceFound | Drafted | Verified | Escalated | Answered,
+    Received | Routed | EvidenceFound | Drafted | Verified | Escalated | Answered | Failed,
     Field(discriminator="type"),
 ]
 

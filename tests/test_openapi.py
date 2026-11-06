@@ -74,6 +74,8 @@ def test_role_is_one_security_scheme_not_a_header_on_each_route():
     )
     assert secured == {
         f"POST {V1}/queries",
+        f"POST {V1}/queries/stream",
+        f"GET {V1}/ops/stream",
         f"GET {V1}/escalations",
         f"GET {V1}/escalations/{{ticket_id}}",
         f"POST {V1}/escalations/{{ticket_id}}/decision",

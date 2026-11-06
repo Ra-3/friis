@@ -1,0 +1,53 @@
+"""Prometheus metrics for the SLO dashboard, scraped from GET /metrics.
+
+One registry per app, so tests and several app instances never share counters.
+Labels are bounded: the route is the path template (`/api/v1/escalations/{ticket_id}`),
+never the raw path, so ticket IDs cannot explode the number of series. With more
+than one worker process per container, prometheus-client's multiprocess mode is
+needed; the cloud plan runs one worker per container and scales by replicas.
+"""
+
+from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, Histogram
+from prometheus_client.exposition import generate_latest
+
+# Seconds; the edges include the latency SLOs (3 s single route, 6 s multi-agent).
+LATENCY_BUCKETS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 6.0, 10.0, 15.0)
+
+
+class Metrics:
+    def __init__(self) -> None:
+        self.registry = CollectorRegistry()
+        self.requests = Counter(
+            "friis_http_requests",
+            "HTTP requests answered, by route template and status",
+            ["method", "route", "status"],
+            registry=self.registry,
+        )
+        self.latency = Histogram(
+            "friis_http_request_duration_seconds",
+            "Time to answer an HTTP request, until the last byte",
+            ["method", "route"],
+            buckets=LATENCY_BUCKETS,
+            registry=self.registry,
+        )
+        self.in_flight = Gauge(
+            "friis_http_requests_in_flight",
+            "HTTP requests being answered now, open streams included",
+            registry=self.registry,
+        )
+        self.escalations = Counter(
+            "friis_escalations",
+            "Escalation tickets opened, by trigger",
+            ["trigger"],
+            registry=self.registry,
+        )
+        self.decisions = Counter(
+            "friis_escalation_decisions",
+            "Reviewer decisions recorded, by outcome",
+            ["outcome"],
+            registry=self.registry,
+        )
+
+    def render(self) -> tuple[bytes, str]:
+        """The Prometheus text exposition and its content type."""
+        return generate_latest(self.registry), CONTENT_TYPE_LATEST

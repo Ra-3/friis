@@ -1,13 +1,19 @@
-"""Ask FRIIS a question."""
+"""Ask FRIIS a question: one JSON answer, or the run as a stream of events (SSE)."""
 
+import logging
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, Body
+from fastapi.sse import EventSourceResponse
 
 from friis.api import examples
 from friis.api.deps import CallerRole, QueryServiceDep, RequestId
 from friis.api.errors import PROBLEM_RESPONSE
 from friis.schemas import QueryRequest, QueryResponse
+from friis.services.events import Answered, Failed, QueryEvent
+
+log = logging.getLogger("friis.api")
 
 router = APIRouter(prefix="/queries", tags=["queries"])
 
@@ -34,3 +40,42 @@ async def create_query(
     service: QueryServiceDep,
 ) -> QueryResponse:
     return await service.answer(body, role, request_id)
+
+
+@router.post(
+    "/stream",
+    operation_id="askQuestionStreaming",
+    summary="Ask a question and watch the run (SSE)",
+    description=(
+        "The same run as `askQuestion`, sent as server-sent events while it happens: one "
+        "JSON event per `data:` line, numbered by `seq` and told apart by `type` "
+        "(`received`, `routed`, `evidence`, `drafted`, `verified`, `escalated`, then "
+        "`answered`, whose `response` equals what `askQuestion` returns). If the run "
+        "breaks, the stream ends with `failed` and no answer. Like `askQuestion`, this "
+        "reaches the LLM (gpt-5-mini) through the agent graph."
+    ),
+    response_class=EventSourceResponse,
+    responses={422: PROBLEM_RESPONSE},
+)
+async def stream_query(
+    body: Annotated[QueryRequest, Body(openapi_examples=examples.QUERY_REQUEST)],
+    role: CallerRole,
+    request_id: RequestId,
+    service: QueryServiceDep,
+) -> AsyncIterator[QueryEvent]:
+    # The status line is sent with the first event, so a failure cannot become a 500;
+    # it becomes a final `failed` event instead (fail closed: no answer).
+    seq, answers = 0, 0
+    try:
+        async for event in service.events(body, role, request_id):
+            seq, answers = event.seq, answers + isinstance(event, Answered)
+            yield event
+    except Exception:
+        log.exception("stream failed", extra={"request_id": request_id})
+        answers = 0
+    if answers != 1:
+        yield Failed(
+            seq=seq + 1,
+            detail="Nothing was answered. Quote the request ID when reporting this.",
+            request_id=request_id,
+        )

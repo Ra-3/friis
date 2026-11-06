@@ -122,9 +122,9 @@ Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behav
 - **Proposed fix:** move domain types to `friis/domain/models.py` and keep `schemas.py` for API models; add an import-linter contract so the layer rule is checked in CI.
 - **Decision:** [ ] fix now [ ] defer · **Verified by:** ____
 
-## Fixed during step 2 (found by pressure testing)
+## Fixed by pressure testing (steps 2 and 4)
 
-Property tests (Hypothesis) and API fuzzing (Schemathesis), added in step 2 of the backend wiring, found six defects that the 116 example-based tests had missed. Each is fixed and kept as a regression test.
+Property tests (Hypothesis) and API fuzzing (Schemathesis), added in step 2 of the backend wiring, found six defects that the 116 example-based tests had missed; the step 4 load test found a seventh. Each is fixed and kept as a regression test.
 
 | # | Found by | Defect | Fix | Regression test |
 | --- | --- | --- | --- | --- |
@@ -134,3 +134,4 @@ Property tests (Hypothesis) and API fuzzing (Schemathesis), added in step 2 of t
 | F4 | Fuzzing | The tools coerced `{"score": false}` to 0 (Tier 1) and `"78"` to 78, and accepted negative allocations and empty names | Tool inputs take JSON numbers only, bounded 0–100, names non-empty | `test_api.py::test_tools_refuse_booleans_strings_and_impossible_values` |
 | F5 | Fuzzing | `portfolio_category` was documented as any string but only the policy's categories work | An enum of the policy's categories and alias, checked against the policy file | `test_api.py::test_limit_check_accepts_exactly_the_policy_categories` |
 | F6 | Property test | `limit_check` judged the unrounded float but reported the rounded one: holdings of 16.76% + 7.40% + 0.84% (exactly 25.00%) showed "25.0%, limit 25%, breached", a false escalation | Judge the rounded value that is reported | `test_limit_check.py::test_a_sector_at_exactly_its_limit_passes_despite_float_drift` |
+| F7 | Load test | `GET /escalations` returned every ticket ever opened. Under load (50 users, 20 s, about 3,900 tickets) each call serialised about 1 MB on the shared event loop and slowed every request | A `limit` (default 50, max 200), passed down to the repository so Postgres can `LIMIT` | `test_api.py::test_the_reviewer_queue_is_bounded_newest_first`; measured: 323 → 528 requests/s, question P95 518 → 339 ms |

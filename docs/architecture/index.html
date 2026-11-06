@@ -299,7 +299,7 @@ html.print .wrap { max-width: none; padding: 0; }
 <main class="wrap">
   <section id="architecture" aria-labelledby="a01">
     <div class="sec-head"><span class="fig-no">A-01</span><h2 id="a01">Detailed architecture</h2></div>
-    <p class="sec-lede">One panel per concern, each owned by one package, and an arrow for every call between them. The <b>multi-agent orchestration</b> panel holds the router (A2: rules first, then the model; the stricter route wins), the supervisor (A1, maker), the independent verifier (A8, checker) and the specialists, which delegate through the shared FriisState and never call each other. The <b>RAG pipeline</b> panel shows online retrieval (query understanding, hybrid search, fusion, rerank, MMR with small-to-big, corrective grading) and offline ingestion (with rule extraction into a policy rule graph). <b>Boxes tagged AGENT are the eight agents</b> (A1–A8; the tag says whether the agent calls the LLM, OpenAI gpt-5-mini). Only <code>POST /api/v1/queries</code> reaches the LLM: the API calls QueryService, which runs the graph, whose six LLM agents call gpt-5-mini. Every other endpoint is answered from code and configuration. Everything else is deterministic code, data, an external service or a person: the input guardrail and FriisState sit in the multi-agent panel but are not agents. Box colour is build status; select any box for its kind and details.</p>
+    <p class="sec-lede">One panel per concern, each owned by one package, and an arrow for every call between them. The <b>multi-agent orchestration</b> panel holds the router (A2: rules first, then the model; the stricter route wins), the supervisor (A1, maker), the independent verifier (A8, checker) and the specialists, which delegate through the shared FriisState and never call each other. The <b>RAG pipeline</b> panel shows online retrieval (query understanding, hybrid search, fusion, rerank, MMR with small-to-big, corrective grading) and offline ingestion (with rule extraction into a policy rule graph). <b>Boxes tagged AGENT are the eight agents</b> (A1–A8; the tag says whether the agent calls the LLM, OpenAI gpt-5-mini). Only the question endpoints (<code>POST /api/v1/queries</code> and its SSE twin <code>/queries/stream</code>) reach the LLM: the API calls QueryService, which runs the graph, whose six LLM agents call gpt-5-mini. Every other endpoint is answered from code and configuration. Everything else is deterministic code, data, an external service or a person: the input guardrail and FriisState sit in the multi-agent panel but are not agents. Box colour is build status; select any box for its kind and details.</p>
     <div class="figure" id="arch-fig">
       <div class="controls" id="arch-controls"></div>
       <div class="question" id="arch-q"></div>
@@ -341,8 +341,8 @@ html.print .wrap { max-width: none; padding: 0; }
         <ul>
           <li><code>risk_tier</code>, <code>limit_check</code>, <code>approval_route</code> and <code>sql_query</code>, with tests.</li>
           <li>Escalation triggers E1–E9 in <code>friis.escalation.triggers</code>, with tests.</li>
-          <li>FastAPI service with 12 live endpoints: probes, <code>POST /api/v1/queries</code>, the escalation queue, policy and tools (<code>docs/api.md</code>).</li>
-          <li><code>POST /api/v1/queries</code> fails closed until the graph exists: every question opens an E9 ticket for a human analyst. No code calls an LLM yet; from Sprint 5 this is the only endpoint that reaches gpt-5-mini.</li>
+          <li>FastAPI service with 15 live endpoints: probes, Prometheus <code>/metrics</code>, <code>POST /api/v1/queries</code> and its SSE stream, the escalation queue, policy, tools and a live operations feed (SSE) (<code>docs/api.md</code>).</li>
+          <li><code>POST /api/v1/queries</code> fails closed until the graph exists: every question opens an E9 ticket for a human analyst. No code calls an LLM yet; from step 12 the question endpoints are the only ones that reach gpt-5-mini.</li>
           <li>Agent budgets (<code>config/agents.yaml</code>) and versioned prompts (<code>src/friis/prompts/</code>), with tests.</li>
           <li>Deterministic building blocks, with tests: rules-then-model routing, rank fusion, MMR, small-to-big, retrieval grading, the numbers check and the confidence formula, glossary query understanding.</li>
         </ul>
@@ -403,8 +403,8 @@ const NODES = {
     layer: "Clients", code: "ui/app.py", what: "Chat client. Shows the answer, route, confidence, sources and the escalation ticket.", now: "Built: calls POST /api/v1/queries with the caller's role." },
   llm: { x: 704, y: 48, w: 176, h: 48, st: "planned", t: "OpenAI · gpt-5-mini", s: "the LLM · ≤ 8 calls per question",
     layer: "External", code: ".env: FRIIS_CLASSIFIER_MODEL, FRIIS_WRITER_MODEL", what: "Every LLM call in FRIIS: A2 labels the route, A3 rewrites a weak search, A4 picks SQL templates, A6 lists duties, A1 drafts and A8 verifies. Reached only through POST /api/v1/queries, via QueryService and the graph. Never computes a number: every figure comes from a tool.", now: "Chosen (ADR-004): snapshot gpt-5-mini-2025-08-07, minimal reasoning effort, strict JSON outputs; it cannot run at temperature 0. Client planned for Sprint 4. OpenAI retires the snapshot on 11 Dec 2026." },
-  api: { x: 40, y: 156, w: 320, h: 44, st: "built", t: "FastAPI · friis.api", s: "12 endpoints · only POST /queries reaches the LLM",
-    layer: "Interface", code: "src/friis/api/", what: "App factory, dependency injection, request-ID middleware and one error shape. Routers only translate HTTP. Only POST /api/v1/queries reaches the LLM (gpt-5-mini), through QueryService and the graph; the other 11 endpoints never call it, and no router imports the LLM client.", now: "Built and tested: 12 live endpoints (docs/api.md). Auth + RBAC by JWT in Sprint 8." },
+  api: { x: 40, y: 156, w: 320, h: 44, st: "built", t: "FastAPI · friis.api", s: "15 endpoints · only /queries (+ /stream) reach the LLM",
+    layer: "Interface", code: "src/friis/api/", what: "App factory, dependency injection, request-ID middleware and one error shape. Routers only translate HTTP. Only the question endpoints (POST /api/v1/queries and /queries/stream) reach the LLM (gpt-5-mini), through QueryService and the graph; the other 13 endpoints never call it, and no router imports the LLM client.", now: "Built and tested: 12 live endpoints (docs/api.md). Auth + RBAC by JWT in Sprint 8." },
   svc: { x: 400, y: 156, w: 240, h: 44, st: "partial", t: "QueryService", s: "friis.services · answer use case",
     layer: "Application", code: "src/friis/services/query_service.py", what: "The answer use case between HTTP and the graph, so the graph can change without touching any route. The only path from the API to gpt-5-mini.", now: "Partly built: fails closed today, opening an E9 ticket for every question; runs the graph from Sprint 5." },
   cache: { x: 660, y: 156, w: 176, h: 44, st: "planned", t: "Answer cache", s: "verified answers · version-keyed",
@@ -521,7 +521,7 @@ const EDGES = [
   { id: "api-ui", f: "api", to: "ui", d: "M340 156 V96", lb: [["cited answer", 346, 119, "start"]] },
   { id: "api-svc", f: "api", to: "svc", d: "M360 178 H400", lb: [["calls", 380, 172, "middle"]] },
   { id: "svc-cache", f: "svc", to: "cache", d: "M640 178 H660" },
-  { id: "svc-guard", f: "svc", to: "guard", d: "M440 200 V218 H14 V298 H40", lb: [["runs the graph (POST /queries only)", 230, 214, "middle"]] },
+  { id: "svc-guard", f: "svc", to: "guard", d: "M440 200 V218 H14 V298 H40", lb: [["runs the graph (question routes only)", 230, 214, "middle"]] },
   { id: "a1-svc", f: "a1", to: "svc", d: "M600 268 V200", lb: [["QueryResponse", 606, 222, "start"]] },
   { id: "guard-a2", f: "guard", to: "a2", d: "M170 298 H190", lb: [["pass", 180, 292, "middle"]] },
   { id: "a2-a1", f: "a2", to: "a1", d: "M430 298 H450", lb: [["route", 440, 292, "middle"]] },
@@ -1168,7 +1168,7 @@ function initPrint() {
   const root = $("print-root");
   const tag = "FRIIS · Tracker Tasks 6 + 10 · status as of 1 Nov 2026";
   root.appendChild(page("A-01 · FRIIS Solution Architecture", "Detailed architecture", tag, [
-    `<p>One panel per concern, an arrow for every call. Teal: multi-agent orchestration. Indigo: RAG pipeline (online retrieval, offline ingestion). Red outline: human-in-the-loop. Boxes: green built, amber partly built, grey dashed planned. <b>A teal AGENT tag marks each of the eight agents</b> and says whether it calls the LLM (OpenAI gpt-5-mini); only POST /api/v1/queries reaches it; untagged boxes are deterministic code, data, services or people.</p>`,
+    `<p>One panel per concern, an arrow for every call. Teal: multi-agent orchestration. Indigo: RAG pipeline (online retrieval, offline ingestion). Red outline: human-in-the-loop. Boxes: green built, amber partly built, grey dashed planned. <b>A teal AGENT tag marks each of the eight agents</b> and says whether it calls the LLM (OpenAI gpt-5-mini); only the question endpoints reach it; untagged boxes are deterministic code, data, services or people.</p>`,
     staticPath("arch", null)]));
   const rows = Object.entries(NODES).map(([id, n]) => `<tr><td>${n.layer}</td><td><b>${n.t}</b></td><td>${kindOf(id)}</td><td><code>${n.codePath || n.code}</code></td><td>${n.what}</td><td><span class="chip ${n.st}">${STATUS_TEXT[n.st]}</span> ${n.now}</td></tr>`).join("");
   const comp = page("A-01 · Components", "What each part does and what exists today", tag, [`<table class="tbl"><thead><tr><th>Layer</th><th>Component</th><th>Kind</th><th>Code</th><th>Job</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>`]);

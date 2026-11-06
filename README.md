@@ -18,7 +18,7 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | 7 ADRs | [ADR-001](docs/adr/ADR-001-orchestration-framework.md), [ADR-002](docs/adr/ADR-002-policy-conflicts.md) drafts; [ADR-003 API design](docs/adr/ADR-003-api-design.md) [ADR-004 LLM: gpt-5-mini](docs/adr/ADR-004-llm-model.md) and [ADR-005 protocols and cloud readiness](docs/adr/ADR-005-protocols-and-cloud.md) accepted | In progress |
 | 10–11 Detailed Solution Design, Query Categories | [Solution Architecture](docs/solution-architecture.md) ([PDF](docs/pdf/FRIIS_Solution_Architecture.pdf)) | Done |
 | 13 Prompt Engineering Framework | [Framework](docs/prompt-engineering.md) ([PDF](docs/pdf/FRIIS_Prompt_Engineering.pdf)) and [versioned prompts](src/friis/prompts) | Done |
-| 14 FastAPI Service Setup | [API Reference](docs/api.md) ([PDF](docs/pdf/FRIIS_API_Reference.pdf)): 12 live endpoints | Done |
+| 14 FastAPI Service Setup | [API Reference](docs/api.md) ([PDF](docs/pdf/FRIIS_API_Reference.pdf)): 15 live endpoints, Swagger at `/docs` | Done |
 | 9 Use case specification & SLO definition | [Requirements](docs/requirements.md) ([PDF](docs/pdf/FRIIS_Requirements.pdf)): 34 FRs, 12 NFRs, 20 SLOs | In progress |
 | 12 Evaluation dataset & test strategy | Golden set 10 of 120 ([`eval/`](eval)); [dataset plan](docs/evaluation-datasets-plan.md) | In progress |
 
@@ -31,7 +31,8 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | Versioned prompts for every LLM call (A8 verifier, A2 v2 with entities) | Done, tested |
 | Deterministic building blocks: rules-then-model router, rank fusion + MMR + small-to-big + corrective grade, numeric grounding check, confidence formula, glossary query understanding | Done, tested (177 tests, including property tests and API fuzzing); wired into the graph in Sprint 5 |
 | Evaluation datasets: 120 golden + 230 evaluation items in Langfuse | Planned ([plan](docs/evaluation-datasets-plan.md)); built on go-ahead |
-| LLM: OpenAI gpt-5-mini for every LLM call ([ADR-004](docs/adr/ADR-004-llm-model.md)); only `POST /api/v1/queries` reaches it ([API Reference §1.1](docs/api.md#11-which-endpoints-talk-to-the-llm)) | Decided; LLM client in Sprint 4 |
+| Streams and metrics: `POST /api/v1/queries/stream` (SSE), `GET /api/v1/ops/stream` (live operations feed, SSE), `GET /metrics` (Prometheus), `scripts/load_test.py` | Done, tested under load |
+| LLM: OpenAI gpt-5-mini for every LLM call ([ADR-004](docs/adr/ADR-004-llm-model.md)); only the question endpoints (`/queries`, `/queries/stream`) reach it ([API Reference §1.1](docs/api.md#11-which-endpoints-talk-to-the-llm)) | Decided; LLM client in Sprint 4 |
 | Policy limits with source clauses; 20 SLO targets (SLO 20: repeatability) | Done |
 | Database schema and starter data | Written; not yet loaded |
 | Document ingestion, retrieval, LangGraph workflow, guardrails, tracing | Sprints 4–6 |

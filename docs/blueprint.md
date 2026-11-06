@@ -98,7 +98,7 @@ FRIIS is grouped by concern, each owned by one package: agents choose the route,
 
 *Drawn as code in [`docs/architecture/index.html`](architecture/index.html), where it is animated; this image is exported from it by `scripts/build_pdfs.py`. Box colour is build status. The eight boxes with a teal **AGENT** tag are the agents A1–A8 ("LLM" means it calls gpt-5-mini, "NO LLM" that it does not); every other box is deterministic code, data, a service or a person.*
 
-Built: the FastAPI service (12 endpoints; it fails closed, opening an E9 ticket, until the agents exist) and the deterministic tools. Partly built: A7 has triggers E1–E9 and an in-memory ticket queue; the database schema is written but not yet loaded; observability has the Langfuse stack configured, the SLO targets and 10 of 50 golden queries.
+Built: the FastAPI service (15 endpoints, including two SSE streams and Prometheus metrics; it fails closed, opening an E9 ticket, until the agents exist) and the deterministic tools. Partly built: A7 has triggers E1–E9 and an in-memory ticket queue; the database schema is written but not yet loaded; observability has the Langfuse stack configured, the SLO targets and 10 of 50 golden queries.
 
 | Data flow | From → to | What moves | When |
 | --- | --- | --- | --- |
@@ -128,7 +128,7 @@ Eight agents share one LangGraph state. The Supervisor plans and drafts, the Ans
 
 Not agents: the input guardrail (`guard_input`), the shared state (`FriisState`), `QueryService`, the tools and the retrieval steps. They are deterministic code that the agents call or that runs around them.
 
-Every LLM call goes to OpenAI gpt-5-mini ([ADR-004](adr/ADR-004-llm-model.md)); the tier sets an agent's token caps and timeout, not its model. The graph starts only for `POST /api/v1/queries`, so that is the only endpoint that reaches the LLM ([API Reference §1.1](api.md#11-which-endpoints-talk-to-the-llm)).
+Every LLM call goes to OpenAI gpt-5-mini ([ADR-004](adr/ADR-004-llm-model.md)); the tier sets an agent's token caps and timeout, not its model. The graph starts only for the question endpoints (`POST /api/v1/queries` and its streaming twin `POST /api/v1/queries/stream`), so they are the only endpoints that reach the LLM ([API Reference §1.1](api.md#11-which-endpoints-talk-to-the-llm)).
 
 The LangGraph workflow, with each route as a conditional edge:
 
@@ -285,7 +285,7 @@ erDiagram
 
 ## 6. Query Processing Flow
 
-A question passes seven steps. It enters through `POST /api/v1/queries`, the only endpoint that reaches the LLM, and the agents' LLM calls go to gpt-5-mini. Numbers come from tools, and every answer is checked before it leaves.
+A question passes seven steps. It enters through `POST /api/v1/queries` (or its streaming twin), the only endpoints that reach the LLM, and the agents' LLM calls go to gpt-5-mini. Numbers come from tools, and every answer is checked before it leaves.
 
 | # | Step | Done by (agent or plain code) | Output | P95 budget, single / multi-agent (s) |
 | --- | --- | --- | --- | --- |

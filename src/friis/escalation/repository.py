@@ -27,7 +27,9 @@ class EscalationRepository(Protocol):
 
     def get(self, ticket_id: str) -> EscalationTicket: ...
 
-    def list_tickets(self, status: TicketStatus | None = None) -> list[EscalationTicket]: ...
+    def list_tickets(
+        self, status: TicketStatus | None = None, limit: int | None = None
+    ) -> list[EscalationTicket]: ...
 
     def decide(self, ticket_id: str, decision: Decision) -> EscalationTicket: ...
 
@@ -58,12 +60,14 @@ class InMemoryEscalationRepository:
             raise TicketNotFoundError(ticket_id)
         return ticket
 
-    def list_tickets(self, status: TicketStatus | None = None) -> list[EscalationTicket]:
+    def list_tickets(
+        self, status: TicketStatus | None = None, limit: int | None = None
+    ) -> list[EscalationTicket]:
         with self._lock:
             tickets = list(self._tickets.values())
         if status is not None:
             tickets = [t for t in tickets if t.status == status]
-        return sorted(tickets, key=lambda t: t.created_at, reverse=True)
+        return sorted(tickets, key=lambda t: t.created_at, reverse=True)[:limit]
 
     def decide(self, ticket_id: str, decision: Decision) -> EscalationTicket:
         with self._lock:

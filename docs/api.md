@@ -12,24 +12,25 @@ uv run pytest tests/test_api.py                 # 12 API tests
 
 ## 1. Endpoints by purpose
 
-Only one endpoint processes a user's question, and it is also the only one that will talk to the LLM: `POST /api/v1/queries`. From Sprint 5 it runs the agent graph, whose LLM agents call OpenAI **gpt-5-mini** ([ADR-004](adr/ADR-004-llm-model.md)). Three tool endpoints process structured data the caller sends (scores, holdings, amounts) with deterministic code. No endpoint calls an LLM or reads the portfolio database yet; both arrive with the agent graph (Sprint 5) and the database load (Sprint 4). [Section 1.1](#11-which-endpoints-talk-to-the-llm) shows which endpoints reach the LLM and how.
+Two endpoints process a user's question, and they are the only ones that will talk to the LLM: `POST /api/v1/queries` returns one JSON answer, and `POST /api/v1/queries/stream` sends the same run as server-sent events. From step 12 they run the agent graph, whose LLM agents call OpenAI **gpt-5-mini** ([ADR-004](adr/ADR-004-llm-model.md)). Three tool endpoints process structured data the caller sends (scores, holdings, amounts) with deterministic code. No endpoint calls an LLM or reads the portfolio database yet; both arrive with the agent graph (Sprint 5) and the database load (Sprint 4). [Section 1.1](#11-which-endpoints-talk-to-the-llm) shows which endpoints reach the LLM and how.
 
 Every endpoint is a FastAPI route defined in `src/friis/api/routers/`. The other services in the stack are not part of the FRIIS API: the Streamlit UI (`:8501`) is a client of it, and Langfuse (`:3000`) and PostgreSQL (`:5432`) sit behind it.
 
 | Group | Endpoints | What it processes | Processing chain (files under `src/friis/`) | Called by | LLM (gpt-5-mini) and database |
 | --- | --- | --- | --- | --- | --- |
-| A. User query processing | `POST /api/v1/queries` | The user's question → cited answer or human handoff | `routers/queries` → `deps` (role, service) → `services/query_service` → `escalation/triggers` → `escalation/repository` | Chat UI, evaluation harness | Today neither: fails closed to an E9 ticket. Sprint 5: **calls gpt-5-mini** through the agent graph, at most 8 times per question, and reads the database |
+| A. User query processing | `POST /api/v1/queries`, `POST /api/v1/queries/stream` (SSE) | The user's question → cited answer or human handoff | `routers/queries` → `deps` (role, service) → `services/query_service` → `escalation/triggers` → `escalation/repository` | Chat UI, evaluation harness | Today neither: fails closed to an E9 ticket. Sprint 5: **calls gpt-5-mini** through the agent graph, at most 8 times per question, and reads the database |
 | B. Human sign-off | `GET /api/v1/escalations`, `GET /api/v1/escalations/{ticket_id}`, `POST /api/v1/escalations/{ticket_id}/decision` | Escalation tickets and reviewers' decisions | `routers/escalations` → `deps.require_reviewer` → `escalation/repository` | Reviewers (Risk Manager, Compliance Officer, CIO) | No LLM. In-memory store; Postgres in Sprint 5 |
 | C. Deterministic data processing | `POST /api/v1/tools/risk-tier`, `…/limit-check`, `…/approval-route` | Caller-supplied scores, holdings and amounts → tier, limit verdicts, approver | `routers/tools` → `tools/risk_tier`, `tools/limit_check`, `tools/approval_route` → `policy` | Evaluation harness; reviewers re-checking a number; agents call the same functions in process | No LLM, no database: pure functions over `config/policy_limits.yaml` |
 | D. Policy reference | `GET /api/v1/policy/limits`, `GET /api/v1/policy/escalation-triggers` | Nothing: returns configuration with source clauses | `routers/policy` → `policy` | UI, reviewers, auditors | No LLM. Reads `config/policy_limits.yaml` |
-| E. Operations | `GET /health`, `GET /ready`, `GET /api/v1/version` | Nothing: reports service state | `routers/health` → config loaders | Container orchestrator probes, monitoring | No LLM, no database |
-| F. Planned | `POST /api/v1/auth/token` (step 5, ADR-005), `GET /api/v1/threads/{thread_id}` (Sprint 4), `POST /api/v1/ingestions` (Sprint 4), `GET /metrics` (Sprint 7) | Login, conversation history, re-ingesting the PDFs, SLO metrics | Not built | | No LLM; `/ingestions` will call the embedding model, not gpt-5-mini |
+| E. Operations | `GET /health`, `GET /ready`, `GET /api/v1/version`, `GET /metrics` (Prometheus) | Nothing: reports service state | `routers/health` → config loaders | Container orchestrator probes, monitoring | No LLM, no database |
+| F. Live operations | `GET /api/v1/ops/stream` (SSE) | Nothing: a redacted view of this replica's requests, tickets and SLO numbers | `routers/ops` → `observability/ops_feed` | Reviewers watching the system | No LLM, no database |
+| G. Planned | `POST /api/v1/auth/token` (step 5, ADR-005), `GET /api/v1/threads/{thread_id}` (Sprint 4), `POST /api/v1/ingestions` (step 9) | Login, conversation history, re-ingesting the PDFs | Not built | | No LLM; `/ingestions` will call the embedding model, not gpt-5-mini |
 
 Every request passes the same chain before its router runs: `RequestContextMiddleware` (request ID, timing) → CORS → validation against the Pydantic model; errors leave through `api/errors.py` as RFC 9457 problem JSON. The [Codebase Guide](codebase-guide.md#4-a-request-file-by-file) traces `POST /queries` through each file.
 
 ### 1.1 Which endpoints talk to the LLM
 
-One endpoint, `POST /api/v1/queries`, will talk to the LLM, and only indirectly: the FastAPI route calls `QueryService`, which runs the LangGraph workflow, whose agent nodes call gpt-5-mini through one LLM client. No router calls the model itself. Today the chain stops at `QueryService`, which fails closed, so no endpoint makes an LLM call yet.
+Two endpoints will talk to the LLM, and only indirectly: `POST /api/v1/queries` and its streaming twin `POST /api/v1/queries/stream`. Each FastAPI route calls `QueryService`, which runs the LangGraph workflow, whose agent nodes call gpt-5-mini through one LLM client. No router calls the model itself. Today the chain stops at `QueryService`, which fails closed, so no endpoint makes an LLM call yet.
 
 ```mermaid
 flowchart TB
@@ -37,13 +38,13 @@ flowchart TB
   classDef partial fill:#fff3bf,stroke:#e67700,color:#111
   classDef planned fill:#f1f3f5,stroke:#868e96,color:#495057,stroke-dasharray:5 4
 
-  q["POST /api/v1/queries<br/><small>FastAPI route · routers/queries.py</small>"]:::built
+  q["POST /api/v1/queries<br/>POST /api/v1/queries/stream<br/><small>FastAPI routes · routers/queries.py</small>"]:::built
   svc["QueryService.answer<br/><small>not an agent · fails closed today</small>"]:::partial
   wf["LangGraph workflow<br/><small>Sprint 5</small>"]:::planned
   agents{{"AGENTS A2 · A3 · A4 · A6 · A1 · A8<br/><small>the six LLM agents<br/>at most 8 calls per question</small>"}}:::planned
   client["LLM client adapter<br/><small>openai SDK · Sprint 4</small>"]:::planned
   llm["OpenAI API · gpt-5-mini<br/><small>snapshot gpt-5-mini-2025-08-07</small>"]:::planned
-  rest["The other 11 live endpoints<br/><small>health · ready · version<br/>escalations ×3 · policy ×2 · tools ×3</small>"]:::built
+  rest["The other 13 live endpoints<br/><small>health · ready · version · metrics<br/>escalations ×3 · policy ×2 · tools ×3<br/>ops/stream</small>"]:::built
   code["Deterministic code, configuration<br/>and the ticket store<br/><small>no LLM call</small>"]:::built
 
   q --> svc
@@ -59,17 +60,39 @@ Colour is build status, as in every FRIIS diagram. A5 and A7 are agents too, but
 | Endpoint | Talks to the LLM? | How | LLM calls per request |
 | --- | --- | --- | --- |
 | `POST /api/v1/queries` | **Yes, from Sprint 5.** Today no: it fails closed | Route → `QueryService.answer` → LangGraph → agent nodes → LLM client → OpenAI gpt-5-mini | 0 for a refused question, a rule-decided override or a cache hit; 1 when A2 routes to escalation; rag 3 (A2, A1, A8); sql and hybrid 4 (adds A4); multi_agent 5 (adds A4 and A6). One more if A3 rewrites its search, two more if A1 redrafts. Never more than 8 |
+| `POST /api/v1/queries/stream` | **Yes, from step 12**, exactly like `POST /api/v1/queries`: the same service, the same run, sent as events while it happens | Route → `QueryService.events` → the same chain | The same as `POST /api/v1/queries` |
 | `POST /api/v1/escalations/{ticket_id}/decision` | No | Records the decision. From Sprint 5 it also resumes the paused thread, which then ends without another model call | 0 |
 | `GET /api/v1/escalations`, `GET /api/v1/escalations/{ticket_id}` | No | Read tickets from the repository | 0 |
 | `POST /api/v1/tools/risk-tier`, `…/limit-check`, `…/approval-route` | No, by design | The same pure functions A5 calls, so a reviewer can re-check a number with no model involved | 0 |
 | `GET /api/v1/policy/limits`, `GET /api/v1/policy/escalation-triggers` | No | Return configuration | 0 |
-| `GET /health`, `GET /ready`, `GET /api/v1/version` | No | `/ready` checks configuration only and never calls OpenAI, so an OpenAI outage does not take the service out of rotation | 0 |
+| `GET /health`, `GET /ready`, `GET /api/v1/version`, `GET /metrics`, `GET /api/v1/ops/stream` | No | `/ready` checks configuration only and never calls OpenAI, so an OpenAI outage does not take the service out of rotation | 0 |
 | Planned: `POST /api/v1/ingestions` | No | Calls the embedding model (not chosen yet) for new chunks, never gpt-5-mini | 0 |
 | Planned: `POST /api/v1/auth/token`, `GET /api/v1/threads/{thread_id}`, `GET /metrics` | No | Login, conversation history, metrics | 0 |
 
 `POST /api/v1/queries` will also call the embedding model once per search, to embed the question (A3, and A6 through the same pipeline). That model is not chosen yet.
 
 **What keeps it that way:** routers and `QueryService` never import the LLM client; only agent nodes do, so a new endpoint cannot call the model by accident. An import-linter contract in CI can enforce this, the same tool CR-11 proposes for the layer rule. Model, price, limits and what gpt-5-mini changes: [ADR-004](adr/ADR-004-llm-model.md).
+
+### 1.2 Streams (server-sent events)
+
+Two endpoints stream `text/event-stream`: one JSON object per `data:` line, a blank line between events, and a `: ping` comment every 15 s so proxies keep the connection open. Responses carry `Cache-Control: no-cache` and `X-Accel-Buffering: no`, so proxies pass events through at once.
+
+```text
+$ curl -N localhost:8000/api/v1/queries/stream -H 'Content-Type: application/json' \
+       -d '{"question": "Is the Global Growth Fund within limits?"}'
+data: {"seq":1,"type":"received","thread_id":null}
+
+data: {"seq":2,"type":"escalated","triggers":["E9"],"assigned_to":"Human analyst","ticket_id":"9376…"}
+
+data: {"seq":3,"type":"answered","response":{"answer":"FRIIS cannot answer this yet, …","route":"escalation",…}}
+```
+
+| Stream | Events | Ends when |
+| --- | --- | --- |
+| `POST /api/v1/queries/stream` | `received`, `routed`, `evidence`, `drafted`, `verified`, `escalated`, then `answered` (its `response` is what `POST /queries` returns). Today: `received`, `escalated`, `answered` | After `answered`; a broken run ends with `failed` (request ID, no answer) |
+| `GET /api/v1/ops/stream?snapshot_every=5` | `slo` first and every interval (requests, server errors, nearest-rank P95, escalations over 60 s, `dropped`), then `request`, `ticket_opened`, `ticket_decided` as they happen | Never: the client disconnects |
+
+Browsers' `EventSource` can only `GET` without custom headers, so clients use `fetch` with a stream reader (or `httpx` in Python, as the Streamlit UI does). Errors before the stream starts (422, 403) are ordinary problem JSON responses.
 
 ## 2. Endpoint catalogue
 
@@ -80,7 +103,7 @@ All business endpoints sit under `/api/v1`. Probes sit at the root so orchestrat
 | 1 | GET | `/health` | Liveness: the process is up | anyone | 200 `HealthStatus` | none | Live |
 | 2 | GET | `/ready` | Readiness: policy, budgets and prompts load | anyone | 200 `ReadinessStatus` | 503 | Live |
 | 3 | GET | `/api/v1/version` | Service name, version, environment | anyone | 200 `VersionInfo` | none | Live |
-| 4 | POST | `/api/v1/queries` | Ask a question; get a cited answer or a handoff. **The only endpoint that reaches the LLM** (gpt-5-mini, from Sprint 5) | any role | 200 `QueryResponse` | 422, 500 | Live (fails closed until the graph exists) |
+| 4 | POST | `/api/v1/queries` | Ask a question; get a cited answer or a handoff. One of the two endpoints that reach the LLM (gpt-5-mini, from step 12) | any role | 200 `QueryResponse` | 422, 500 | Live (fails closed until the graph exists) |
 | 5 | GET | `/api/v1/escalations` | List tickets, newest first; `?status=pending` | reviewer roles | 200 `EscalationTicket[]` | 403, 422 | Live (in-memory store) |
 | 6 | GET | `/api/v1/escalations/{ticket_id}` | One ticket with its context packet | reviewer roles | 200 `EscalationTicket` | 403, 404 | Live |
 | 7 | POST | `/api/v1/escalations/{ticket_id}/decision` | Record a reviewer's approve / reject, once | reviewer roles | 200 `EscalationTicket` | 403, 404, 409, 422 | Live |
@@ -89,10 +112,12 @@ All business endpoints sit under `/api/v1`. Probes sit at the root so orchestrat
 | 10 | POST | `/api/v1/tools/risk-tier` | Score 0–100 → DOC-007 tier and position cap | any role | 200 `RiskTier` | 422 | Live |
 | 11 | POST | `/api/v1/tools/limit-check` | Holdings and sectors vs every limit | any role | 200 `LimitResult[]` | 422 | Live |
 | 12 | POST | `/api/v1/tools/approval-route` | Score + amount → required approver | any role | 200 `ApprovalRoute` | 422 | Live |
-| 13 | POST | `/api/v1/auth/token` | Log in; JWT with role claim | anyone | 200 token | 401 | Planned, step 5 (ADR-005) |
-| 14 | GET | `/api/v1/threads/{thread_id}` | Conversation history for a thread | owner, reviewers | 200 thread | 403, 404 | Planned, Sprint 4 |
-| 15 | POST | `/api/v1/ingestions` | Re-ingest the policy PDFs (admin) | admin | 202 job | 403 | Planned, Sprint 4 |
-| 16 | GET | `/metrics` | Prometheus metrics for the SLO dashboard | scraper | 200 text | none | Planned, Sprint 7 |
+| 13 | GET | `/metrics` | Prometheus metrics: requests, latency, errors, escalations, decisions | internal scraper | 200 text | none | Live |
+| 14 | POST | `/api/v1/queries/stream` | The same run as row 4, as server-sent events while it happens | any role | 200 `text/event-stream` | 400, 422 | Live |
+| 15 | GET | `/api/v1/ops/stream` | Live operations feed (SSE): requests, tickets, SLO numbers, redacted | reviewer roles | 200 `text/event-stream` | 403, 422 | Live |
+| 16 | POST | `/api/v1/auth/token` | Log in; JWT with role claim | anyone | 200 token | 401 | Planned, step 6 (ADR-005) |
+| 17 | GET | `/api/v1/threads/{thread_id}` | Conversation history for a thread | owner, reviewers | 200 thread | 403, 404 | Planned |
+| 18 | POST | `/api/v1/ingestions` | Re-ingest the policy PDFs (admin) | admin | 202 job | 403 | Planned, step 9 |
 
 Reviewer roles are `risk_manager`, `compliance_officer` and `cio` (DOC-003 §4–5, DOC-007 §3–4). The tool endpoints call the same functions the agents call, so a reviewer can re-check any number in an answer.
 
@@ -186,6 +211,9 @@ curl -s localhost:8000/api/v1/tools/risk-tier -H 'Content-Type: application/json
 | `friis/api/errors.py` | RFC 9457 problem responses for every error path |
 | `friis/api/routers/` | `health`, `queries`, `escalations`, `policy`, `tools` |
 | `friis/api/examples.py` | Swagger examples from the starter data, checked against the code by `tests/test_openapi.py` |
+| `friis/api/routers/ops.py` | `GET /api/v1/ops/stream`: the operations feed as SSE |
+| `friis/observability/metrics.py` | Prometheus metrics, one registry per app; labels use route templates, never raw paths |
+| `friis/observability/ops_feed.py` | The operations feed: bounded queue per watcher, 60 s SLO window, redaction; the ticket repository wrapper that reports tickets |
 | `friis/services/query_service.py` | The answer use case; swaps to the LangGraph run in Sprint 5 |
 | `friis/escalation/repository.py` | `EscalationRepository` protocol and the in-memory store |
 | LLM client adapter (planned, Sprint 4) | The only code that calls OpenAI gpt-5-mini; agent nodes call it, `friis/api` never imports it ([ADR-004](adr/ADR-004-llm-model.md)) |
@@ -196,7 +224,7 @@ Each decision below is how the API works today or what is proposed. Tick one box
 
 | # | Decision | Proposal | Why | Alternative | Mentor decision |
 | --- | --- | --- | --- | --- | --- |
-| M1 | Endpoint set | The 12 live endpoints in groups A–E above; the 4 in group F are planned | Keeps the query contract stable while the graph is built behind it | Fewer endpoints: only `/queries` and probes | [ ] Approve [ ] Change |
+| M1 | Endpoint set | The 15 live endpoints in groups A–F above; the 3 in group G are planned | Keeps the query contract stable while the graph is built behind it | Fewer endpoints: only `/queries` and probes | [ ] Approve [ ] Change |
 | M2 | One query endpoint, one response | `POST /api/v1/queries` returns the whole answer in one JSON response; streaming to the UI comes in Sprint 7 | One contract for the UI and the evaluation harness | Server-sent events from the start | [ ] Approve [ ] Change |
 | M3 | Caller role until JWT login (step 5, ADR-005) | `X-FRIIS-Role` header, defaulting to Portfolio Manager, local and staging only (review CR-06) | Lets the UI and tests exercise roles before login exists | JWT now | [ ] Approve [ ] Change |
 | M4 | Who may decide a ticket | Risk Manager, Compliance Officer or CIO. Proposed addition: nobody decides a ticket they raised, and the decider's role must match the ticket's assignee (review CR-02) | Four-eyes principle, DOC-003 §4 | Any reviewer decides any ticket (current behaviour) | [ ] Approve [ ] Change |
@@ -204,7 +232,7 @@ Each decision below is how the API works today or what is proposed. Tick one box
 | M6 | Behaviour before the graph exists | Every question fails closed: route `escalation`, confidence 0, an E9 ticket | FRIIS never answers without evidence, and the contract is final from day one | Return 501 Not Implemented | [ ] Approve [ ] Change |
 | M7 | Ticket storage | In memory, single worker, until the Postgres repository in Sprint 5 (review CR-05) | Unblocks the sign-off flow now | Postgres now | [ ] Approve [ ] Change |
 | M8 | Versioning and errors | URI versioning (`/api/v1`); RFC 9457 problem JSON for every error, with the request ID | Standard, explicit, easy to test | Header versioning; FastAPI's default error shape | [ ] Approve [ ] Change |
-| M9 | LLM boundary and model | Only `POST /api/v1/queries` reaches the LLM, through `QueryService` and the agent graph. Every LLM call goes to OpenAI gpt-5-mini (snapshot `gpt-5-mini-2025-08-07`), at most 8 per question ([ADR-004](adr/ADR-004-llm-model.md)) | One place to control LLM cost, latency, failure and the data sent to OpenAI; every other endpoint works when OpenAI is down | Let the tool or policy endpoints explain their results with the LLM; a different model | [ ] Approve [ ] Change |
+| M9 | LLM boundary and model | Only the question endpoints (`POST /api/v1/queries` and `POST /api/v1/queries/stream`) reach the LLM, through `QueryService` and the agent graph. Every LLM call goes to OpenAI gpt-5-mini (snapshot `gpt-5-mini-2025-08-07`), at most 8 per question ([ADR-004](adr/ADR-004-llm-model.md)) | One place to control LLM cost, latency, failure and the data sent to OpenAI; every other endpoint works when OpenAI is down | Let the tool or policy endpoints explain their results with the LLM; a different model | [ ] Approve [ ] Change |
 
 Known defects that affect the API are tracked in the [Code Review Log](review-log.md): CR-02 (ticket decisions), CR-04 (policy file not validated) and CR-06 (role header). CR-03 (request ID missing on 500 responses) was fixed in step 3.
 

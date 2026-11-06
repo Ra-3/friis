@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, Query
 
 from friis.api import examples
 from friis.api.deps import Escalations, ReviewerRole
@@ -21,12 +21,20 @@ router = APIRouter(
     "",
     operation_id="listEscalations",
     summary="List escalation tickets, newest first",
+    description=(
+        "At most `limit` tickets, newest first. Bounded because an unbounded list grew "
+        "with every question: under load it serialised every ticket on each call and "
+        "slowed every other request (found by the step 4 load test)."
+    ),
     responses=examples.TICKET_LIST_RESPONSES,
 )
 def list_escalations(
-    repo: Escalations, _: ReviewerRole, status: TicketStatus | None = None
+    repo: Escalations,
+    _: ReviewerRole,
+    status: TicketStatus | None = None,
+    limit: Annotated[int, Query(ge=1, le=200, description="Most tickets to return")] = 50,
 ) -> list[EscalationTicket]:
-    return repo.list_tickets(status)
+    return repo.list_tickets(status, limit)
 
 
 @router.get(

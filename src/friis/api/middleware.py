@@ -16,6 +16,8 @@ from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from friis.api.errors import server_error
+from friis.observability.metrics import Metrics
+from friis.observability.ops_feed import OpsFeed, RequestDone
 
 REQUEST_ID_HEADER = "X-Request-ID"
 RESPONSE_TIME_HEADER = "X-Response-Time-ms"
@@ -25,8 +27,10 @@ log = logging.getLogger("friis.api")
 
 
 class RequestContextMiddleware:
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, metrics: Metrics, feed: OpsFeed) -> None:
         self.app = app
+        self.metrics = metrics
+        self.feed = feed
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -39,17 +43,20 @@ class RequestContextMiddleware:
         scope.setdefault("state", {})["request_id"] = request_id
         start = time.perf_counter()
         started = False
+        status = 500
 
         async def send_with_context(message: Message) -> None:
-            nonlocal started
+            nonlocal started, status
             if message["type"] == "http.response.start":
                 started = True
+                status = message["status"]
                 headers = MutableHeaders(scope=message)
                 headers[REQUEST_ID_HEADER] = request_id
                 # Time to the first byte: for a stream the end is not known yet.
                 headers[RESPONSE_TIME_HEADER] = f"{(time.perf_counter() - start) * 1000:.1f}"
             await send(message)
 
+        self.metrics.in_flight.inc()
         try:
             await self.app(scope, receive, send_with_context)
         except Exception:
@@ -59,3 +66,38 @@ class RequestContextMiddleware:
                 raise  # half the response is sent: let the server close the connection
             response = server_error(Request(scope))
             await response(scope, receive, send_with_context)
+        finally:
+            self.metrics.in_flight.dec()
+            self._record(scope, status, time.perf_counter() - start, request_id)
+
+    def _record(self, scope: Scope, status: int, seconds: float, request_id: str) -> None:
+        # The route template, not the raw path: bounded labels, and no IDs in the feed.
+        route = route_template(scope)
+        method = scope["method"]
+        self.metrics.requests.labels(method=method, route=route, status=str(status)).inc()
+        self.metrics.latency.labels(method=method, route=route).observe(seconds)
+        self.feed.publish(
+            RequestDone(
+                method=method,
+                route=route,
+                status=status,
+                duration_ms=round(seconds * 1000, 1),
+                request_id=request_id,
+            )
+        )
+
+
+def route_template(scope: Scope) -> str:
+    """The full path template of the matched route, e.g. /api/v1/escalations/{ticket_id}.
+
+    The matched route knows only its own part (/escalations/{ticket_id}); the prefix
+    it was included under is what remains of the path once that part is filled in.
+    """
+    template = getattr(scope.get("route"), "path_format", None)
+    if template is None:
+        return "<unmatched>"
+    resolved = template.format(**scope.get("path_params", {}))
+    path: str = scope["path"]
+    prefix = path[: -len(resolved)] if resolved and path.endswith(resolved) else ""
+    root_path: str = scope.get("root_path", "")
+    return f"{prefix.removeprefix(root_path)}{template}"

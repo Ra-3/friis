@@ -7,7 +7,7 @@ from fastapi import APIRouter, Response
 
 from friis import __version__
 from friis.agents.budgets import load_budgets
-from friis.api.deps import AppSettings
+from friis.api.deps import AppSettings, MetricsDep
 from friis.policy import load_policy
 from friis.prompts import load_prompts
 from friis.retrieval.query import load_glossary
@@ -47,6 +47,23 @@ def ready(response: Response) -> ReadinessStatus:
     if not ok:
         response.status_code = 503
     return ReadinessStatus(status="ready" if ok else "not_ready", checks=checks)
+
+
+@router.get(
+    "/metrics",
+    operation_id="getMetrics",
+    summary="Prometheus metrics for the SLO dashboard",
+    description=(
+        "Request counts and latency by route template and status, requests in flight, "
+        "escalations by trigger and decisions by outcome, in the Prometheus text format. "
+        "Meant for an internal scraper; keep it off the public network in the cloud."
+    ),
+    response_class=Response,
+    responses={200: {"content": {"text/plain": {"schema": {"type": "string"}}}}},
+)
+def metrics(metrics: MetricsDep) -> Response:
+    body, content_type = metrics.render()
+    return Response(body, media_type=content_type)
 
 
 version_router = APIRouter(tags=["health"])
