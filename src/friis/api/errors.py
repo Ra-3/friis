@@ -1,6 +1,7 @@
 """RFC 9457 problem responses: every error, expected or not, has the same shape."""
 
 import logging
+from collections.abc import Mapping
 from http import HTTPStatus
 from typing import Any
 
@@ -25,6 +26,7 @@ def problem(
     status: int,
     detail: str | None = None,
     errors: list[dict[str, Any]] | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     body = ProblemDetail(
         title=HTTPStatus(status).phrase,
@@ -34,13 +36,16 @@ def problem(
         request_id=getattr(request.state, "request_id", None),
         errors=errors,
     )
-    return JSONResponse(body.model_dump(exclude_none=True), status, media_type=PROBLEM_JSON)
+    return JSONResponse(
+        body.model_dump(exclude_none=True), status, headers=headers, media_type=PROBLEM_JSON
+    )
 
 
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
-        return problem(request, exc.status_code, str(exc.detail))
+        # Keep the exception's headers: a 405 must list the allowed methods (RFC 9110).
+        return problem(request, exc.status_code, str(exc.detail), headers=exc.headers)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:

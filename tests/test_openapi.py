@@ -69,6 +69,10 @@ def test_role_is_one_security_scheme_not_a_header_on_each_route():
     for name, op in operations():
         assert "x-friis-role" not in [p["name"].lower() for p in op.get("parameters", [])], name
     secured = {name for name, op in operations() if op.get("security")}
+    # {} means the header may be left out: the default role applies (CR-06).
+    assert all(
+        op["security"] == [{"CallerRole": []}, {}] for _, op in operations() if op.get("security")
+    )
     assert secured == {
         f"POST {V1}/queries",
         f"GET {V1}/escalations",
@@ -141,3 +145,9 @@ def test_swagger_follows_a_cloud_gateway_prefix():
     # uvicorn --root-path (UVICORN_ROOT_PATH) sets the ASGI root_path, as a gateway would.
     with TestClient(create_app(), root_path="/friis") as c:
         assert c.get("/openapi.json").json()["servers"] == [{"url": "/friis"}]
+
+
+def test_numeric_bounds_are_json_schema_keywords():
+    # Pydantic writes ge/le verbatim when a validator precedes the Field; clients ignore them.
+    text = openapi_document()
+    assert '"ge":' not in text and '"le":' not in text

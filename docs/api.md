@@ -106,7 +106,8 @@ Reviewer roles are `risk_manager`, `compliance_officer` and `cio` (DOC-003 §4�
 | Caller role | Header `X-FRIIS-Role` (`portfolio_manager`, `risk_manager`, `compliance_officer`, `cio`); defaults to `portfolio_manager`, the least-privileged role. Declared once as the `CallerRole` security scheme: in Swagger, click Authorize and enter a role. Replaced by a JWT claim at step 5 (ADR-005). |
 | Request ID | Send `X-Request-ID` (1–64 chars of `A–Z a–z 0–9 . _ -`) to correlate logs and traces; otherwise the API mints one. Every response returns it. |
 | Timing | Every response carries `X-Response-Time-ms`. |
-| Errors | RFC 9457 `application/problem+json`: `type`, `title`, `status`, `detail`, `instance`, `request_id`, and `errors` for validation failures. |
+| Errors | RFC 9457 `application/problem+json`: `type`, `title`, `status`, `detail`, `instance`, `request_id`, and `errors` for validation failures. Headers set by the framework survive: a 405 lists the allowed methods in `Allow`. A body that is not valid JSON gets a 400. |
+| Tool inputs | JSON numbers only: `true`, `false` and numeric strings are refused (422). Scores and percentages are 0–100, amounts are non-negative, names are non-empty, and `portfolio_category` is `Low`, `Medium`, `High` or `Moderate` (the policy file's categories and alias). |
 | CORS | Allowed origins from `FRIIS_CORS_ORIGINS` (default the Streamlit UI at `http://localhost:8501`); methods GET and POST. |
 | Fail closed | Any unhandled error returns 500 with no partial answer. Until the agent graph exists, every question returns `route = escalation` and opens an E9 ticket. |
 

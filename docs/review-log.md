@@ -120,3 +120,16 @@ Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behav
 - **What:** domain types (`Route`, `Role`, `EscalationTicket`) share a module with HTTP-only models (`ProblemDetail`, `HealthStatus`, `VersionInfo`), and domain modules import it.
 - **Proposed fix:** move domain types to `friis/domain/models.py` and keep `schemas.py` for API models; add an import-linter contract so the layer rule is checked in CI.
 - **Decision:** [ ] fix now [ ] defer · **Verified by:** ____
+
+## Fixed during step 2 (found by pressure testing)
+
+Property tests (Hypothesis) and API fuzzing (Schemathesis), added in step 2 of the backend wiring, found six defects that the 116 example-based tests had missed. Each is fixed and kept as a regression test.
+
+| # | Found by | Defect | Fix | Regression test |
+| --- | --- | --- | --- | --- |
+| F1 | Fuzzing | Every 405 dropped the `Allow` header that RFC 9110 requires; the problem-JSON handler threw away the framework's headers (a future 401 would have lost `WWW-Authenticate` the same way) | The handler keeps the exception's headers | `test_api.py::test_wrong_method_is_a_405_that_lists_the_allowed_methods` |
+| F2 | Fuzzing | The contract declared the role header required, but a missing header means the default role | The contract marks it optional (CR-06 until JWT) | `test_openapi.py::test_role_is_one_security_scheme_not_a_header_on_each_route` |
+| F3 | Fuzzing | A body that is not JSON got an undocumented 400 | 400 documented on every operation with a body | `test_api.py::test_unreadable_json_is_a_documented_400` |
+| F4 | Fuzzing | The tools coerced `{"score": false}` to 0 (Tier 1) and `"78"` to 78, and accepted negative allocations and empty names | Tool inputs take JSON numbers only, bounded 0–100, names non-empty | `test_api.py::test_tools_refuse_booleans_strings_and_impossible_values` |
+| F5 | Fuzzing | `portfolio_category` was documented as any string but only the policy's categories work | An enum of the policy's categories and alias, checked against the policy file | `test_api.py::test_limit_check_accepts_exactly_the_policy_categories` |
+| F6 | Property test | `limit_check` judged the unrounded float but reported the rounded one: holdings of 16.76% + 7.40% + 0.84% (exactly 25.00%) showed "25.0%, limit 25%, breached", a false escalation | Judge the rounded value that is reported | `test_limit_check.py::test_a_sector_at_exactly_its_limit_passes_despite_float_drift` |

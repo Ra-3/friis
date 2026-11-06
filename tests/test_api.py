@@ -130,3 +130,75 @@ def test_tool_input_errors_are_422(client):
         "holdings": [{"asset_name": "X", "sector": "Energy", "allocation_pct": 1}],
     }
     assert client.post(f"{V1}/tools/limit-check", json=bad).status_code == 422
+
+
+def test_wrong_method_is_a_405_that_lists_the_allowed_methods(client):
+    # Found by API fuzzing: the problem handler used to drop the Allow header.
+    response = client.request("TRACE", f"{V1}/queries")
+    assert response.status_code == 405
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.headers["allow"] == "POST"
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("tools/risk-tier", {"score": False}),
+        ("tools/risk-tier", {"score": "78"}),
+        ("tools/approval-route", {"score": 78, "amount": True}),
+        (
+            "tools/limit-check",
+            {
+                "portfolio_category": "High",
+                "holdings": [
+                    {
+                        "asset_name": "Apple Inc",
+                        "sector": "Technology",
+                        "allocation_pct": 8.5,
+                        "risk_score": False,
+                    }
+                ],
+            },
+        ),
+        (
+            "tools/limit-check",
+            {
+                "portfolio_category": "High",
+                "holdings": [
+                    {"asset_name": "Apple Inc", "sector": "Technology", "allocation_pct": -50}
+                ],
+            },
+        ),
+        (
+            "tools/limit-check",
+            {
+                "portfolio_category": "High",
+                "holdings": [{"asset_name": "", "sector": "Technology", "allocation_pct": 5}],
+            },
+        ),
+    ],
+)
+def test_tools_refuse_booleans_strings_and_impossible_values(client, path, body):
+    # Found by API fuzzing: these used to be coerced (false -> 0) or accepted.
+    assert client.post(f"{V1}/{path}", json=body).status_code == 422
+
+
+def test_unreadable_json_is_a_documented_400(client):
+    response = client.post(
+        f"{V1}/queries", content=b"{not json", headers={"Content-Type": "application/json"}
+    )
+    assert response.status_code in (400, 422)
+    assert response.headers["content-type"] == "application/problem+json"
+
+
+def test_limit_check_accepts_exactly_the_policy_categories():
+    from typing import get_args
+
+    from friis.api.routers.tools import PortfolioCategory
+    from friis.policy import load_policy
+
+    policy = load_policy()
+    assert set(get_args(PortfolioCategory)) == {
+        *policy["portfolio_categories"],
+        *policy["category_aliases"],
+    }

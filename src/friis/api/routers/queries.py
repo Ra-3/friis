@@ -27,10 +27,10 @@ router = APIRouter(prefix="/queries", tags=["queries"])
         422: PROBLEM_RESPONSE | examples.QUERY_PROBLEMS[422],
     },
 )
-def create_query(
+async def create_query(
     body: Annotated[QueryRequest, Body(openapi_examples=examples.QUERY_REQUEST)],
     role: CallerRole,
     request_id: RequestId,
     service: QueryServiceDep,
 ) -> QueryResponse:
-    return service.answer(body, role, request_id)
+    return await service.answer(body, role, request_id)

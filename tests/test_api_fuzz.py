@@ -1,0 +1,28 @@
+"""API fuzzing: requests generated from the OpenAPI contract, every response checked.
+
+Schemathesis reads /openapi.json and sends valid and invalid requests to every
+operation. Each response must: not be a 500, use a documented status code and
+content type, match its documented schema and carry its documented headers.
+Depth: 25 requests per operation, 500 with FRIIS_TEST_DEPTH=deep (tests/conftest.py).
+"""
+
+import os
+
+import schemathesis
+from hypothesis import HealthCheck, settings
+
+from friis.api.app import create_app
+
+FUZZ_EXAMPLES = 500 if os.environ.get("FRIIS_TEST_DEPTH") == "deep" else 25
+
+schema = schemathesis.openapi.from_asgi("/openapi.json", create_app())
+
+
+@schema.parametrize()
+@settings(
+    max_examples=FUZZ_EXAMPLES,
+    deadline=None,
+    suppress_health_check=list(HealthCheck),
+)
+def test_every_operation_honours_its_contract(case: schemathesis.Case) -> None:
+    case.call_and_validate()

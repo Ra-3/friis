@@ -23,3 +23,14 @@ test:
   script:
     - uv sync --frozen
     - uv run pytest
+
+# The long hunt: 3,000 generated cases per property test and 500 generated
+# requests per API operation. Run it from the pipeline page before a gate.
+pressure:
+  stage: test
+  when: manual
+  variables:
+    FRIIS_TEST_DEPTH: deep
+  script:
+    - uv sync --frozen
+    - uv run pytest

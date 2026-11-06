@@ -4,10 +4,10 @@ These are the same functions the agents call, so a reviewer can check any number
 in an answer by calling the tool directly.
 """
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 
 from friis.api import examples
 from friis.api.errors import PROBLEM_RESPONSE
@@ -18,18 +18,44 @@ from friis.tools.risk_tier import RiskTier, risk_tier
 router = APIRouter(prefix="/tools", tags=["tools"], responses={422: PROBLEM_RESPONSE})
 
 
+# JSON Schema numbers exclude true/false and strings, but Pydantic's lax mode would
+# turn false into 0 and "78" into 78 (found by API fuzzing: {"score": false} used
+# to return Tier 1). Integral floats such as 43.0 stay valid integers, as in JSON Schema.
+def _json_number(value: object) -> object:
+    if isinstance(value, bool | str):
+        raise ValueError("must be a JSON number")
+    return value
+
+
+Score = Annotated[int, Field(ge=0, le=100), BeforeValidator(_json_number)]
+Percent = Annotated[float, Field(ge=0, le=100), BeforeValidator(_json_number)]
+Amount = Annotated[float, Field(ge=0), BeforeValidator(_json_number)]
+
+
 class RiskTierRequest(BaseModel):
-    score: int = Field(ge=0, le=100)
+    score: Score
+
+
+class HoldingInput(BaseModel):
+    asset_name: str = Field(min_length=1)
+    sector: str = Field(min_length=1)
+    allocation_pct: Percent
+    risk_score: Score | None = None
+
+
+# config/policy_limits.yaml: portfolio_categories plus category_aliases (Moderate is
+# the generator's word for Medium). tests/test_api.py keeps the two in step.
+PortfolioCategory = Literal["Low", "Medium", "High", "Moderate"]
 
 
 class LimitCheckRequest(BaseModel):
-    portfolio_category: str = Field(examples=["High"])
-    holdings: list[Holding] = Field(min_length=1)
+    portfolio_category: PortfolioCategory
+    holdings: list[HoldingInput] = Field(min_length=1)
 
 
 class ApprovalRouteRequest(BaseModel):
-    score: int = Field(ge=0, le=100)
-    amount: float = Field(ge=0)
+    score: Score
+    amount: Amount
 
 
 @router.post(
@@ -54,7 +80,8 @@ def post_limit_check(
     body: Annotated[LimitCheckRequest, Body(openapi_examples=examples.LIMIT_CHECK_REQUEST)],
 ) -> list[LimitResult]:
     try:
-        return limit_check(body.portfolio_category, body.holdings)
+        holdings = [Holding(**h.model_dump()) for h in body.holdings]
+        return limit_check(body.portfolio_category, holdings)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 

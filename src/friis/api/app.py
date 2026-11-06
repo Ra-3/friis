@@ -55,6 +55,12 @@ RESPONSE_HEADERS = {
 }
 
 
+BAD_REQUEST = {
+    "description": "Bad Request: the body is not valid JSON",
+    "content": {PROBLEM_JSON: {"schema": {"$ref": "#/components/schemas/ProblemDetail"}}},
+}
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Fail fast: refuse to start with a broken policy, budget, prompt or glossary file.
@@ -110,6 +116,13 @@ def finish_openapi(app: FastAPI) -> None:
         if app.openapi_schema is None:
             for operations in generate()["paths"].values():
                 for operation in operations.values():
+                    # The role header is optional (the least-privileged role is the default),
+                    # so anonymous access is part of the contract until JWT login (CR-06).
+                    if operation.get("security") == [{"CallerRole": []}]:
+                        operation["security"].append({})
+                    # A body that is not valid JSON is refused with a 400 before validation.
+                    if "requestBody" in operation:
+                        operation["responses"].setdefault("400", BAD_REQUEST)
                     for status, response in operation["responses"].items():
                         content = response.get("content", {})
                         if status.startswith(("4", "5")) and "application/json" in content:

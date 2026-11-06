@@ -393,12 +393,37 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request: the body is not valid JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
           {
             "CallerRole": []
-          }
+          },
+          {}
         ]
       }
     },
@@ -412,7 +437,8 @@
         "security": [
           {
             "CallerRole": []
-          }
+          },
+          {}
         ],
         "parameters": [
           {
@@ -568,7 +594,8 @@
         "security": [
           {
             "CallerRole": []
-          }
+          },
+          {}
         ],
         "parameters": [
           {
@@ -736,7 +763,8 @@
         "security": [
           {
             "CallerRole": []
-          }
+          },
+          {}
         ],
         "parameters": [
           {
@@ -924,6 +952,30 @@
               }
             },
             "description": "Conflict",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: the body is not valid JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
             "headers": {
               "X-Request-ID": {
                 "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
@@ -1173,6 +1225,30 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request: the body is not valid JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -1360,6 +1436,30 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request: the body is not valid JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -1455,6 +1555,30 @@
           },
           "422": {
             "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: the body is not valid JSON",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1754,24 +1878,30 @@
         "type": "object",
         "title": "HealthStatus"
       },
-      "Holding": {
+      "HoldingInput": {
         "properties": {
           "asset_name": {
             "type": "string",
+            "minLength": 1,
             "title": "Asset Name"
           },
           "sector": {
             "type": "string",
+            "minLength": 1,
             "title": "Sector"
           },
           "allocation_pct": {
             "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
             "title": "Allocation Pct"
           },
           "risk_score": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -1786,7 +1916,7 @@
           "sector",
           "allocation_pct"
         ],
-        "title": "Holding"
+        "title": "HoldingInput"
       },
       "Limit": {
         "properties": {
@@ -1810,14 +1940,17 @@
         "properties": {
           "portfolio_category": {
             "type": "string",
-            "title": "Portfolio Category",
-            "examples": [
-              "High"
-            ]
+            "enum": [
+              "Low",
+              "Medium",
+              "High",
+              "Moderate"
+            ],
+            "title": "Portfolio Category"
           },
           "holdings": {
             "items": {
-              "$ref": "#/components/schemas/Holding"
+              "$ref": "#/components/schemas/HoldingInput"
             },
             "type": "array",
             "minItems": 1,

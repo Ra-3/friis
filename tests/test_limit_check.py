@@ -41,3 +41,15 @@ def test_generator_label_moderate_is_treated_as_medium():
 def test_unknown_category_is_rejected():
     with pytest.raises(ValueError):
         limit_check("Very High", GLOBAL_GROWTH)
+
+
+def test_a_sector_at_exactly_its_limit_passes_despite_float_drift():
+    # 16.76 + 7.40 + 0.84 sums to 25.000000000000004 in floating point; found by
+    # property testing, it used to report "25.0%, limit 25%, breached".
+    holdings = [
+        Holding(asset_name=name, sector="Technology", allocation_pct=pct)
+        for name, pct in [("A", 16.76), ("B", 7.40), ("C", 0.84)]
+    ]
+    tech = next(r for r in limit_check("High", holdings) if r.check == "sector")
+    assert tech.actual_pct == 25.0
+    assert tech.passed and not tech.sources_disagree

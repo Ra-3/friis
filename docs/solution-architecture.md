@@ -604,7 +604,7 @@ stateDiagram-v2
 
 | Item | Where | State |
 | --- | --- | --- |
-| Run tests and checks | `uv run pytest` · `uv run ruff check .` · `uv run mypy` | Green (116 tests) |
+| Run tests and checks | `uv run pytest` · `uv run ruff check .` · `uv run mypy` | Green (164 tests; `FRIIS_TEST_DEPTH=deep` for the long hunt) |
 | Change routing rules | `src/friis/orchestration/routing.py` | Tests replay every golden query's route |
 | Change the glossary | `config/glossary.yaml` | Loaded at start-up and by `/ready`; tests check expansions |
 | Start the API | `uv run uvicorn friis.api.main:app --reload` → `/docs` | Works without a database |

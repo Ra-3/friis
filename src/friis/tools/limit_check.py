@@ -48,12 +48,15 @@ def _limits(rules: list[dict[str, Any]], category: str, sector: str | None = Non
 
 
 def _result(check: str, subject: str, actual: float, limits: list[Limit]) -> LimitResult:
+    # Judge the number that is reported. Float sums drift: 16.76 + 7.40 + 0.84 comes to
+    # 25.000000000000004, which must not breach a 25% limit (found by property testing).
+    actual = round(actual, 4)
     limits = sorted(limits, key=lambda limit: limit.limit_pct)
     verdicts = {actual <= limit.limit_pct for limit in limits}
     return LimitResult(
         check=check,
         subject=subject,
-        actual_pct=round(actual, 4),
+        actual_pct=actual,
         limits=limits,
         passed=all(verdicts),
         sources_disagree=len(verdicts) > 1,

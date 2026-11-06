@@ -267,9 +267,11 @@ The agents' LLM calls, all to gpt-5-mini, add up to 8, exactly the per-query cap
 
 **Job:** the "answer a question" use case, between HTTP and the agents, so the agents can change without touching any route.
 
-**How it works today:** `answer(request, role, request_id)` evaluates `EscalationFacts(confidence=0.0, missing_data=True)`, which fires E9 ("Human analyst"). It opens a ticket whose context holds the question, thread ID, caller's role, request ID and the reason "agent graph not built yet (fail closed)". It returns a `QueryResponse` with route `escalation`, confidence 0 and the ticket ID.
+**How it works today:** `events(request, role, request_id)` is an async stream of numbered events ([`services/events.py`](../src/friis/services/events.py)). It yields `received`; evaluates `EscalationFacts(confidence=0.0, missing_data=True)`, which fires E9 ("Human analyst"); opens a ticket whose context holds the question, thread ID, caller's role, request ID and the reason "agent graph not built yet (fail closed)"; yields `escalated`; and ends with `answered`, carrying a `QueryResponse` with route `escalation`, confidence 0 and the ticket ID. `answer` reads the whole stream for REST and refuses one that does not end with exactly one `answered` event (the API then returns a 500 and answers nothing). SSE (step 4) and gRPC (step 8) will forward the same events.
 
-**From Sprint 5:** the same method runs the LangGraph workflow with the question, role and thread ID, and maps the final state to the same `QueryResponse`. No route or schema changes. This is the only path from the API to the LLM: every gpt-5-mini call happens inside the graph that `QueryService` runs.
+**Real output** for one question: `received` (seq 1, thread `t-1`) → `escalated` (seq 2, E9, Human analyst) → `answered` (seq 3). Under load, 200 concurrent questions get 200 distinct tickets ([`tests/test_query_service.py`](../tests/test_query_service.py)).
+
+**From step 12:** `events` yields the LangGraph run's events (`routed`, `evidence`, `drafted`, `verified`) between `received` and `answered`; the graph runs the LangGraph workflow with the question, role and thread ID, and maps the final state to the same `QueryResponse`. No route or schema changes. This is the only path from the API to the LLM: every gpt-5-mini call happens inside the graph that `QueryService` runs.
 
 ## 3. API components
 
