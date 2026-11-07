@@ -13,7 +13,12 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="FRIIS_", env_file=".env", extra="ignore")
 
     environment: str = "local"
+    # The primary database: Neon, through its direct URL (.env). The fallback is a
+    # PostgreSQL used only when the primary does not answer at startup; FRIIS warns
+    # before it switches (db/failover.py). Unset: no failover, nothing is probed.
     database_url: str = "postgresql://friis:friis@localhost:5432/finance_risk_db"
+    fallback_database_url: str | None = None
+    db_probe_timeout_s: float = 10.0  # long enough for a Neon compute waking from zero
     # Tickets: "memory" for tests and running without a database; "postgres" to share
     # them across replicas and keep them across restarts (CR-05).
     ticket_store: Literal["memory", "postgres"] = "memory"
@@ -21,6 +26,8 @@ class Settings(BaseSettings):
     db_pool_max: int = 10
     db_wait_timeout_s: float = 5.0  # longest wait for a free connection, then 503
     db_statement_timeout_ms: int = 5000
+    # A pooled connection unused this long is tested before use (Neon drops idle ones).
+    db_check_idle_after_s: float = 30.0
     policy_path: Path = REPO_ROOT / "config" / "policy_limits.yaml"
     agents_path: Path = REPO_ROOT / "config" / "agents.yaml"
     prompts_dir: Path = REPO_ROOT / "src" / "friis" / "prompts"

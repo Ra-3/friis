@@ -9,6 +9,7 @@ from psycopg_pool import AsyncConnectionPool
 from friis import __version__
 from friis.agents.budgets import load_budgets
 from friis.api.deps import AppSettings, MetricsDep
+from friis.db.failover import DatabaseChoice
 from friis.db.migrate import discover
 from friis.policy import load_policy
 from friis.prompts import load_prompts
@@ -23,6 +24,9 @@ READINESS_CHECKS: dict[str, Callable[[], Any]] = {
     "prompts": load_prompts,
     "glossary": load_glossary,
 }
+# Which database serves requests: "primary: Neon (…)" or "fallback: … (the primary did
+# not answer at startup)". Reported, never a failure: the fallback is a working database.
+DATABASE_IN_USE = "database_in_use"
 
 
 @router.get("/health", operation_id="getHealth", summary="Liveness probe")
@@ -34,6 +38,12 @@ def health() -> HealthStatus:
     "/ready",
     operation_id="getReadiness",
     summary="Readiness probe: config loads; the database answers and is migrated",
+    description=(
+        "With tickets in PostgreSQL, `checks.database_in_use` says which database serves "
+        "requests: the primary (Neon), or the fallback PostgreSQL when Neon did not answer "
+        "at startup. FRIIS logs a warning before it switches, and stays on that database "
+        "until it restarts."
+    ),
     responses={503: {"model": ReadinessStatus, "description": "A dependency failed to load"}},
 )
 async def ready(request: Request, response: Response) -> ReadinessStatus:
@@ -45,11 +55,15 @@ async def ready(request: Request, response: Response) -> ReadinessStatus:
         except Exception as exc:  # report, never raise, from a probe
             checks[name] = f"failed: {type(exc).__name__}"
     pool: AsyncConnectionPool | None = request.app.state.db_pool
-    if pool is None:
+    database: DatabaseChoice | None = request.app.state.database
+    if pool is None or database is None:
         checks["database"] = "not used (FRIIS_TICKET_STORE=memory)"
     else:
         checks["database"] = await _database_check(pool)
-    ok = all(v == "ok" or v.startswith("not used") for v in checks.values())
+        checks[DATABASE_IN_USE] = database.summary  # informs; never fails the probe
+    ok = all(
+        v == "ok" or v.startswith("not used") for k, v in checks.items() if k != DATABASE_IN_USE
+    )
     if not ok:
         response.status_code = 503
     return ReadinessStatus(status="ready" if ok else "not_ready", checks=checks)

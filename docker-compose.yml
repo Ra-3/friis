@@ -29,7 +29,9 @@ services:
     build: .
     command: ["python", "-m", "friis.db", "migrate", "seed"]
     environment:
-      FRIIS_DATABASE_URL: postgresql://friis:${FRIIS_DB_PASSWORD:-friis}@db:5432/finance_risk_db
+      # Neon from .env; the db container is the failover (warned before use).
+      FRIIS_DATABASE_URL: ${FRIIS_DATABASE_URL:-postgresql://friis:friis@db:5432/finance_risk_db}
+      FRIIS_FALLBACK_DATABASE_URL: postgresql://friis:${FRIIS_DB_PASSWORD:-friis}@db:5432/finance_risk_db
     depends_on:
       db:
         condition: service_healthy
@@ -40,7 +42,8 @@ services:
       - path: .env
         required: false
     environment:
-      FRIIS_DATABASE_URL: postgresql://friis:${FRIIS_DB_PASSWORD:-friis}@db:5432/finance_risk_db
+      FRIIS_DATABASE_URL: ${FRIIS_DATABASE_URL:-postgresql://friis:friis@db:5432/finance_risk_db}
+      FRIIS_FALLBACK_DATABASE_URL: postgresql://friis:${FRIIS_DB_PASSWORD:-friis}@db:5432/finance_risk_db
       FRIIS_TICKET_STORE: postgres
       LANGFUSE_BASE_URL: http://langfuse-web:3000
     ports:

@@ -4,7 +4,12 @@ Tickets survive restarts and are shared by every replica (CR-05). A decision is
 one conditional UPDATE (`... WHERE status = 'pending'`), so of any number of
 reviewers racing on a ticket exactly one wins, and the database, not a lock in
 one process, guarantees it. Every ticket and decision also writes an audit row
-in the same transaction: both happen, or neither does.
+in the same statement: both happen, or neither does.
+
+Each operation is one SQL statement, so one network round trip. Data-modifying
+CTEs (`WITH … INSERT/UPDATE`) put the ticket and its audit row in that one
+statement, which PostgreSQL runs atomically. On Neon, from a laptop, this took a
+ticket write from four round trips (~700 ms) to one (~175 ms).
 """
 
 from typing import Any
@@ -34,18 +39,36 @@ _COLUMNS = sql.SQL(", ").join(
         "decided_at",
     )
 )
-_INSERT = sql.SQL(
-    "INSERT INTO escalations (triggers, assigned_to, context) VALUES (%s, %s, %s) RETURNING {}"
-).format(_COLUMNS)
+# The ticket and its 'ticket_opened' audit row, in one statement.
+_CREATE = sql.SQL(
+    "WITH ticket AS ("
+    " INSERT INTO escalations (triggers, assigned_to, context)"
+    " VALUES (%(triggers)s, %(assigned_to)s, %(context)s) RETURNING {columns}"
+    "), audit AS ("
+    " INSERT INTO audit_log (event, request_id, actor_role, ticket_id, detail)"
+    " SELECT 'ticket_opened', %(request_id)s, %(actor_role)s, ticket_id, %(detail)s FROM ticket"
+    ") SELECT {columns} FROM ticket"
+).format(columns=_COLUMNS)
 _GET = sql.SQL("SELECT {} FROM escalations WHERE ticket_id = %s").format(_COLUMNS)
 _LIST = sql.SQL(
     "SELECT {} FROM escalations WHERE %(status)s::text IS NULL OR status = %(status)s"
     " ORDER BY created_at DESC, ticket_id DESC LIMIT %(limit)s"
 ).format(_COLUMNS)
+# The decision and its 'ticket_decided' audit row, in one statement. It always returns
+# one row: the decided ticket, or NULL columns plus `found` to tell an unknown ticket
+# (404) from one already decided (409). `found` reads the snapshot taken when the
+# statement starts, so a ticket another reviewer just decided still counts as found.
 _DECIDE = sql.SQL(
-    "UPDATE escalations SET status = %s, decided_by = %s, decision_note = %s, decided_at = %s"
-    " WHERE ticket_id = %s AND status = 'pending' RETURNING {}"
-).format(_COLUMNS)
+    "WITH decided AS ("
+    " UPDATE escalations SET status = %(status)s, decided_by = %(decided_by)s,"
+    " decision_note = %(note)s, decided_at = %(decided_at)s"
+    " WHERE ticket_id = %(ticket_id)s AND status = 'pending' RETURNING {columns}"
+    "), audit AS ("
+    " INSERT INTO audit_log (event, actor_role, ticket_id, detail)"
+    " SELECT 'ticket_decided', %(decided_by)s, ticket_id, %(detail)s FROM decided"
+    ") SELECT EXISTS (SELECT 1 FROM escalations WHERE ticket_id = %(ticket_id)s) AS found,"
+    " decided.* FROM (VALUES (1)) AS one LEFT JOIN decided ON true"
+).format(columns=_COLUMNS)
 
 
 def _ticket(row: dict[str, Any]) -> EscalationTicket:
@@ -83,23 +106,21 @@ class PostgresEscalationRepository:
     async def create(
         self, triggers: list[str], assigned_to: str, context: dict[str, Any]
     ) -> EscalationTicket:
-        async with self._pool.connection() as conn, conn.transaction():
+        async with self._pool.connection() as conn:
             cur = await conn.cursor(row_factory=dict_row).execute(
-                _INSERT, (triggers, assigned_to, Jsonb(context))
+                _CREATE,
+                {
+                    "triggers": triggers,
+                    "assigned_to": assigned_to,
+                    "context": Jsonb(context),
+                    "request_id": context.get("request_id"),
+                    "actor_role": context.get("user_role"),
+                    "detail": Jsonb({"triggers": triggers, "assigned_to": assigned_to}),
+                },
             )
             row = await cur.fetchone()
-            if row is None:  # INSERT … RETURNING always returns the row it wrote
-                raise RuntimeError("the ticket insert returned no row")
-            await conn.execute(
-                "INSERT INTO audit_log (event, request_id, actor_role, ticket_id, detail)"
-                " VALUES ('ticket_opened', %s, %s, %s, %s)",
-                (
-                    context.get("request_id"),
-                    context.get("user_role"),
-                    row["ticket_id"],
-                    Jsonb({"triggers": triggers, "assigned_to": assigned_to}),
-                ),
-            )
+        if row is None:  # INSERT … RETURNING always returns the row it wrote
+            raise RuntimeError("the ticket insert returned no row")
         return _ticket(row)
 
     async def get(self, ticket_id: str) -> EscalationTicket:
@@ -121,27 +142,24 @@ class PostgresEscalationRepository:
         return [_ticket(row) for row in rows]
 
     async def decide(self, ticket_id: str, decision: Decision) -> EscalationTicket:
-        key = _uuid(ticket_id)
-        async with self._pool.connection() as conn, conn.transaction():
+        key = _uuid(ticket_id)  # a malformed ID is "not found" without a round trip
+        async with self._pool.connection() as conn:
             cur = await conn.cursor(row_factory=dict_row).execute(
                 _DECIDE,
-                (
-                    decision.outcome,
-                    decision.decided_by.value,
-                    decision.note,
-                    decision.decided_at,
-                    key,
-                ),
+                {
+                    "status": decision.outcome,
+                    "decided_by": decision.decided_by.value,
+                    "note": decision.note,
+                    "decided_at": decision.decided_at,
+                    "ticket_id": key,
+                    "detail": Jsonb({"outcome": decision.outcome}),
+                },
             )
             row = await cur.fetchone()
-            if row is None:
-                found = await conn.execute("SELECT 1 FROM escalations WHERE ticket_id = %s", (key,))
-                if await found.fetchone() is None:
-                    raise TicketNotFoundError(ticket_id)
-                raise TicketAlreadyDecidedError(ticket_id)
-            await conn.execute(
-                "INSERT INTO audit_log (event, actor_role, ticket_id, detail)"
-                " VALUES ('ticket_decided', %s, %s, %s)",
-                (decision.decided_by.value, key, Jsonb({"outcome": decision.outcome})),
-            )
+        if row is None:  # the LEFT JOIN on one VALUES row always returns a row
+            raise RuntimeError("the decision statement returned no row")
+        if row["ticket_id"] is None:
+            if not row["found"]:
+                raise TicketNotFoundError(ticket_id)
+            raise TicketAlreadyDecidedError(ticket_id)
         return _ticket(row)

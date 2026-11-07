@@ -34,7 +34,7 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | Streams and metrics: `POST /api/v1/queries/stream` (SSE), `GET /api/v1/ops/stream` (live operations feed, SSE), `GET /metrics` (Prometheus), `scripts/load_test.py` | Done, tested under load |
 | LLM: OpenAI gpt-5-mini for every LLM call ([ADR-004](docs/adr/ADR-004-llm-model.md)); only the question endpoints (`/queries`, `/queries/stream`) reach it ([API Reference §1.1](docs/api.md#11-which-endpoints-talk-to-the-llm)) | Decided; LLM client in Sprint 4 |
 | Policy limits with source clauses; 20 SLO targets (SLO 20: repeatability) | Done |
-| Database: versioned migrations (`python -m friis.db migrate`), starter-data seed, async connection pool, 503 when the database is down | Done, tested on PostgreSQL 15 locally; CI uses the PostgreSQL 16 + pgvector image |
+| Database: versioned migrations (`python -m friis.db migrate`), starter-data seed, async connection pool, 503 when the database is down; Neon (PostgreSQL 18) first, a local PostgreSQL as failover with a warning before the switch; one round trip per operation | Done; load-tested on Neon (50 users: P95 1.8 s, no errors) and tested on PostgreSQL 15 locally; CI uses the PostgreSQL 16 + pgvector image |
 | Document ingestion, retrieval, LangGraph workflow, guardrails, tracing | Sprints 4–6 |
 
 ## What sets FRIIS apart
@@ -97,7 +97,7 @@ tests/
 To try the endpoints in Swagger, one command:
 
 ```bash
-./start.sh             # PostgreSQL if it answers, otherwise tickets in memory; opens http://localhost:8000/docs
+./start.sh             # Neon; the local PostgreSQL only as a failover (warned first); opens http://localhost:8000/docs
 ./start.sh --memory    # no database
 ```
 
@@ -123,15 +123,22 @@ The one-shot `migrate` service applies the migrations and loads the starter data
 
 Run without Docker: `uv run uvicorn friis.api.main:app --reload` (Swagger UI at http://localhost:8000/docs) and `uv run streamlit run ui/app.py`. With `FRIIS_TICKET_STORE=memory` the API runs without a database.
 
-Prepare a local PostgreSQL (15 or newer; steps 5–8 need no pgvector):
+**Database: Neon first, a local PostgreSQL as the failover.**
+- `FRIIS_DATABASE_URL` in `.env` is the primary: Neon's **direct** URL (`DATABASE_URL_UNPOOLED` from `neon env pull`). Neon's pooled URL rejects the `statement_timeout` FRIIS sets, and migrations need a session.
+- `FRIIS_FALLBACK_DATABASE_URL` is a local PostgreSQL, used only when Neon does not answer at startup.
+- Before FRIIS switches to the fallback, it prints a `FAILOVER` warning naming both databases and the reason, in `start.sh`, `python -m friis.db` and the API log.
+- FRIIS stays on the fallback until it restarts. It never switches while running, because tickets and their audit rows would be split across two databases.
+- `GET /ready` reports which database is in use (`checks.database_in_use`).
+
+Prepare the local fallback (PostgreSQL 15 or newer):
 
 ```bash
 createuser friis --pwprompt && createdb finance_risk_db -O friis   # password: friis
-uv run python -m friis.db migrate seed      # apply migrations, load the starter data
-uv run python -m friis.db status            # pending migrations, if any
+FRIIS_DATABASE_URL=postgresql://friis:friis@localhost:5432/finance_risk_db uv run python -m friis.db migrate seed
+uv run python -m friis.db status            # which database is in use, and pending migrations
 ```
 
-With `FRIIS_TICKET_STORE=postgres` in `.env`, tickets are stored there; `GET /ready` checks the database answers and is fully migrated. The database tests create their own `friis_test` database (override with `FRIIS_TEST_DATABASE_URL`) and are skipped when no PostgreSQL answers.
+With `FRIIS_TICKET_STORE=postgres` in `.env`, tickets are stored in the database in use; `GET /ready` checks it answers and is fully migrated. The database tests create their own `friis_test` database (override with `FRIIS_TEST_DATABASE_URL`) and are skipped when no PostgreSQL answers.
 
 ## Design rules
 
@@ -143,3 +150,59 @@ From the approach document, section 5:
 - Every claim cites a document section or a data source.
 - Fail closed: when unsure, escalate rather than answer.
 - Policy limits live in configuration, each tagged with its source clause.
+
+## Course 5 project requirements
+
+The course's key notes for the project, received 6 Nov 2026. FRIIS must meet them. Where the current design differs (vector database, external tools, tools per agent, agent pattern), the open points are listed in [AGENTS.md](AGENTS.md) for decision before the step they affect.
+
+**1. External tools and integrations**
+
+- DuckDuckGo
+- Tavily
+- Serper API
+- Yahoo Finance
+- Calculator
+- Third-party APIs
+- News AI tool
+- Weather tool
+
+**2. Short-term memory**
+
+- Use a database or in-memory storage.
+
+**3. RAG and multi-agent design patterns**
+
+- Naive RAG
+- Agentic RAG
+- Self-RAG
+- Hybrid RAG
+- Graph RAG
+- Self-Corrective RAG
+- Sequential pattern: recommended.
+- Hierarchical pattern: for a multi-agent architecture.
+
+**4. RAG pipeline**
+
+- Define the document ingestion strategy.
+- Define the retrieval pipeline strategy.
+- Use Astra DB as the vector database.
+- Ensure RAG outputs are factual and deterministic.
+
+**5. Technology stack**
+
+| Part | Choice |
+| --- | --- |
+| LLM | GPT-5 Mini |
+| Embedding model | text-embedding-3-small |
+| Vector database | Astra DB |
+
+**6. Agent behaviour and configuration**
+
+- Control agent behaviour.
+- Set maximum output tokens.
+- Set maximum iterations / steps.
+- Configure agent memory.
+- Limit each agent to 2–3 tools.
+- Write proper tool docstrings.
+- Define clear system prompts.
+- Ensure outputs are properly formatted.

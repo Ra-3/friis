@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Start the FRIIS API and open Swagger UI, to try the endpoints by hand.
 #
-#   ./start.sh              tickets in PostgreSQL if it answers, otherwise in memory
+#   ./start.sh              tickets in Neon; the local PostgreSQL only as a failover
+#                           (with a warning first); in memory if neither answers
 #   ./start.sh --memory     no database at all
 #   PORT=8001 ./start.sh    another port
 #
@@ -31,14 +32,18 @@ echo "Installing dependencies..."
 # (a plain `uv sync` would uninstall the optional UI and observability extras).
 uv sync --inexact --quiet
 
-if [[ "${1:-}" != "--memory" ]] && uv run python -m friis.db migrate seed >/dev/null 2>&1; then
+# Neon (FRIIS_DATABASE_URL) first. If it does not answer, the local PostgreSQL in
+# FRIIS_FALLBACK_DATABASE_URL: the warning prints here, live, before anything touches it.
+if [[ "${1:-}" != "--memory" ]] && DB_REPORT="$(uv run python -m friis.db migrate seed status)"; then
     export FRIIS_TICKET_STORE=postgres
-    echo "Tickets: PostgreSQL ($(uv run python -m friis.db status))"
+    echo "Tickets: PostgreSQL"
+    echo "${DB_REPORT}" | sed 's/^/  /'
 else
     export FRIIS_TICKET_STORE=memory
     if [[ "${1:-}" != "--memory" ]]; then
-        echo "PostgreSQL did not answer at FRIIS_DATABASE_URL (.env), so tickets stay in memory."
-        echo "To use it: brew services start postgresql@15, then run ./start.sh again."
+        echo "No database answered (Neon at FRIIS_DATABASE_URL, then FRIIS_FALLBACK_DATABASE_URL),"
+        echo "so tickets stay in memory. Check the connection to Neon, or start the local"
+        echo "fallback (brew services start postgresql@15), then run ./start.sh again."
     else
         echo "Tickets: in memory (lost when the server stops)."
     fi

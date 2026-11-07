@@ -5,11 +5,15 @@ Run the FRIIS API on your machine, try every endpoint in Swagger, and check them
 ## 1. Run it
 
 ```bash
-./start.sh            # PostgreSQL if it answers (local .env), otherwise tickets in memory
+./start.sh            # Neon; the local PostgreSQL only as a failover, with a warning first
 ./start.sh --memory   # no database
 ```
 
-`start.sh` creates `.env` from `.env.example` if it is missing, installs what is missing, applies pending migrations, loads the starter data into an empty database, starts the API on port 8000 and opens Swagger.
+`start.sh`:
+- creates `.env` from `.env.example` if it is missing, and installs what is missing;
+- picks the database: Neon (`FRIIS_DATABASE_URL`) if it answers. Otherwise it prints a `FAILOVER` warning and uses the local PostgreSQL in `FRIIS_FALLBACK_DATABASE_URL`. If neither answers, tickets stay in memory;
+- applies pending migrations and loads the starter data into an empty database;
+- starts the API on port 8000 and opens Swagger. `GET /ready` shows which database is in use.
 
 | Page | URL |
 | --- | --- |

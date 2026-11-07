@@ -1,6 +1,7 @@
 """Application factory: the one place that wires settings, middleware, errors and routers."""
 
 import json
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -14,6 +15,7 @@ from friis.api import examples
 from friis.api.errors import PROBLEM_JSON, PROBLEM_RESPONSE, register_error_handlers
 from friis.api.middleware import REQUEST_ID_HEADER, RESPONSE_TIME_HEADER, RequestContextMiddleware
 from friis.api.routers import escalations, health, ops, planned, policy, queries, tools
+from friis.db.failover import choose_database
 from friis.db.pool import make_pool
 from friis.escalation.postgres import PostgresEscalationRepository
 from friis.escalation.repository import EscalationRepository, InMemoryEscalationRepository
@@ -23,6 +25,8 @@ from friis.policy import load_policy
 from friis.prompts import load_prompts
 from friis.retrieval.query import load_glossary
 from friis.settings import Settings, get_settings
+
+log = logging.getLogger("friis.api")
 
 DESCRIPTION = """
 Cited, SLO-bound answers to portfolio-risk and investment-policy questions.
@@ -119,9 +123,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.ops_feed = feed = OpsFeed()
     store: EscalationRepository
     if settings.ticket_store == "postgres":
-        app.state.db_pool = pool = make_pool(settings)
+        # Neon first; the fallback only if Neon does not answer now. The warning is
+        # logged before the pool exists, so it always precedes the switch.
+        app.state.database = database = choose_database(settings)
+        if database.warning:
+            log.warning(database.warning)
+        app.state.db_pool = pool = make_pool(settings, database.url)
         store = PostgresEscalationRepository(pool)
     else:
+        app.state.database = None
         app.state.db_pool = None
         store = InMemoryEscalationRepository()
     app.state.escalations = ObservedEscalations(store, feed, metrics)

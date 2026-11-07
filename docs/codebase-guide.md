@@ -31,7 +31,8 @@ Today FRIIS is a working FastAPI service with deterministic domain code behind i
 | `escalation/repository.py` | Domain | `EscalationRepository` async protocol and the in-memory store | Live | `test_postgres.py` |
 | `escalation/postgres.py` | Infrastructure | The PostgreSQL store: conditional `UPDATE` for decisions, audit rows in the same transaction, malformed IDs are "not found" | Live | `test_postgres.py` |
 | `db/migrate.py`, `db/__main__.py` | Infrastructure | Versioned migrations (checksums, one transaction each, advisory lock), the seed, `python -m friis.db migrate / status / seed` | Live | `test_postgres.py` |
-| `db/pool.py` | Infrastructure | The async connection pool: statement timeout, bounded wait, opened by the lifespan | Live | `test_postgres.py` |
+| `db/pool.py` | Infrastructure | The async connection pool: autocommit (one round trip per statement), statement timeout, bounded wait, idle connections tested before use (Neon drops them), opened by the lifespan | Live | `test_postgres.py` |
+| `db/failover.py` | Infrastructure | Picks the database once at startup: Neon (`FRIIS_DATABASE_URL`) if it answers, else the fallback PostgreSQL (`FRIIS_FALLBACK_DATABASE_URL`), with a `FAILOVER` warning before the switch; names databases without credentials | Live | `test_failover.py` |
 | `tools/risk_tier.py` | Domain | Score 0–100 → DOC-007 §2 tier and position cap | Live | `test_risk_tier.py` |
 | `tools/limit_check.py` | Domain | Every applicable limit per holding and sector, strictest first, flags disagreement | Live | `test_limit_check.py` |
 | `tools/approval_route.py` | Domain | Required approver: higher of DOC-007 §3 and DOC-003 §4 | Live | `test_approval_route.py` |

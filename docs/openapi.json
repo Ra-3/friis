@@ -84,6 +84,7 @@
           "health"
         ],
         "summary": "Readiness probe: config loads; the database answers and is migrated",
+        "description": "With tickets in PostgreSQL, `checks.database_in_use` says which database serves requests: the primary (Neon), or the fallback PostgreSQL when Neon did not answer at startup. FRIIS logs a warning before it switches, and stays on that database until it restarts.",
         "operationId": "getReadiness",
         "responses": {
           "200": {

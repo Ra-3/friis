@@ -23,6 +23,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from friis.api.app import create_app
 from friis.db.migrate import migrate, seed
+from friis.db.pool import make_pool
 from friis.settings import Settings, get_settings
 
 # Tests never read the developer's .env (./start.sh creates one): each test sets what
@@ -35,14 +36,24 @@ DB_FIXTURES = {"postgres_available", "database_url", "scratch_database", "clean_
 LIVE_FIXTURES = {"live_server", "server_for", "postgres_server"}
 
 
+RUN_EXTERNAL = os.environ.get("FRIIS_RUN_EXTERNAL") == "1"
+
+
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Mark tests by what they need, so `-m "not db"` or `-m live` cannot miss one."""
+    """Mark tests by what they need, so `-m "not db"` or `-m live` cannot miss one.
+
+    Tests marked `external` call a paid or third-party service (gpt-5-mini, Langfuse).
+    They run only when FRIIS_RUN_EXTERNAL=1 is set together with real keys, so CI and
+    everyday runs never spend money or need secrets.
+    """
     for item in items:
         used = set(getattr(item, "fixturenames", ()))
         if used & DB_FIXTURES:
             item.add_marker(pytest.mark.db)
         if used & LIVE_FIXTURES:
             item.add_marker(pytest.mark.live)
+        if item.get_closest_marker("external") and not RUN_EXTERNAL:
+            item.add_marker(pytest.mark.skip(reason="external service: set FRIIS_RUN_EXTERNAL=1"))
 
 
 settings.register_profile("quick", max_examples=100, deadline=None)
@@ -166,7 +177,10 @@ def clean_tickets(database_url: str) -> str:
 
 @pytest.fixture
 async def pg_pool(clean_tickets: str) -> AsyncIterator[AsyncConnectionPool]:
-    pool = AsyncConnectionPool(clean_tickets, min_size=1, max_size=10, timeout=5, open=False)
+    # The pool FRIIS ships (autocommit, idle check, statement timeout), not a stand-in.
+    pool = make_pool(
+        Settings(_env_file=None, database_url=clean_tickets, db_pool_min=1, db_pool_max=10)
+    )
     await pool.open(wait=True)
     try:
         yield pool

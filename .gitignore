@@ -16,3 +16,5 @@ mutants/
 .coverage.*
 coverage.xml
 report.xml
+.neon
+node_modules/

@@ -25,7 +25,9 @@ from hypothesis import HealthCheck, settings
 from psycopg_pool import AsyncConnectionPool
 
 from friis.api.app import create_app
+from friis.db.failover import describe
 from friis.db.migrate import MIGRATIONS_DIR, MigrationError, discover, migrate, pending, seed
+from friis.db.pool import IdleCheck
 from friis.escalation.postgres import PostgresEscalationRepository
 from friis.escalation.repository import (
     EscalationRepository,
@@ -504,12 +506,15 @@ def test_the_db_command_line_migrates_reports_and_seeds(scratch_database, monkey
     finally:
         get_settings.cache_clear()
     lines = capsys.readouterr()
+    in_use = f"database: primary: {describe(scratch_database)}"  # no fallback configured
     assert lines.out.splitlines() == [
+        in_use,
         "pending: 0001_core_schema",
         "applied: 0001_core_schema",
         "pending: none (up to date)",
         "seeded",
         "not seeded: the database already holds data",
+        in_use,
     ]
     assert "unknown command 'drop-everything'" in lines.err
 
@@ -560,3 +565,108 @@ async def test_an_exhausted_pool_answers_503_within_the_wait_limit(clean_tickets
             first = await stuck
     assert second.status_code == 503 and waited < 1.5
     assert first.status_code == 200
+
+
+# ---- Built for a database across the network (Neon) ---------------------------------------
+# One round trip to Neon is ~175 ms from a laptop, so each operation is one statement on an
+# autocommit connection, and a connection Neon dropped while idle is replaced before use.
+
+
+@pytest.mark.anyio
+async def test_pool_connections_run_each_statement_on_its_own(pg_pool):
+    async with pg_pool.connection() as conn:
+        assert conn.autocommit  # no BEGIN / COMMIT round trips around a single statement
+
+
+@pytest.mark.anyio
+async def test_a_ticket_whose_audit_row_cannot_be_written_is_not_stored(pg_pool, clean_tickets):
+    store = PostgresEscalationRepository(pg_pool)
+    too_long = "r" * 65  # audit_log.request_id is VARCHAR(64): the audit insert fails
+    with pytest.raises(psycopg.errors.StringDataRightTruncation):
+        await store.create(["E9"], "Risk Manager", {"request_id": too_long, "question": "q"})
+    with psycopg.connect(clean_tickets) as conn:
+        counts = conn.execute(
+            "SELECT (SELECT count(*) FROM escalations), (SELECT count(*) FROM audit_log)"
+        ).fetchone()
+    assert counts == (0, 0)  # both, or neither
+
+
+def _friis_sessions(url: str) -> set[int]:
+    with psycopg.connect(url, autocommit=True) as conn:
+        rows = conn.execute(
+            "SELECT pid FROM pg_stat_activity"
+            " WHERE application_name = 'friis' AND datname = current_database()"
+        ).fetchall()
+    return {pid for (pid,) in rows}
+
+
+def _end_sessions(url: str, pids: set[int]) -> None:
+    """What Neon does when its compute scales to zero: end the sessions, server side."""
+    with psycopg.connect(url, autocommit=True) as conn:
+        for pid in pids:
+            conn.execute("SELECT pg_terminate_backend(%s)", (pid,))
+
+
+@pytest.mark.chaos
+@pytest.mark.parametrize(
+    ("idle_after_s", "expected"),
+    [(0.0, 200), (3600.0, 503)],
+    ids=["checked: replaced before use", "unchecked: the first request fails"],
+)
+def test_a_connection_the_server_dropped_is_replaced_before_use(
+    clean_tickets, idle_after_s, expected
+):
+    settings = postgres_settings(clean_tickets, db_check_idle_after_s=idle_after_s)
+    reviewer = {"X-FRIIS-Role": "risk_manager"}
+    others = _friis_sessions(clean_tickets)  # other tests' servers share this database
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/api/v1/escalations", headers=reviewer).status_code == 200
+        ours = _friis_sessions(clean_tickets) - others
+        assert ours
+        _end_sessions(clean_tickets, ours)
+        after = client.get("/api/v1/escalations", headers=reviewer).status_code
+        # Unchecked, each dead connection fails one request; the pool then replaces it.
+        healed = [client.get("/api/v1/escalations", headers=reviewer).status_code]
+        while healed[-1] != 200 and len(healed) < 5:
+            healed.append(client.get("/api/v1/escalations", headers=reviewer).status_code)
+    assert after == expected
+    assert healed[-1] == 200  # either way, the pool heals itself
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.mark.anyio
+async def test_the_idle_check_pings_only_connections_idle_long_enough():
+    clock, pinged = _Clock(), []
+
+    async def ping(conn: object) -> None:
+        pinged.append(conn)
+
+    check = IdleCheck(30.0, clock=clock, ping=ping)
+    fresh, busy = _Conn(), _Conn()
+    await check.check(fresh)  # never seen: it may have sat in the pool for hours
+    await check.mark_good(busy)
+    clock.now += 29.9
+    await check.check(busy)  # in steady use: no round trip
+    clock.now += 0.1
+    await check.check(busy)  # idle 30 s: Neon may have dropped it
+    assert pinged == [fresh, busy]
+
+
+@pytest.mark.anyio
+async def test_a_failed_ping_reaches_the_pool_so_it_discards_the_connection():
+    async def dead(conn: object) -> None:
+        raise psycopg.OperationalError("server closed the connection unexpectedly")
+
+    with pytest.raises(psycopg.OperationalError):
+        await IdleCheck(30.0, ping=dead).check(_Conn())
+
+
+class _Conn:
+    """Stands in for a connection: the check only needs it as a weak dictionary key."""

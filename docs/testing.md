@@ -21,6 +21,7 @@ The quality of answers (faithfulness, routing accuracy, the 20 SLOs) is measured
 | Chaos | pytest | Database down, a table locked by another session, an exhausted pool, a slow query: each must be a fast 503 with `Retry-After`, never a 500 or a hang | `-m chaos` | Every push |
 | Load | `scripts/load_test.py` | Errors or latency above the SLO under concurrent users | A 3 s smoke run in the tests; a 60 s, 50-user job | Smoke every push; full nightly |
 | Mutation testing | mutmut | Weak tests: 564 small bugs planted in the money and safety logic; a survivor the tests miss fails the gate unless reviewed as equivalent | `pyproject.toml` `[tool.mutmut]`, `scripts/mutation_gate.py` | Nightly |
+| External services | pytest + a network guard | FRIIS needing an LLM or Langfuse key before they are built, or calling anything off the machine: with the keys missing or set to dummy values, it starts, fails a question closed (E9) and connects nowhere. The live gpt-5-mini and Langfuse tests are placeholders marked *to be completed*, saying what each must prove | `test_external_services.py` | Offline part every push; live part after steps 11–12, only with `FRIIS_RUN_EXTERNAL=1` and real keys |
 | Security | bandit, pip-audit, gitleaks | Insecure code patterns, dependencies with known vulnerabilities, committed secrets | CI `security` job; gitleaks in pre-commit | Every push |
 
 ## 2. How the suite guards itself
@@ -35,7 +36,7 @@ The quality of answers (faithfulness, routing accuracy, the 20 SLOs) is measured
 | Time limit | 120 s per test (pytest-timeout) | A hung stream or server fails one test instead of stalling CI |
 | Strict markers and config | `--strict-markers --strict-config` | A misspelt marker silently selects nothing; here it is an error |
 | Strict xfail | `xfail_strict = true` | A review finding's reproduction (`test_review_findings.py`) fails the build when the defect is fixed, until the marker is removed and it becomes a regression test |
-| Markers | `db` and `live` are applied automatically from the fixtures a test uses; `property`, `fuzz`, `load`, `chaos` by hand | Run one layer: `-m chaos`; skip one: `-m "not db"` |
+| Markers | `db` and `live` are applied automatically from the fixtures a test uses; `property`, `fuzz`, `load`, `chaos` by hand; `external` (gpt-5-mini, Langfuse) is skipped unless `FRIIS_RUN_EXTERNAL=1` | Run one layer: `-m chaos`; skip one: `-m "not db"` |
 
 ## 3. Running it
 
@@ -44,6 +45,7 @@ uv run pytest                                  # everything, quick depth (about 
 uv run pytest -n auto                          # the same on every core (about 10 s)
 uv run pytest -m "not db and not live"         # no PostgreSQL, no sockets (about 4 s)
 uv run pytest -m chaos                         # one layer
+FRIIS_RUN_EXTERNAL=1 uv run pytest -m external   # live gpt-5-mini and Langfuse (after steps 11-12; real keys)
 FRIIS_TEST_DEPTH=deep uv run pytest -n auto    # the long hunt (about 75 s)
 uv run pytest -n auto --cov                    # with the coverage gate
 uv run mutmut run && uv run python scripts/mutation_gate.py    # about 20 s
@@ -82,6 +84,8 @@ Database tests use `FRIIS_TEST_DATABASE_URL` (default `postgresql://localhost:54
 | F6 | Property test | `limit_check` reported 25.0% as breaching a 25% limit (float drift) | Fixed, step 2 |
 | F7 | Load test | The reviewer queue returned every ticket; throughput 323 → 528 requests/s once bounded | Fixed, step 4 |
 | F8 | Fuzzing on PostgreSQL | A NUL character in a question became a 500 | Fixed, step 5 |
+| F9 | Load test on Neon | 3–5 network round trips per database operation: question P95 5.0 s and `PoolTimeout`s under 50 users | Fixed: one statement, one round trip |
+| F10 | Chaos on Neon | The first request after Neon's compute slept got a 503 (dropped connection) | Fixed: idle connections tested before use |
 | M1–M8 | Mutation testing | Tests never checked: the rank-fusion scores exactly; two strong chunks or a score at the threshold; who decided a route and whether the model agreed (confidence reads it); that E7 needs a decision *and* a missing assessment; the tools' error messages; that tools use the policy they are given; that an approval band stops at its upper score; that equal MMR scores break ties by chunk ID, which a property test caught only when its random inputs happened to tie (the mutant survived one of three runs) | Tests added; the mutation score rose from 93.6% to 98.0%, stable across runs |
 
 Details of F1–F8 are in the [Code Review Log](review-log.md).

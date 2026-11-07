@@ -164,6 +164,20 @@ def render(ws: websocket.WebSocket, page: Path, pdf: Path, title: str) -> int:
     return int(bad)
 
 
+def _wait_for(ws: websocket.WebSocket, condition: str, timeout_s: float = 30.0) -> None:
+    """Wait until `condition` holds and the web fonts have loaded, not a fixed time:
+    the Google Fonts stylesheet blocks rendering and is slow on some networks."""
+    deadline = time.monotonic() + timeout_s
+    expression = f"({condition}) && document.fonts.status === 'loaded'"
+    while time.monotonic() < deadline:
+        result = cdp(ws, "Runtime.evaluate", {"expression": expression, "returnByValue": True})
+        if result["result"].get("value") is True:
+            time.sleep(0.3)  # one more layout pass
+            return
+        time.sleep(0.25)
+    raise TimeoutError(f"page not ready after {timeout_s:.0f} s: {condition}")
+
+
 def export_architecture(ws: websocket.WebSocket) -> None:
     """Screenshot the static architecture drawing at 2x for the Markdown docs."""
     page = ROOT / "docs" / "architecture" / "index.html"
@@ -173,7 +187,7 @@ def export_architecture(ws: websocket.WebSocket) -> None:
         {"width": 1400, "height": 1200, "deviceScaleFactor": 2, "mobile": False},
     )
     cdp(ws, "Page.navigate", {"url": page.as_uri() + "#print"})
-    time.sleep(2.5)  # fonts and layout
+    _wait_for(ws, "!!document.querySelector('#print-root svg')")
     box = cdp(
         ws,
         "Runtime.evaluate",

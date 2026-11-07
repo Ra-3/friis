@@ -202,7 +202,7 @@ flowchart LR
 
 Initial retrieval settings, tuned in Sprint 4 against the precision and recall SLOs: the top 20 results from each search are merged by reciprocal rank fusion and reranked to the top 5. Retrieved text is treated as data, never as instructions (risk R8).
 
-Structured knowledge is the pack's five core tables (solid lines are foreign keys) plus the five tables FRIIS adds. Dashed lines are links by asset name only, which the new `assets` table turns into one join key (data issue D5). Schema: [db/init/01_schema.sql](../db/init/01_schema.sql).
+Structured knowledge is the pack's five core tables (solid lines are foreign keys) plus the five tables FRIIS adds. Dashed lines are links by asset name only, which the new `assets` table turns into one join key (data issue D5). Schema: [db/migrations/0001_core_schema.sql](../db/migrations/0001_core_schema.sql).
 
 ```mermaid
 erDiagram
