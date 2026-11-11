@@ -15,12 +15,14 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | 4 Evaluation & Measurement Plan | [Evaluation plan](docs/evaluation-plan.md) ([PDF](docs/pdf/FRIIS_Evaluation_Plan.pdf)) | Done |
 | 5 Project Setup Readiness | Docker Compose, pre-commit, CI, [contributing guide](CONTRIBUTING.md) | Done (`docker compose up` not yet run) |
 | 6 High Level Architecture Diagram | [Animated architecture page](docs/architecture/index.html) ([PDF](docs/architecture/FRIIS_Solution_Architecture_Diagrams.pdf)) | Done |
-| 7 ADRs | [ADR-001](docs/adr/ADR-001-orchestration-framework.md), [ADR-002](docs/adr/ADR-002-policy-conflicts.md) drafts; [ADR-003 API design](docs/adr/ADR-003-api-design.md) [ADR-004 LLM: gpt-5-mini](docs/adr/ADR-004-llm-model.md) and [ADR-005 protocols and cloud readiness](docs/adr/ADR-005-protocols-and-cloud.md) accepted | In progress |
+| 7 ADRs | [ADR-001](docs/adr/ADR-001-orchestration-framework.md) orchestration, [ADR-002](docs/adr/ADR-002-policy-conflicts.md) policy conflicts, [ADR-003](docs/adr/ADR-003-api-design.md) API design, [ADR-004](docs/adr/ADR-004-llm-model.md) LLM (gpt-5-mini), [ADR-005](docs/adr/ADR-005-protocols-and-cloud.md) protocols, [ADR-006](docs/adr/ADR-006-neon-database.md) Neon and failover, [ADR-007](docs/adr/ADR-007-astra-db-vectors.md) Astra DB vectors, [ADR-008](docs/adr/ADR-008-external-tools.md) external tools: all accepted | Done |
 | 10–11 Detailed Solution Design, Query Categories | [Solution Architecture](docs/solution-architecture.md) ([PDF](docs/pdf/FRIIS_Solution_Architecture.pdf)) | Done |
 | 13 Prompt Engineering Framework | [Framework](docs/prompt-engineering.md) ([PDF](docs/pdf/FRIIS_Prompt_Engineering.pdf)) and [versioned prompts](src/friis/prompts) | Done |
 | 14 FastAPI Service Setup | [API Reference](docs/api.md) ([PDF](docs/pdf/FRIIS_API_Reference.pdf)): 15 live endpoints, Swagger at `/docs` | Done |
-| 9 Use case specification & SLO definition | [Requirements](docs/requirements.md) ([PDF](docs/pdf/FRIIS_Requirements.pdf)): 34 FRs, 12 NFRs, 20 SLOs | In progress |
-| 12 Evaluation dataset & test strategy | Golden set 10 of 120 ([`eval/`](eval)); [dataset plan](docs/evaluation-datasets-plan.md) | In progress |
+| 8 Project dashboard | [FRIIS Project Board](https://claude.ai/artifact/AmjMZZF7mXNkd5x2nu6oQz): all 56 tasks as a Kanban (done, batch in review, next batches, later sprints), a shared whiteboard in place of Miro/Trello | Done |
+| 9 Use case specification & SLO definition | [Use Case Specification](docs/use-cases.md) and [Requirements](docs/requirements.md) ([PDF](docs/pdf/FRIIS_Requirements.pdf)): 10 use cases, 34 FRs, 12 NFRs; 20 SLOs defined in the [evaluation plan §3](docs/evaluation-plan.md#3-how-each-slo-is-measured) | Done |
+| 12 Evaluation dataset & test strategy | Harness [`friis.evaluation`](src/friis/evaluation) (item schema, code scorers, `rules` and `api` systems, result cache, SLO report, Langfuse push); test strategy in [Testing Framework](docs/testing.md) and [evaluation plan §4](docs/evaluation-plan.md#4-the-harness) | Done |
+| 17 SQL schema deployed with scaled data | Migration [0002](db/migrations/0002_data_quality.sql) (DOC-007 vocabulary, `asset_id` keys, flag from Tier 4) and dataset [finance-v2](db/seed/finance_data_v2.sql) from the [fixed generator](data/generator/generate_friis_data.py): D1–D9 fixed, 24 portfolios, 243 holdings, 162 assessments, 576 monthly returns; `python -m friis.db load-data` | Built and tested; deploying it to Neon is waiting on your approval |
 
 | Part | State |
 | --- | --- |
@@ -51,13 +53,14 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 
 | Document | What it gives you |
 | --- | --- |
+| [Use Case Specification](docs/use-cases.md) | UC-01 to UC-10 in detail: actors, preconditions, main and alternate flows agent by agent, escalation triggers, postconditions, governing clauses, SLOs, traceability |
 | [Requirements](docs/requirements.md) | 34 functional requirements (with acceptance criteria, priority, traces and build status) and 12 non-functional requirements |
 | [Solution Architecture](docs/solution-architecture.md) | The engineering design: C4 views, dependency rule, naming conventions, design patterns, multi-agent framework, RAG strategies, advanced features, determinism, agent budgets, libraries, handoff checklist |
 | [Evaluation Datasets Plan](docs/evaluation-datasets-plan.md) | 350 Langfuse dataset items: targets, schema, scorers, determinism protocol, build order |
 | [API Reference](docs/api.md) | Endpoints grouped by what they process, conventions, schemas, examples, decisions for mentor approval |
 | [Codebase Guide](docs/codebase-guide.md) | Every Python file, how they import each other, startup and a request traced file by file, patterns, reviewer questions |
 | [Component Reference](docs/component-reference.md) | How each agent (A1–A8), service, tool, retrieval step and guardrail does its work, with real outputs from the code |
-| [ADRs](docs/adr) | ADR-001 orchestration and ADR-002 policy conflicts (drafts), ADR-003 API design, ADR-004 LLM model (gpt-5-mini), ADR-005 protocols (REST, SSE, gRPC, payment webhook), data kept to the minimum, cloud readiness |
+| [ADRs](docs/adr) | ADR-001 orchestration (LangGraph), ADR-002 policy conflicts P1–P7, ADR-003 API design, ADR-004 LLM (gpt-5-mini, text-embedding-3-small), ADR-005 protocols, ADR-006 Neon with local failover, ADR-007 Astra DB for vectors, ADR-008 external tools and 2–3 tools per agent |
 | [Mentor brief, Nov 6](docs/mentor-brief-2026-11-06.md) | Today's backend wiring in diagrams: plan progress, the system now, one question end to end, testing and CI, findings, decisions to confirm, demo script |
 | [Testing Framework](docs/testing.md) | The test layers (property, model-based, fuzzing, database, chaos, load, mutation, security), the gates CI enforces, how to run each, and what they have found |
 | [Code Review Log](docs/review-log.md) | Open review findings with reproductions (`tests/test_review_findings.py`), proposed fixes and decisions |

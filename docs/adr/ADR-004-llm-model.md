@@ -37,4 +37,5 @@ Six of the eight agents call an LLM: A2 labels the route, A3 rewrites a weak sea
 - `POST /api/v1/queries` is the only endpoint whose cost, latency and availability depend on OpenAI. If OpenAI is down, questions fail closed to a human analyst (E9); every other endpoint, `/ready` included, keeps working.
 - A1 and A8 now use the same model. The checker stays independent through its own prompt and inputs (it never sees A1's reasoning) and through code checks it cannot overrule. The judge model that scores the SLOs must be a different model.
 - Questions and retrieved evidence are sent to OpenAI. All FRIIS data is synthetic; a real deployment would need the bank's approval for that data flow.
-- Still open: the embedding model (`FRIIS_EMBEDDING_MODEL`, which fixes the vector dimension of the embeddings table, added by a migration in step 9) and the judge model.
+- Embedding model, decided Nov 12, 2026 (Course 5): OpenAI `text-embedding-3-small`, with 1536 dimensions, stored in Astra DB ([ADR-007](ADR-007-astra-db-vectors.md)).
+- Still open: the judge model. It must not be gpt-5-mini.

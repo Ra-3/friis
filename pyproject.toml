@@ -108,8 +108,8 @@ plugins = ["pydantic.mypy"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-# The pack's data generator is kept as shipped until it is fixed in Sprint 4.
-extend-exclude = ["data"]
+# The pack's original generator stays as shipped; FRIIS's own generator is linted.
+extend-exclude = ["data/generator/generate_capstone_sql_data.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

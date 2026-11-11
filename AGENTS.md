@@ -21,19 +21,23 @@ These are binding. The verbatim list is in [README.md § Course 5 project requir
   - clear system prompts;
   - properly formatted outputs.
 
-### Where the current design differs
+### Where the design differed, and what was decided
 
-Each of these is the owner's decision; raise it before the step it affects.
+1. **Vector database: decided Nov 12, Astra DB** ([ADR-007](docs/adr/ADR-007-astra-db-vectors.md)).
+   - Astra DB holds the embeddings; PostgreSQL (Neon) keeps the chunks' text, the citations and the keyword index.
+   - Tests use an in-memory vector store; Astra is used only with `ASTRA_DB_*` set.
+2. **Embedding model: decided, `text-embedding-3-small`, 1536 dimensions** ([ADR-004](docs/adr/ADR-004-llm-model.md), ADR-007).
+3. **External tools: decided** ([ADR-008](docs/adr/ADR-008-external-tools.md)).
+   - The tools are Yahoo Finance (benchmark returns), a calculator, and web search (Tavily or Serper with a key, otherwise DuckDuckGo).
+   - News and weather tools are not adopted.
+4. **2–3 tools per agent: assignment in ADR-008.**
+   - Still to do in code (batch 2): a `tools` list per agent in `config/agents.yaml`, and a test enforcing 2–3 tools.
+   - The old A5 comment that lists `benchmark_compare` (an A4 tool) goes.
+5. **Agent pattern: still open.** The graph is a hierarchical supervisor over fixed sequential routes, with two parallel fan-outs (A3 with A4, A5 with A6). Confirm the fan-outs with the mentor ([ADR-001](docs/adr/ADR-001-orchestration-framework.md)).
 
-1. **Vector database.** The design keeps vectors in PostgreSQL with pgvector ([ADR-005](docs/adr/ADR-005-protocols-and-cloud.md), [blueprint](docs/blueprint.md), [solution architecture](docs/solution-architecture.md), and the CI image). The course requires Astra DB.
-   - Decide before step 9 (ingestion) and record the decision as a new ADR.
-   - Astra DB is a hosted service. The plan to run locally first conflicts with that, and so does the rule that tests touch only localhost.
-2. **Embedding model.** text-embedding-3-small settles the open item in [ADR-004](docs/adr/ADR-004-llm-model.md), which fixes the vector dimension at 1536 by default. ADR-004 and the solution architecture still say "not chosen".
-3. **External tools.** None of the listed tools are in the design yet, and FRIIS data is synthetic. The notes don't say whether every tool is required or whether they are a list to choose from. The deterministic tools (`risk_tier`, `limit_check`, `approval_route`) already do the calculator's job. The open questions are which tools to adopt and which agent gets each one.
-4. **2–3 tools per agent.**
-   - The A5 comment in [config/agents.yaml](config/agents.yaml) lists four tools. It includes `benchmark_compare`, which the blueprint gives to A4.
-   - `max_tool_calls` counts calls, not distinct tools, so the limit needs its own field or check.
-5. **Agent pattern.** FRIIS is a supervisor (hierarchical) graph with two parallel fan-outs: A3 with A4, and A5 with A6. The course recommends the sequential pattern. Confirm the parallel branches with the mentor.
+**No LLM key until the implementation is done** (owner, Nov 12):
+- Build with recorded LLM replies, and run every part of the evaluation that needs no LLM.
+- Report TSR, grounding and faithfulness as *not measured* until a key exists. Never invent them.
 
 ### Already met by the design
 
@@ -71,6 +75,12 @@ Check tool docstrings as each tool is built.
     - Idle connections are tested before use.
     - Keep new database code to one statement per operation (review-log F9, F10).
   - Load-test against a throwaway Neon branch (`neon branches create --expires-at …`), never against `production`.
+  - **Data:** the scaled dataset is `finance-v2`, from `data/generator/generate_friis_data.py` with seed 42.
+    - Regenerate it after any generator change; a test compares the committed SQL with the generator's output.
+    - Load it with `python -m friis.db load-data`. That replaces the reference tables only, never tickets or the audit log. Ask the owner before running it on Neon `production`.
+    - Tests keep the pack's starter data.
+  - **Evaluation:** use `python -m friis.evaluation run --items … --system rules|api`.
+    - Report an LLM-dependent SLO as *not measured* until a key exists; never estimate it.
   - Tests still use a local PostgreSQL (`FRIIS_TEST_DATABASE_URL`).
   - The FastAPI app can't run on Neon Functions, which run only JavaScript/TypeScript.
   - The Neon skills are in `.claude/skills/neon*`; the Neon MCP server is in `.mcp.json` (OAuth).

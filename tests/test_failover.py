@@ -15,6 +15,7 @@ import friis.db.__main__ as cli_module
 from friis.api import app as app_module
 from friis.api.app import create_app
 from friis.db.failover import DatabaseChoice, choose_database, describe, probe
+from friis.db.migrate import discover
 from friis.settings import Settings, get_settings
 
 NEON = (
@@ -244,7 +245,8 @@ def test_the_command_line_warns_before_it_migrates_the_fallback(
     assert before_migrating["stderr"].startswith(
         "WARNING: FAILOVER: the primary database, PostgreSQL at 127.0.0.1:1/nowhere"
     )
-    assert capsys.readouterr().out == "applied: 0001_core_schema\n"
+    applied = [f"{m.version:04d}_{m.name}" for m in discover()]
+    assert capsys.readouterr().out == f"applied: {', '.join(applied)}\n"
     assert pending_names(scratch_database) == []
 
 

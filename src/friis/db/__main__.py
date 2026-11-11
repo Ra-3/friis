@@ -1,4 +1,4 @@
-"""`python -m friis.db migrate | status | seed`, against the database chosen at startup.
+"""`python -m friis.db migrate | status | seed | load-data`, on the database chosen at startup.
 
 That is FRIIS_DATABASE_URL (Neon), or FRIIS_FALLBACK_DATABASE_URL when Neon does not
 answer: the warning is printed before anything touches the fallback (db/failover.py).
@@ -9,7 +9,7 @@ import sys
 import psycopg
 
 from friis.db.failover import choose_database
-from friis.db.migrate import migrate, pending, seed
+from friis.db.migrate import load_dataset, migrate, pending, seed
 from friis.settings import get_settings
 
 
@@ -29,8 +29,15 @@ def main(argv: list[str]) -> int:
             elif command == "seed":
                 seeded = seed(database.url)
                 print("seeded" if seeded else "not seeded: the database already holds data")
+            elif command == "load-data":
+                counts = load_dataset(database.url)
+                rows = ", ".join(f"{table} {n}" for table, n in counts.items())
+                print(f"loaded dataset v2: {rows}")
             else:
-                print(f"unknown command {command!r}; use migrate, status or seed", file=sys.stderr)
+                print(
+                    f"unknown command {command!r}; use migrate, status, seed or load-data",
+                    file=sys.stderr,
+                )
                 return 2
     except psycopg.OperationalError as exc:
         detail = str(exc).strip().splitlines()

@@ -1,6 +1,10 @@
 # FRIIS Requirements Specification
 
-Tracker Task 9 · Sprint 3 · Rev 1 · Nov 1, 2026
+Tracker Task 9 · Sprint 3 · Rev 2 · Nov 12, 2026
+
+This document has two companions:
+- **[Use Case Specification](use-cases.md):** the actors, preconditions, flows, triggers and postconditions for each of UC-01 to UC-10.
+- **SLO definitions:** each SLO's formula, data and measuring tool are in the [evaluation plan §3](evaluation-plan.md#3-how-each-slo-is-measured), and its target in [`config/slos.yaml`](../config/slos.yaml).
 
 This document states what FRIIS must do (functional requirements, FR) and how well it must do it (non-functional requirements, NFR). Each requirement is testable, traced to the use cases (UC-01 to UC-10, [blueprint §1](blueprint.md#1-business-goal-and-use-cases)) and the SLOs it serves, and marked with its build status today. SLO numbers follow the tracker's SLO sheet and [`config/slos.yaml`](../config/slos.yaml).
 

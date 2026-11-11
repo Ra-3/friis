@@ -1,6 +1,11 @@
 # FRIIS Evaluation Datasets Plan (Langfuse)
 
-Tracker Tasks 12, 15 · Status: **plan**, build on go-ahead · Oct 31, 2026
+Tracker Tasks 12, 15 · Oct 31, 2026, updated Nov 12
+
+**Status:**
+- Built in Task 12: the item schema (`src/friis/evaluation/items.py`, in place of the `eval/schema.py` named below), the harness and the Langfuse push.
+- Built in Task 17: the seeded dataset `finance-v2` that SQL answers are scored against.
+- To build in Task 15 (next batch): the datasets themselves.
 
 FRIIS will be evaluated on **120 golden items** and **230 evaluation items** (350 in total, against the pack's minimum of 50), all held as versioned **Langfuse datasets**. Every prompt, model or configuration change runs as a Langfuse experiment against them. Each golden item also runs three times to measure determinism (SLO 20). This document fixes what will be built and how; the datasets themselves are built in the next session, when you give the go-ahead.
 

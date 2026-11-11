@@ -1,5 +1,7 @@
 -- Starter data from the capstone dataset package, loaded by `python -m friis.db seed`
--- into an empty database. Scaled data comes from data/generator once D1-D9 are fixed.
+-- into an empty database, in the vocabulary of FRIIS-DOC-007 §6 (data fix D4:
+-- 'Government' -> 'Government Bonds', 'EU' -> 'Europe', 'APAC' -> 'Asia',
+-- 'Increasing' -> 'Rising'). The scaled dataset is db/seed/finance_data_v2.sql.
 
 INSERT INTO portfolios
 (portfolio_id, portfolio_name, portfolio_manager, risk_category,
@@ -20,7 +22,7 @@ INSERT INTO portfolio_holdings
 VALUES
 (1, 1, 'Apple Inc', 'Equity', 'Technology', 8.5, 21250000, '2025-02-01'),
 (2, 1, 'Microsoft Corp', 'Equity', 'Technology', 7.2, 18000000, '2025-02-01'),
-(3, 2, 'US Treasury Bonds', 'Bond', 'Government', 15.0, 27000000, '2025-01-15'),
+(3, 2, 'US Treasury Bonds', 'Bond', 'Government Bonds', 15.0, 27000000, '2025-01-15'),
 (4, 3, 'Reliance Industries', 'Equity', 'Energy', 6.3, 7560000, '2025-01-20');
 
 INSERT INTO asset_risk_logs
@@ -39,8 +41,8 @@ INSERT INTO market_indicators
  measurement_date, trend_direction)
 VALUES
 (1, 'Inflation Rate', 'US', 3.2, '2025-01-01', 'Rising'),
-(2, 'Interest Rate', 'EU', 2.75, '2025-01-05', 'Stable'),
-(3, 'GDP Growth', 'APAC', 4.8, '2025-01-10', 'Increasing');
+(2, 'Interest Rate', 'Europe', 2.75, '2025-01-05', 'Stable'),
+(3, 'GDP Growth', 'Asia', 4.8, '2025-01-10', 'Rising');
 
 INSERT INTO investment_decisions
 (decision_id, portfolio_id, asset_name, decision_type,
@@ -56,13 +58,6 @@ VALUES
 (3, 2, 'Corporate Bond Fund', 'Hold',
  'Stable credit outlook with moderate yield',
  3, '2025-01-18', 'Approved');
-
--- Explicit IDs above leave the SERIAL sequences at 1; move them past the data.
-SELECT setval('portfolios_portfolio_id_seq', (SELECT MAX(portfolio_id) FROM portfolios));
-SELECT setval('portfolio_holdings_holding_id_seq', (SELECT MAX(holding_id) FROM portfolio_holdings));
-SELECT setval('asset_risk_logs_risk_id_seq', (SELECT MAX(risk_id) FROM asset_risk_logs));
-SELECT setval('market_indicators_indicator_id_seq', (SELECT MAX(indicator_id) FROM market_indicators));
-SELECT setval('investment_decisions_decision_id_seq', (SELECT MAX(decision_id) FROM investment_decisions));
 
 -- The rows above set their IDs explicitly, so move each sequence past them; otherwise
 -- the next insert collides with a starter row (data issue D3).

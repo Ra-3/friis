@@ -68,9 +68,13 @@ def copy_migrations(tmp_path: Path) -> Path:
     return target
 
 
+ALL = [f"{m.version:04d}_{m.name}" for m in discover()]  # every migration on disk, in order
+
+
 def test_migrations_apply_once_and_record_their_checksums(scratch_database):
-    assert pending(scratch_database) == ["0001_core_schema"]
-    assert migrate(scratch_database) == ["0001_core_schema"]
+    assert ALL[:2] == ["0001_core_schema", "0002_data_quality"]
+    assert pending(scratch_database) == ALL
+    assert migrate(scratch_database) == ALL
     assert migrate(scratch_database) == []  # nothing left to do
     assert pending(scratch_database) == []
     with psycopg.connect(scratch_database) as conn:
@@ -89,15 +93,16 @@ def test_an_edited_migration_is_refused(scratch_database, tmp_path):
 
 def test_a_failing_migration_leaves_nothing_behind(scratch_database, tmp_path):
     directory = copy_migrations(tmp_path)
-    (directory / "0002_broken.sql").write_text("CREATE TABLE half_done (id int);\nSELECT 1/0;\n")
+    broken = f"{len(ALL) + 1:04d}_broken"  # the next number after the real migrations
+    (directory / f"{broken}.sql").write_text("CREATE TABLE half_done (id int);\nSELECT 1/0;\n")
     with pytest.raises(psycopg.errors.DivisionByZero):
         migrate(scratch_database, directory)
     with psycopg.connect(scratch_database) as conn:
         assert conn.execute("SELECT to_regclass('half_done')").fetchone() == (None,)
-        versions = conn.execute("SELECT version FROM schema_migrations").fetchall()
-    assert versions == [(1,)]  # 0001 stays applied; 0002 left no trace
-    (directory / "0002_broken.sql").write_text("CREATE TABLE half_done (id int);\n")
-    assert migrate(scratch_database, directory) == ["0002_broken"]
+        versions = conn.execute("SELECT version FROM schema_migrations ORDER BY 1").fetchall()
+    assert versions == [(v,) for v in range(1, len(ALL) + 1)]  # the broken one left no trace
+    (directory / f"{broken}.sql").write_text("CREATE TABLE half_done (id int);\n")
+    assert migrate(scratch_database, directory) == [broken]
 
 
 @pytest.mark.load
@@ -117,7 +122,7 @@ def test_replicas_starting_together_apply_each_migration_once(scratch_database):
     for t in threads:
         t.join()
     assert errors == []
-    assert applied == ["0001_core_schema"]
+    assert applied == ALL
 
 
 @pytest.mark.parametrize(
@@ -509,8 +514,8 @@ def test_the_db_command_line_migrates_reports_and_seeds(scratch_database, monkey
     in_use = f"database: primary: {describe(scratch_database)}"  # no fallback configured
     assert lines.out.splitlines() == [
         in_use,
-        "pending: 0001_core_schema",
-        "applied: 0001_core_schema",
+        f"pending: {', '.join(ALL)}",
+        f"applied: {', '.join(ALL)}",
         "pending: none (up to date)",
         "seeded",
         "not seeded: the database already holds data",

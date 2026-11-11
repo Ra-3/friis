@@ -9,6 +9,7 @@ lock serialises runners, so replicas that start together apply each file once.
     uv run python -m friis.db migrate      # apply pending migrations
     uv run python -m friis.db status       # list applied and pending
     uv run python -m friis.db seed         # load the starter data into an empty database
+    uv run python -m friis.db load-data    # replace the reference tables with dataset v2
 """
 
 import hashlib
@@ -17,11 +18,25 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import psycopg
+from psycopg import sql
+from psycopg.types.json import Jsonb
 
 from friis.settings import REPO_ROOT
 
 MIGRATIONS_DIR = REPO_ROOT / "db" / "migrations"
 SEED_FILE = REPO_ROOT / "db" / "seed" / "starter_data.sql"
+# The scaled dataset with data fixes D2-D9 (data/generator/generate_friis_data.py).
+DATASET_FILE = REPO_ROOT / "db" / "seed" / "finance_data_v2.sql"
+# The tables a dataset replaces. Tickets and the audit log are never among them.
+REFERENCE_TABLES = (
+    "investment_decisions",
+    "portfolio_holdings",
+    "asset_risk_logs",
+    "market_indicators",
+    "portfolio_returns_monthly",
+    "portfolios",
+    "assets",
+)
 LOCK_ID = 0x46524953  # "FRIS": one advisory lock for all FRIIS migration runners
 _NAME = re.compile(r"^(\d{4})_([a-z0-9_]+)\.sql$")
 
@@ -120,3 +135,33 @@ def seed(url: str, path: Path = SEED_FILE) -> bool:
             return False
         conn.execute(path.read_bytes())
         return True
+
+
+def load_dataset(url: str, path: Path = DATASET_FILE) -> dict[str, int]:
+    """Replace the reference tables with a dataset file, in one transaction.
+
+    Returns the row count per table. The version (the file name without
+    `finance_data_`) and the file's checksum go into `dataset_versions`, so an
+    evaluation run can record exactly which data it was scored against. Tickets
+    and the audit log are untouched; on any error nothing changes.
+    """
+    body = path.read_bytes()
+    version = path.stem.removeprefix("finance_data_")
+    tables = sql.SQL(", ").join(sql.Identifier(t) for t in REFERENCE_TABLES)
+    with psycopg.connect(url) as conn, conn.transaction():
+        conn.execute(sql.SQL("TRUNCATE {} RESTART IDENTITY").format(tables))
+        conn.execute(body)
+        counts = {
+            table: int(
+                conn.execute(
+                    sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table))
+                ).fetchone()[0]  # type: ignore[index]
+            )
+            for table in REFERENCE_TABLES
+        }
+        conn.execute("DELETE FROM dataset_versions")
+        conn.execute(
+            "INSERT INTO dataset_versions (version, checksum, row_counts) VALUES (%s, %s, %s)",
+            (f"finance-{version}", hashlib.sha256(body).hexdigest(), Jsonb(counts)),
+        )
+    return counts

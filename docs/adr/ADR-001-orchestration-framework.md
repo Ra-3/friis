@@ -1,6 +1,6 @@
 # ADR-001: Orchestration framework
 
-**Status:** Draft, to be finalised in Sprint 2
+Status: Accepted · Sprint 2, accepted Nov 12, 2026 · mentor sign-off at Gate 1
 **Source:** [Project Approach Document](../FRIIS_Project_Approach_Document.md), section 7
 
 ## Decision
@@ -21,8 +21,18 @@ Mandatory human sign-off and strict routing are core to FRIIS. DOC-007 §4 forbi
 | Step-level tracing | Langfuse callbacks | Integrations available |
 | Learning curve | Steeper | Gentler |
 
+## Patterns (Course 5)
+
+The Course 5 notes recommend the **sequential** pattern and the **hierarchical** pattern for multi-agent work. FRIIS uses both:
+
+- Each route is a fixed sequence of nodes: classify → retrieve or query → assess → draft → verify → respond.
+- On the multi-agent route a supervisor (A1) owns the plan and the specialists report to it, which is the hierarchical pattern.
+- **Still open:** whether the two parallel steps (A3 with A4, A5 with A6) stay parallel or run one after the other, as the sequential pattern suggests. This needs the mentor's confirmation ([AGENTS.md](../../AGENTS.md), item 5).
+  - The graph supports either: the steps write to the shared state through additive reducers, so making them sequential changes edges, not agents.
+
 ## Consequences
 
-- The seven agents share one graph state; routing is explicit and testable edge by edge.
-- The Escalation Manager (A7) uses `interrupt()` and the checkpointer for sign-off.
+- The agents share one graph state, and routing is explicit and testable edge by edge. The rules-then-model router (`orchestration/routing.py`) is built and tested ahead of the graph.
+- The Escalation Manager (A7) uses `interrupt()` and the checkpointer for sign-off. The checkpointer lives in PostgreSQL, on Neon ([ADR-006](ADR-006-neon-database.md)).
+- Hard per-agent caps ([`config/agents.yaml`](../../config/agents.yaml)) bound steps, LLM calls, tool calls and tokens. The graph-wide `recursion_limit` is 12.
 - The team pays the steeper learning curve up front (risk R1, 22-day timeline).
