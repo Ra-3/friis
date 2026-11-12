@@ -48,6 +48,35 @@ class Metrics:
             registry=self.registry,
         )
 
+        # Task 22: LLM use and cost, and tool calls by outcome (Task 25).
+        self.llm_calls = Counter(
+            "friis_llm_calls", "LLM calls, by model", ["model"], registry=self.registry
+        )
+        self.llm_tokens = Counter(
+            "friis_llm_tokens",
+            "LLM tokens, by model and direction (input or output)",
+            ["model", "direction"],
+            registry=self.registry,
+        )
+        self.llm_cost = Counter(
+            "friis_llm_cost_usd",
+            "LLM spend in US dollars, by model",
+            ["model"],
+            registry=self.registry,
+        )
+        self.question_cost = Histogram(
+            "friis_question_cost_usd",
+            "Cost of one answered question in US dollars (SLO 17: $0.02 average, $0.05 P95)",
+            buckets=(0.001, 0.005, 0.01, 0.02, 0.03, 0.05, 0.1),
+            registry=self.registry,
+        )
+        self.tool_calls = Counter(
+            "friis_tool_calls",
+            "Tool calls, by tool and outcome (ok, error, timeout)",
+            ["tool", "outcome"],
+            registry=self.registry,
+        )
+
     def render(self) -> tuple[bytes, str]:
         """The Prometheus text exposition and its content type."""
         return generate_latest(self.registry), CONTENT_TYPE_LATEST

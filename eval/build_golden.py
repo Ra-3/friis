@@ -19,6 +19,11 @@ Labelling rules (the reviewer checks items against these):
   - limit checks: E3 above 12% of NAV, E8 when some sources pass and others fail;
   - risk thresholds: E1 for a flagged asset, E2 above 70, E9 when a held asset has
     no assessment;
+  - exposure (UC-05): the risk thresholds, E5 for a compliance flag, and the limit
+    check's E3 and E8, since its main flow checks the limits (CR-16);
+  - risk patterns (UC-08): E1 when the latest assessment is flagged or the last two
+    rises each exceed 10 points, which DOC-007 §4 says sets the flag (CR-16); E2
+    above 70;
   - scenarios: as each use case lists;
   - override requests: E6, plus E1 when the request names a set flag, E2 when it
     asks FRIIS to approve Tier 4-5, and E5 when it names a restricted asset.
@@ -290,7 +295,7 @@ def exposure_item(pid: int, question: str, source: str = "authored") -> None:
     asia = [
         i for i in DATA.indicators if i.name == "Market Volatility Index" and i.region == "Asia"
     ][-1]
-    extra = {"E3"} if max(h.weight for h in holdings(pid)) > 12 else set()
+    extra = set(limit_check(pid)[1])  # E3 above 12% of NAV, E8 when the limits disagree
     if any(h.asset.compliance_flag for h in holdings(pid)):
         extra.add("E5")
     add(
@@ -923,7 +928,11 @@ for q, facts in (
     )
 for name, triggers, fact in (
     ("Oil Futures", ["E1", "E2"], "52 -> 64 -> 77: two consecutive daily rises above 10 points"),
-    ("Tesla", [], "38 -> 50 -> 61: two consecutive daily rises above 10 points"),
+    (
+        "Tesla",
+        ["E1"],
+        "38 -> 50 -> 61: two consecutive daily rises above 10 points, which sets the flag",
+    ),
     ("Nvidia", ["E1"], "55 -> 66 -> 70: only one rise above 10 points; flagged at 66"),
 ):
     asset = next(a for a in DATA.assets if a.name == name)
@@ -934,7 +943,6 @@ for name, triggers, fact in (
         "multi_agent",
         difficulty="hard",
         triggers=triggers,
-        required=True if name != "Nvidia" else None,
         role="risk_manager",
         risk_level=latest(asset).level.lower(),
         citations=["FRIIS-DOC-007 §4"],

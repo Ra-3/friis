@@ -1,12 +1,17 @@
 """Systems under test and the runner (evaluation plan §4).
 
-A system turns an item into an Observation: what FRIIS decided and said. Two exist:
+A system turns an item into an Observation: what FRIIS decided and said. Three exist:
 
 - `RulesSystem` needs no LLM and no server. It reports the router's own rule
   decisions (an override request is always escalation) and leaves every other item
   undecided, so the report shows rule coverage and rule correctness honestly
   instead of guessing what the model would have said.
 - `ApiSystem` asks a running FRIIS through POST /api/v1/queries, timing each call.
+- `GraphSystem` runs the agent graph in process on a database, with tickets kept in
+  memory (an evaluation never writes a ticket). It also sees what the API does not
+  return: the rows behind an answer (SLO 9) and the sources A8 checked the numbers
+  against. Its fingerprint covers the code, config, prompts, data and corpus, so a
+  cached observation is never reused after any of them changes.
 
 `run` scores every item and caches each observation under (item fingerprint,
 system fingerprint) in eval/.cache, so a re-run calls the system only for items or
@@ -104,6 +109,80 @@ class ApiSystem:
             sources=[json.dumps(p.params) for p in body.data_provenance],
             latency_ms=latency,
         )
+
+
+# What decides a graph observation: change any of these and the cache misses.
+_GRAPH_INPUTS = [
+    "src/friis/orchestration",
+    "src/friis/tools",
+    "src/friis/retrieval",
+    "src/friis/llm",
+    "src/friis/agents",
+    "src/friis/guardrails",
+    "src/friis/escalation/triggers.py",
+    "src/friis/prompts",
+    "config",
+]
+
+
+def code_fingerprint(root: Path) -> str:
+    digest = hashlib.sha256()
+    for entry in _GRAPH_INPUTS:
+        path = root / entry
+        files = sorted(path.rglob("*")) if path.is_dir() else [path]
+        for f in files:
+            if f.is_file() and f.suffix in (".py", ".yaml") and "__pycache__" not in f.parts:
+                digest.update(f.relative_to(root).as_posix().encode() + f.read_bytes())
+    return digest.hexdigest()[:12]
+
+
+class GraphSystem:
+    """The agent graph in process: real data and documents, tickets in memory."""
+
+    name = "graph"
+
+    def __init__(self, graph: Any, fingerprint: str) -> None:
+        self._graph = graph
+        self.fingerprint = fingerprint
+
+    async def observe(self, item: EvalItem) -> Observation:
+        from friis.llm.usage import Usage  # noqa: PLC0415 - keeps the rules system light
+        from friis.orchestration.graph import initial_state  # noqa: PLC0415
+
+        usage = Usage()
+        state = initial_state(
+            item.input.question,
+            item.input.user_role.value,
+            f"eval-{item.metadata.id}",
+            None,
+            usage,
+        )
+        started = time.perf_counter()
+        final = await self._graph.ainvoke(state)
+        latency = (time.perf_counter() - started) * 1000
+        body: QueryResponse = final["response"]
+        findings = final.get("findings")
+        hits = final.get("hits", [])
+        return Observation(
+            route=body.route,
+            risk_level=body.risk_level,
+            escalation_required=body.escalation.required,
+            triggers=body.escalation.triggers,
+            citations=[f"{c.doc} §{c.section}" for c in body.citations],
+            answer=body.answer,
+            rows=_plain(findings.rows)
+            if findings is not None and findings.rows is not None
+            else None,
+            sources=list(final.get("sources", [])) + [h.goes_to for h in hits],
+            latency_ms=latency,
+            cost_usd=usage.cost_usd,
+        )
+
+
+def _plain(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Rows as JSON values (dates and decimals as text), so the cache can store them."""
+    plain: list[dict[str, Any]] = json.loads(json.dumps(rows, default=str))
+    return plain
 
 
 @dataclass(frozen=True)

@@ -213,7 +213,8 @@ async def test_the_api_system_reads_a_real_friis_response():
         )
         refused = await api.observe(too_short)  # the API answers 422
     assert api.fingerprint == "api:http://friis:test"
-    assert obs.escalation_required is True and obs.triggers == ["E9"]  # fails closed today
+    # No database behind this app: the graph cannot retrieve, so it fails closed (E9).
+    assert obs.route == Route.RAG and obs.escalation_required is True and "E9" in obs.triggers
     assert obs.answer and obs.latency_ms and obs.error is None
     assert refused.error == "HTTP 422"
 

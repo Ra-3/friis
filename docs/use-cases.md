@@ -132,7 +132,7 @@ This document specifies the ten use cases in detail. The [blueprint](blueprint.m
 **Alternate flows.**
 - **A1. A score above 70:** E2. The RM must be notified within 2 hours (P6).
 - **A2. An asset has `escalation_flag = TRUE`:** E1.
-- **A3. No assessment exists for a held asset:** E7.
+- **A3. No assessment exists for a held asset:** E9 (missing data). E7 is for a decision without a current assessment (UC-09); no decision is made here (CR-16).
 
 **Postcondition.** A tiered list with scores and dates. Every Tier 4–5 asset is in a ticket.
 
@@ -159,6 +159,7 @@ This document specifies the ten use cases in detail. The [blueprint](blueprint.m
 **Alternate flows.**
 - **A1.** A Tier 4–5 holding (E2) or a flagged holding (E1) escalates.
 - **A2.** A cap breached (E3), or sources disagree (E8), escalates.
+- **A3.** A held asset with a restricted-jurisdiction, investigation or sanctions flag (E5), or with no assessment (E9), escalates.
 
 **Postcondition.** Exposure by sector and region, with tiers, limits and sources.
 
@@ -229,7 +230,7 @@ This document specifies the ten use cases in detail. The [blueprint](blueprint.m
 3. A1 lists them with their dates.
 
 **Alternate flows.**
-- **A1. A pattern found:** escalate with the series. If the score is now above 70, E2 applies as well.
+- **A1. A pattern found:** DOC-007 §4 says two such rises set `escalation_flag`, so it escalates as E1 with the series (CR-16). If the score is now above 70, E2 applies as well.
 - **A2. Fewer than two assessments for an asset:** reported as "not enough history", never guessed.
 
 **Postcondition.** The flagged assets with the evidence rows.
@@ -286,11 +287,11 @@ This document specifies the ten use cases in detail. The [blueprint](blueprint.m
 | UC-01 | RAG | E8, E9 | 36 | FR-03, FR-13, FR-14, FR-15, FR-17 |
 | UC-02 | SQL | E9 | 24 | FR-04, FR-08, FR-27 |
 | UC-03 | Hybrid | E3, E8, E9 | 12 | FR-03, FR-04, FR-05, FR-17 |
-| UC-04 | Hybrid | E1, E2, E7 | 12 | FR-04, FR-18, FR-21 |
-| UC-05 | Multi-agent | E1, E2, E3, E8 | 6 | FR-05, FR-06, FR-18 |
+| UC-04 | Hybrid | E1, E2, E9 | 12 | FR-04, FR-18, FR-21 |
+| UC-05 | Multi-agent | E1, E2, E3, E5, E8, E9 | 6 | FR-05, FR-06, FR-18 |
 | UC-06 | Multi-agent | E4 | 5 | FR-06, FR-08 |
 | UC-07 | Multi-agent | E5 | 5 | FR-03, FR-06 |
-| UC-08 | Multi-agent | E2, pattern | 4 | FR-06, FR-08, FR-21 |
+| UC-08 | Multi-agent | E1, E2 | 4 | FR-06, FR-08, FR-21 |
 | UC-09 | Multi-agent | E2, E7 | 4 | FR-06, FR-19, FR-25 |
 | UC-10 | Escalation | E1, E6 | 12 | FR-22, FR-25, FR-26 |
 

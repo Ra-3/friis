@@ -28,21 +28,26 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | 18 Memory management strategy | [Memory Strategy](docs/memory-strategy.md): turns per thread (migration 0004), a 5-exchange, 6,000-character window, 30-day retention; `GET /api/v1/threads/{thread_id}` | Done |
 | 19 MCP / tool integration | Calculator, Yahoo Finance benchmark returns, web search (DuckDuckGo; Tavily/Serper with keys) ([ADR-008](docs/adr/ADR-008-external-tools.md)); 2–3 tools per agent enforced; [MCP server](src/friis/mcp_server.py) `friis-tools` in `.mcp.json` | Done |
 | 20 Logging & tracing | JSON logs with the request ID; one trace per request, spans per step ([tracing](src/friis/observability/tracing.py)); Langfuse sink when keys exist | Done locally |
+| 21 Baseline metrics (TSR, latency, grounding) | [Baseline](eval/README.md#baseline-tracker-task-21-nov-12-2026) of Prototype 1 on all 120 golden items: routing 1.000, escalation recall 1.000, triggers 1.000, SQL rows 1.000, numbers grounded 1.000, P95 0.85 s single route / 1.12 s multi-agent; TSR and LLM-judged grounding **not measured** (no key); CI gate `eval` on the dev split | Done offline; TSR with the key |
+| 22 Cost tracking / observability | Per-question [usage and cost](src/friis/llm/usage.py) against the 8-call, $0.05 budget; Prometheus `friis_llm_calls`, `friis_llm_tokens`, `friis_llm_cost_usd`, `friis_question_cost_usd`, `friis_tool_calls`; a span per graph node | Done; $0 until the key |
+| 23 Prototype 1 | The [agent graph](src/friis/orchestration/graph.py) in LangGraph: sequential routes for RAG, SQL, hybrid, multi-agent and escalation; A8 checks every number and claim, A7 opens the ticket with its context packet; gpt-5-mini, or an [offline stand-in](src/friis/llm/client.py) that drafts extractively and says so | Done offline |
+| 24 RAG + SQL + hybrid routing stable | Routing rules refined (requests vs questions about the rules, named procedures vs scenarios); 13 allow-listed templates added; [entities](src/friis/orchestration/entities.py) and [template rules](src/friis/orchestration/analytics.py) per use case; 120/120 routes offline, an upper bound (CR-18) | Done |
+| 25 Tool invocation & error handling | Every tool call through [`call_tool`](src/friis/tools/guarded.py): time limit, one retry for transient errors only, an outcome recorded in metrics; a failed tool is missing data, so the question escalates (E9) | Done |
 
 | Part | State |
 | --- | --- |
-| FastAPI service: app factory, `/api/v1` routers, RFC 9457 errors, request IDs, CORS, escalation ticket queue | Done, tested; `/api/v1/queries` fails closed (E9 ticket) until the agent graph exists |
+| FastAPI service: app factory, `/api/v1` routers, RFC 9457 errors, request IDs, CORS, escalation ticket queue | Done, tested; `/api/v1/queries` runs the agent graph (Prototype 1) and fails closed (E9) when it cannot check |
 | Deterministic tools `risk_tier`, `limit_check`, `approval_route`, `sql_query` (also exposed at `/api/v1/tools/*`) | Done, tested |
 | Escalation triggers E1–E9; ticket store in PostgreSQL (`FRIIS_TICKET_STORE=postgres`) or in memory for tests; audit log | Done, tested on a real database |
-| Agent budgets (steps, LLM calls, tool calls, tokens) in [`config/agents.yaml`](config/agents.yaml) | Done, tested; enforced by the graph from Sprint 5 |
+| Agent budgets (steps, LLM calls, tool calls, tokens) in [`config/agents.yaml`](config/agents.yaml) | Done, tested; the graph enforces the recursion limit, the call and cost caps, per-agent LLM timeouts and a 15 s hard stop |
 | Versioned prompts for every LLM call (A8 verifier, A2 v2 with entities) | Done, tested |
 | Deterministic building blocks: rules-then-model router, rank fusion + MMR + small-to-big + corrective grade, numeric grounding check, confidence formula, glossary query understanding | Done, tested (271 tests: 98.7% branch coverage, 98.0% mutation score, property, model-based, fuzzing, chaos and load tests; see [Testing Framework](docs/testing.md)); wired into the graph in Sprint 5 |
 | Evaluation datasets: 120 golden + 230 evaluation items in Langfuse | Planned ([plan](docs/evaluation-datasets-plan.md)); built on go-ahead |
 | Streams and metrics: `POST /api/v1/queries/stream` (SSE), `GET /api/v1/ops/stream` (live operations feed, SSE), `GET /metrics` (Prometheus), `scripts/load_test.py` | Done, tested under load |
-| LLM: OpenAI gpt-5-mini for every LLM call ([ADR-004](docs/adr/ADR-004-llm-model.md)); only the question endpoints (`/queries`, `/queries/stream`) reach it ([API Reference §1.1](docs/api.md#11-which-endpoints-talk-to-the-llm)) | Decided; LLM client in Sprint 4 |
+| LLM: OpenAI gpt-5-mini for every LLM call ([ADR-004](docs/adr/ADR-004-llm-model.md)); only the question endpoints (`/queries`, `/queries/stream`) reach it ([API Reference §1.1](docs/api.md#11-which-endpoints-talk-to-the-llm)) | Client built (Responses API, JSON output); used once `OPENAI_API_KEY` is set, tested with recorded replies until then |
 | Policy limits with source clauses; 20 SLO targets (SLO 20: repeatability) | Done |
 | Database: versioned migrations (`python -m friis.db migrate`), starter-data seed, async connection pool, 503 when the database is down; Neon (PostgreSQL 18) first, a local PostgreSQL as failover with a warning before the switch; one round trip per operation | Done; load-tested on Neon (50 users: P95 1.8 s, no errors) and tested on PostgreSQL 15 locally; CI uses the PostgreSQL 16 + pgvector image |
-| Document ingestion, retrieval, LangGraph workflow, guardrails, tracing | Sprints 4–6 |
+| LangGraph workflow (Prototype 1), retrieval and tracing | Done offline (Tasks 16, 20, 23); guardrail validation is Task 27, the ingestion endpoint Task 43 |
 
 ## What sets FRIIS apart
 

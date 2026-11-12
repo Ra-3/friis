@@ -14,6 +14,7 @@ fills an in-memory vector store from those rows when Astra DB is not configured.
 """
 
 from dataclasses import dataclass
+from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
@@ -37,6 +38,16 @@ _KEYWORD = (
     " WHERE t.terms <> '' AND search @@ t.terms::tsquery"
     " ORDER BY ts_rank_cd(search, t.terms::tsquery) DESC, chunk_id LIMIT %(k)s"
 )
+# Per cited section, its chunk that best matches the question (ties: the section first).
+_BEST_IN_SECTION = (
+    "SELECT DISTINCT ON (c.doc_id, c.section) c.chunk_id, c.doc_id, c.section, c.section_title,"
+    " c.page, c.kind, c.text, p.text AS parent_text,"
+    " CASE WHEN t.terms = '' THEN 0 ELSE ts_rank_cd(c.search, t.terms::tsquery) END AS rank"
+    " FROM document_chunks c LEFT JOIN document_chunks p ON p.chunk_id = c.parent_id,"
+    " (SELECT replace(plainto_tsquery('english', %(q)s)::text, ' & ', ' | ') AS terms) t"
+    " WHERE c.doc_id || ':' || c.section = ANY(%(sections)s)"
+    " ORDER BY c.doc_id, c.section, rank DESC, (c.kind <> 'section'), c.chunk_id"
+)
 _ROWS = (
     "SELECT c.chunk_id, c.doc_id, c.section, c.section_title, c.page, c.kind, c.text,"
     " p.text AS parent_text FROM document_chunks c"
@@ -55,6 +66,7 @@ class Retrieved:
     text: str
     parent_text: str | None
     score: float
+    found_by: tuple[str, ...] = ()  # "dense", "keyword": which searches returned it
 
     @property
     def citation(self) -> str:
@@ -128,10 +140,46 @@ class HybridRetriever:
         return cosine(va, vb) if va is not None and vb is not None else 0.0
 
     async def search(self, question: str, k: int = 5) -> list[Retrieved]:
-        fused = reciprocal_rank_fusion([self.dense(question), await self.keyword(question)])
+        dense, keyword = self.dense(question), await self.keyword(question)
+        fused = reciprocal_rank_fusion([dense, keyword])
         chosen = mmr_select(fused, self._similarity, k)
         scores = dict(fused)
+        rows = await self._rows(chosen)
+        return [
+            Retrieved(
+                **rows[c],
+                score=scores[c],
+                found_by=tuple(
+                    n for n, hits in (("dense", dense), ("keyword", keyword)) if c in hits
+                ),
+            )
+            for c in chosen
+            if c in rows
+        ]
+
+    async def sections(self, citations: list[str], question: str = "") -> list[Retrieved]:
+        """The best chunk of each cited section ("FRIIS-DOC-001 §2"), in the order asked.
+
+        ADR-002 requires every source of a known conflict to be quoted. A section's own
+        chunk may be only its title (a table's rows are chunks of their own), so the
+        chunk of that section that best matches the question is returned instead; the
+        section chunk when nothing matches. One query.
+        """
+        wanted = [c.replace(" §", ":") for c in citations]  # section chunk IDs
         async with self._pool.connection() as conn:
-            cur = await conn.cursor(row_factory=dict_row).execute(_ROWS, (chosen,))
-            rows = {r["chunk_id"]: r for r in await cur.fetchall()}
-        return [Retrieved(**rows[c], score=scores[c]) for c in chosen if c in rows]
+            cur = await conn.cursor(row_factory=dict_row).execute(
+                _BEST_IN_SECTION, {"sections": wanted, "q": question}
+            )
+            best = {f"{r['doc_id']}:{r['section']}": r for r in await cur.fetchall()}
+        return [
+            Retrieved(
+                **{k: v for k, v in best[c].items() if k != "rank"}, score=0.0, found_by=("cited",)
+            )
+            for c in wanted
+            if c in best
+        ]
+
+    async def _rows(self, chunk_ids: list[str]) -> dict[str, dict[str, Any]]:
+        async with self._pool.connection() as conn:
+            cur = await conn.cursor(row_factory=dict_row).execute(_ROWS, (chunk_ids,))
+            return {r["chunk_id"]: r for r in await cur.fetchall()}

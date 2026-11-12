@@ -36,3 +36,4 @@ The Course 5 notes recommend the **sequential** pattern and the **hierarchical**
 - The Escalation Manager (A7) uses `interrupt()` and the checkpointer for sign-off. The checkpointer lives in PostgreSQL, on Neon ([ADR-006](ADR-006-neon-database.md)).
 - Hard per-agent caps ([`config/agents.yaml`](../../config/agents.yaml)) bound steps, LLM calls, tool calls and tokens. The graph-wide `recursion_limit` is 12.
 - The team pays the steeper learning curve up front (risk R1, 22-day timeline).
+- **Prototype 1 (Nov 12, Task 23):** the graph is built ([`orchestration/graph.py`](../../src/friis/orchestration/graph.py)) with every route sequential, until the mentor settles the fan-outs. A7 opens the ticket and the run ends; a person decides through the ticket API, so no run waits on `interrupt()` yet, and short-term memory lives in `conversation_turns` rather than a LangGraph checkpointer.

@@ -3,15 +3,25 @@
     validate --items eval/golden_v1.jsonl                     # schema, IDs, counts
     run      --items eval/golden_v1.jsonl --system rules      # LLM-free, no server
     run      --items eval/golden_v1.jsonl --system api --url http://localhost:8000
+    run      --items eval/golden_v1.jsonl --system graph --database-url postgresql://…
+             --split dev --gate eval/baseline-dev.json       # the merge-request gate
     push     --items eval/golden_v1.jsonl --dataset friis-golden-v1   # needs Langfuse keys
 
 `run` writes a Markdown report to eval/reports/ and caches observations in
 eval/.cache/, so the next run only calls the system for what changed (--no-cache to
 force). --split dev runs the dev split only: the quick check on every merge request.
+
+`--system graph` runs the agent graph in process against the database named by
+--database-url (or FRIIS_EVAL_DATABASE_URL); there is no default, so an evaluation
+never reaches production by accident, and its tickets stay in memory. `--gate`
+fails (exit 1) when a code check falls below the committed baseline;
+`--write-baseline` records the current values as the new baseline, by hand only.
 """
 
 import argparse
 import asyncio
+import json
+import math
 import os
 import sys
 from collections import Counter
@@ -20,11 +30,20 @@ from pathlib import Path
 
 import httpx
 
-from friis.evaluation.harness import ApiSystem, ResultCache, RulesSystem, System, run
+from friis.evaluation.harness import (
+    ApiSystem,
+    GraphSystem,
+    ItemResult,
+    ResultCache,
+    RulesSystem,
+    System,
+    code_fingerprint,
+    run,
+)
 from friis.evaluation.items import EvalItem, load_items
 from friis.evaluation.langfuse_sync import client_from_environment, push
-from friis.evaluation.report import write_report
-from friis.settings import REPO_ROOT
+from friis.evaluation.report import CHECKS, summary, write_report
+from friis.settings import REPO_ROOT, get_settings
 
 CACHE_DIR = REPO_ROOT / "eval" / ".cache"
 REPORTS_DIR = REPO_ROOT / "eval" / "reports"
@@ -37,8 +56,12 @@ def _parser() -> argparse.ArgumentParser:
         cmd = sub.add_parser(name)
         cmd.add_argument("--items", type=Path, required=True)
         if name == "run":
-            cmd.add_argument("--system", choices=["rules", "api"], default="rules")
+            cmd.add_argument("--system", choices=["rules", "api", "graph"], default="rules")
             cmd.add_argument("--url", default="http://localhost:8000")
+            cmd.add_argument("--database-url", default=os.environ.get("FRIIS_EVAL_DATABASE_URL"))
+            cmd.add_argument("--gate", type=Path, help="baseline JSON to compare against")
+            cmd.add_argument("--write-baseline", type=Path, help="record this run as a baseline")
+            cmd.add_argument("--report-name", help="file name for the report, without .md")
             cmd.add_argument("--split", choices=["all", "dev", "test"], default="all")
             cmd.add_argument("--out", type=Path, default=REPORTS_DIR)
             cmd.add_argument("--no-cache", action="store_true")
@@ -59,18 +82,85 @@ def _summary(items: list[EvalItem]) -> str:
     )
 
 
-async def _run(args: argparse.Namespace, items: list[EvalItem]) -> Path:
+async def _graph_run(
+    args: argparse.Namespace, items: list[EvalItem], cache: ResultCache | None
+) -> tuple[System, list[ItemResult]]:
+    # Imported here: the graph pulls in LangGraph, which the other systems never need.
+    from psycopg_pool import AsyncConnectionPool  # noqa: PLC0415
+
+    from friis.escalation.repository import InMemoryEscalationRepository  # noqa: PLC0415
+    from friis.llm.client import client_from_environment as llm_from_env  # noqa: PLC0415
+    from friis.orchestration.graph import GraphDeps, LazyRetriever, build_graph  # noqa: PLC0415
+
+    pool = AsyncConnectionPool(
+        args.database_url,
+        open=False,
+        min_size=1,
+        max_size=args.concurrency,
+        kwargs={"autocommit": True},
+    )
+    await pool.open(wait=True)
+    try:
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT (SELECT version FROM dataset_versions ORDER BY loaded_at DESC LIMIT 1),"
+                " (SELECT min(corpus_version) FROM document_chunks)"
+            )
+            data, corpus = await cur.fetchone() or (None, None)
+        llm = llm_from_env(get_settings().writer_model)
+        deps = GraphDeps(
+            llm=llm,
+            escalations=InMemoryEscalationRepository(),
+            pool=pool,
+            retriever=LazyRetriever(pool),
+        )
+        system = GraphSystem(
+            build_graph(deps), f"graph:{llm.model}:{code_fingerprint(REPO_ROOT)}:{data}:{corpus}"
+        )
+        return system, await run(items, system, cache, concurrency=args.concurrency)
+    finally:
+        await pool.close()
+
+
+def _gate(results: list[ItemResult], baseline: Path) -> list[str]:
+    """Every code check that fell below the baseline (a check it could not judge fails)."""
+    expected = json.loads(baseline.read_text(encoding="utf-8"))["checks"]
+    current = summary(results)
+    failures = []
+    for name, floor in expected.items():
+        value, _ = current[name]
+        if value is None or value + 1e-9 < floor:
+            shown = "not measured" if value is None else f"{value:.3f}"
+            failures.append(f"{CHECKS[name]}: {shown}, baseline {floor:.3f}")
+    return failures
+
+
+def _write_baseline(results: list[ItemResult], path: Path, header: dict[str, str]) -> None:
+    # Rounded down, so the run that wrote the baseline always passes its own gate.
+    checks = {
+        name: math.floor(v * 10_000) / 10_000
+        for name, (v, _) in summary(results).items()
+        if v is not None
+    }
+    record = {"system": header["System"], "split": header["Split"], "checks": checks}
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+
+
+async def _run(args: argparse.Namespace, items: list[EvalItem]) -> tuple[Path, list[ItemResult]]:
     if args.split != "all":
         items = [i for i in items if i.metadata.split == args.split]
     cache = None if args.no_cache else ResultCache(CACHE_DIR / f"{args.system}.jsonl")
-    async with httpx.AsyncClient(base_url=args.url, timeout=60) as client:
-        system: System
-        if args.system == "api":
-            version = (await client.get("/api/v1/version")).json()["version"]
-            system = ApiSystem(client, version)
-        else:
-            system = RulesSystem()
-        results = await run(items, system, cache, concurrency=args.concurrency)
+    system: System
+    if args.system == "graph":
+        system, results = await _graph_run(args, items, cache)
+    else:
+        async with httpx.AsyncClient(base_url=args.url, timeout=60) as client:
+            if args.system == "api":
+                version = (await client.get("/api/v1/version")).json()["version"]
+                system = ApiSystem(client, version)
+            else:
+                system = RulesSystem()
+            results = await run(items, system, cache, concurrency=args.concurrency)
     header = {
         "run": datetime.now(UTC).strftime("%Y-%m-%d %H%M%S") + f" {args.system}",
         "System": system.fingerprint,
@@ -79,7 +169,11 @@ async def _run(args: argparse.Namespace, items: list[EvalItem]) -> Path:
         "Data versions": ", ".join(sorted({i.metadata.data_version for i in items})),
         "Commit": os.environ.get("CI_COMMIT_SHORT_SHA", "local"),
     }
-    return write_report(results, header, args.out)
+    if args.report_name:
+        header["run"] = args.report_name
+    if args.write_baseline:
+        _write_baseline(results, args.write_baseline, header)
+    return write_report(results, header, args.out), results
 
 
 def main(argv: list[str]) -> int:
@@ -96,8 +190,18 @@ def main(argv: list[str]) -> int:
             return 1
         print(f"pushed {count} items to Langfuse dataset {args.dataset}")
         return 0
-    path = asyncio.run(_run(args, items))
+    if args.system == "graph" and not args.database_url:
+        print("--system graph needs --database-url or FRIIS_EVAL_DATABASE_URL", file=sys.stderr)
+        return 2
+    path, results = asyncio.run(_run(args, items))
     print(f"report: {path}")
+    if args.gate:
+        failures = _gate(results, args.gate)
+        for failure in failures:
+            print(f"below baseline: {failure}", file=sys.stderr)
+        if failures:
+            return 1
+        print(f"gate: every code check at or above {args.gate}")
     return 0
 
 

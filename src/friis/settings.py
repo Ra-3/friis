@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     classifier_model: str = "gpt-5-mini-2025-08-07"
     writer_model: str = "gpt-5-mini-2025-08-07"
     embedding_model: str | None = None
+    # External context for the agents (ADR-008): web search for A6. Off by default, so
+    # FRIIS answers from its own documents and data unless this is set.
+    external_tools: bool = False
 
 
 @lru_cache

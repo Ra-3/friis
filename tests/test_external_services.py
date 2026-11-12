@@ -1,19 +1,19 @@
-"""The LLM (gpt-5-mini) and Langfuse: what holds now, and what the live tests will prove.
+"""The LLM (gpt-5-mini) and Langfuse: what holds without keys, and the live tests.
 
-Neither is built yet: the gpt-5-mini client comes in step 11 and tracing with it, so
-no key is needed today. The first part runs on every push and proves it: with the
-keys missing, or set to dummy values, FRIIS starts, is ready, fails a question closed
-to a person (E9), and makes no call off this machine.
+The gpt-5-mini client and the agent graph exist (Tracker Task 23); Langfuse tracing
+does not yet. The first part runs on every push, with every connection and every
+name lookup off this machine refused and recorded:
+- with no keys, FRIIS answers through the offline stand-in and calls nothing outside;
+- with dummy keys, the only host it tries is the OpenAI API (never Langfuse or the
+  Neon gateway), and when that call fails the question still fails closed (E9).
 
-The second part holds the live tests as placeholders, skipped and "to be completed",
-each saying what it must prove once the code exists. They are marked `external`, so
-even then they run only with FRIIS_RUN_EXTERNAL=1 and real keys, never in CI by
-default. When step 11 lands, the offline test below changes too: the question path
-will call the LLM, and the tests will use recorded responses (record-replay), still
-with no network.
+The second part holds the live tests. They are marked `external`, so they run only
+with FRIIS_RUN_EXTERNAL=1 and real keys, never in CI by default. Tests of the graph's
+LLM path use recorded replies instead (tests/test_graph.py), still with no network.
 """
 
 import ipaddress
+import os
 import socket
 from collections.abc import Iterator
 from typing import Any
@@ -24,6 +24,8 @@ from fastapi.testclient import TestClient
 from friis.api import examples
 from friis.api.app import create_app
 from friis.settings import Settings
+
+LLM_HOST = "api.openai.com"
 
 KEYS = (
     "OPENAI_API_KEY",
@@ -55,11 +57,25 @@ def _is_local(address: Any) -> bool:
         return False  # a host name: resolving and calling it would leave the machine
 
 
+def _is_ip(name: str) -> bool:
+    """An address literal needs no lookup; the connect guard judges it."""
+    try:
+        ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return True
+
+
 @pytest.fixture
 def outbound(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Any]]:
-    """Every attempt to connect off this machine, refused and recorded."""
+    """Every attempt to reach off this machine, refused and recorded.
+
+    Name lookups are refused too, and recorded by host name, so the test says which
+    service was tried without depending on DNS or the network being there.
+    """
     attempts: list[Any] = []
     real_connect = socket.socket.connect
+    real_lookup = socket.getaddrinfo
 
     def guarded(sock: socket.socket, address: Any) -> None:
         if not _is_local(address):
@@ -67,7 +83,15 @@ def outbound(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Any]]:
             raise OSError(f"test blocked an outbound connection to {address!r}")
         real_connect(sock, address)
 
+    def lookup(host: Any, *args: Any, **kwargs: Any) -> Any:
+        name = host.decode() if isinstance(host, bytes) else host
+        if name is not None and not _is_ip(name) and not _is_local((name, 0)):
+            attempts.append(name)
+            raise socket.gaierror(f"test blocked a lookup of {name!r}")
+        return real_lookup(host, *args, **kwargs)
+
     monkeypatch.setattr(socket.socket, "connect", guarded)
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
     yield attempts
 
 
@@ -98,7 +122,11 @@ def test_friis_needs_no_llm_or_langfuse_key_and_calls_nothing_outside(
     assert ready.status_code == 200 and ready.json()["status"] == "ready"
     assert asked.status_code == 200
     assert asked.json()["escalation"]["triggers"] == ["E9"]  # fails closed to a person
-    assert outbound == []  # no LLM call, no trace upload, nothing off this machine
+    if keys == "missing":
+        assert outbound == []  # the offline stand-in: nothing off this machine
+    else:
+        # A key means gpt-5-mini is tried, and nothing else: no trace upload, no gateway.
+        assert outbound and set(outbound) == {LLM_HOST}
 
 
 def test_the_llm_settings_name_gpt_5_mini_without_needing_a_key() -> None:
@@ -112,27 +140,71 @@ def test_the_llm_settings_name_gpt_5_mini_without_needing_a_key() -> None:
 
 
 @pytest.mark.external
-@pytest.mark.skip(reason="to be completed in step 11: the gpt-5-mini client")
-def test_gpt_5_mini_returns_schema_valid_json_within_its_caps() -> None:
-    """Needs OPENAI_API_KEY (or the Neon AI Gateway, once its billing is enabled).
+@pytest.mark.anyio
+async def test_gpt_5_mini_returns_schema_valid_json_within_its_caps() -> None:
+    """Needs OPENAI_API_KEY. One real classification call through the FRIIS client:
+    the reply parses into the prompt's schema, stays within max_output_tokens
+    (reasoning included), and its tokens and cost are recorded for the budget."""
+    from friis.llm.client import OpenAIClient  # noqa: PLC0415
+    from friis.llm.usage import Usage  # noqa: PLC0415
+    from friis.prompts import load_prompts  # noqa: PLC0415
+    from friis.schemas import Route  # noqa: PLC0415
 
-    One real classification call through the FRIIS LLM client:
-    - the reply parses into the prompt's JSON schema;
-    - it stays within the prompt's max_output_tokens (reasoning tokens included);
-    - the pinned snapshot gpt-5-mini-2025-08-07 is the model that answered;
-    - token counts and cost are reported for the per-query budget.
-    """
+    key = os.environ.get("OPENAI_API_KEY") or pytest.skip("needs OPENAI_API_KEY")
+    prompt, usage = load_prompts()["a2_intent_classifier"], Usage()
+    reply = await OpenAIClient(key, Settings().classifier_model).complete(
+        prompt,
+        {
+            "question": "Show assets with risk_score above 70.",
+            "user_role": "risk_manager",
+            "rule_hints": "explicit_lookup",
+        },
+        usage=usage,
+    )
+    assert Route(reply.data["route"]) and reply.data["intent"]
+    assert 0 < reply.output_tokens <= prompt.max_output_tokens
+    assert usage.calls == 1 and usage.cost_usd > 0
 
 
 @pytest.mark.external
-@pytest.mark.skip(reason="to be completed in step 12: the agent graph")
-def test_a_real_question_is_answered_with_citations_or_escalated() -> None:
-    """Needs OPENAI_API_KEY and a migrated database.
+@pytest.mark.anyio
+async def test_a_real_question_is_answered_with_citations_or_escalated() -> None:
+    """Needs OPENAI_API_KEY and FRIIS_EVAL_DATABASE_URL (finance-v2 and the chunks).
 
-    One golden-set question end to end through POST /api/v1/queries: either a cited
-    answer whose numbers all come from tools, or an escalation with a trigger. It must
-    never be an uncited answer, and it must stay within the 8-call, $0.05 per-query budget.
-    """
+    One golden question end to end through the graph with gpt-5-mini: a cited answer
+    whose numbers all come from sources, or an escalation with a trigger; never an
+    uncited answer, and within the 8-call, $0.05 budget."""
+    from psycopg_pool import AsyncConnectionPool  # noqa: PLC0415
+
+    from friis.escalation.repository import InMemoryEscalationRepository  # noqa: PLC0415
+    from friis.guardrails.numbers import ungrounded_numbers  # noqa: PLC0415
+    from friis.llm.client import OpenAIClient  # noqa: PLC0415
+    from friis.llm.usage import Usage  # noqa: PLC0415
+    from friis.orchestration.graph import (  # noqa: PLC0415
+        GraphDeps,
+        LazyRetriever,
+        build_graph,
+        initial_state,
+    )
+
+    key = os.environ.get("OPENAI_API_KEY") or pytest.skip("needs OPENAI_API_KEY")
+    url = os.environ.get("FRIIS_EVAL_DATABASE_URL") or pytest.skip("needs a database")
+    async with AsyncConnectionPool(url, open=False, kwargs={"autocommit": True}) as pool:
+        graph = build_graph(
+            GraphDeps(
+                llm=OpenAIClient(key, Settings().writer_model),
+                escalations=InMemoryEscalationRepository(),
+                pool=pool,
+                retriever=LazyRetriever(pool),
+            )
+        )
+        usage = Usage()
+        question = "What is the maximum drawdown allowed for a Medium-risk portfolio?"
+        final = await graph.ainvoke(initial_state(question, "risk_manager", "live", None, usage))
+    response = final["response"]
+    assert response.citations or response.escalation.triggers
+    assert response.escalation.required or not ungrounded_numbers(response.answer, final["sources"])
+    assert usage.calls <= 8 and usage.cost_usd <= 0.05
 
 
 @pytest.mark.external

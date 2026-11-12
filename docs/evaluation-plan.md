@@ -89,9 +89,10 @@ uv run python -m friis.evaluation run --items eval/golden_v1.jsonl --system api 
 | --- | --- |
 | Item schema (`items.py`) | Validates every item against the datasets plan §2. Unknown fields, unknown triggers, malformed citations and duplicate IDs are refused. |
 | Code scorers (`scorers.py`) | `route_match`, `risk_match`, `misclassified_lower`, `escalation_match`, `triggers_match`, `citation_recall`, `rows_match` (any order, numbers to 0.01) and `numbers_grounded`. They are deterministic and free. |
-| Systems (`harness.py`) | `rules` needs no LLM: it reports only what the router's rules decide, and leaves the rest undecided. `api` asks a running FRIIS through `POST /api/v1/queries`. |
-| Cache | Observations are kept under (item fingerprint, system fingerprint) in `eval/.cache/`, so a re-run calls the system only for what changed. Failed calls are retried, never cached. |
-| Report (`report.py`) | An SLO table with the value, the target from `config/slos.yaml`, and how many items it was measured on. Anything that needs the LLM, a judge model, a load run or another dataset reads **not measured** with the reason; nothing is estimated. |
+| Systems (`harness.py`) | `rules` needs no LLM: it reports only what the router's rules decide, and leaves the rest undecided. `api` asks a running FRIIS through `POST /api/v1/queries`. `graph` runs the agent graph in process on a named database (never a default), with tickets in memory; it also sees the rows behind an answer (SLO 9) and the sources its numbers were checked against. |
+| Cache | Observations are kept under (item fingerprint, system fingerprint) in `eval/.cache/`, so a re-run calls the system only for what changed. The graph's fingerprint hashes the code, config, prompts, model, data version and corpus version. Failed calls are retried, never cached. |
+| Report (`report.py`) | An SLO table with the value, the target from `config/slos.yaml`, and how many items it was measured on; the code checks and P95 latency per route; each check by use case. Anything that needs the LLM, a judge model, a load run or another dataset reads **not measured** with the reason; nothing is estimated. |
+| Gate (`__main__.py`) | `--gate eval/baseline-dev.json` exits 1 when a code check falls below the committed baseline; `--write-baseline` records a new one, by hand only. |
 | Langfuse (`langfuse_sync.py`) | `push` copies a dataset to Langfuse with stable item IDs. It needs keys; the files in `eval/` stay the source of truth. |
 
 **How the evaluation stays cheap.**
@@ -100,7 +101,7 @@ uv run python -m friis.evaluation run --items eval/golden_v1.jsonl --system api 
 - `--split dev` is the quick check on a merge request; the test split runs at gates.
 
 - The runner calls the API like a user would, so routing, guardrails and escalation are all in the measurement.
-- From Sprint 4, CI runs a 10-query smoke subset on every merge request and fails below the last baseline; the full set runs at each gate.
+- CI's `eval` job runs the dev split (52 items) on the graph on every push and fails below `eval/baseline-dev.json` (since Task 21, Nov 12); the full set runs at each gate. The [baseline](../eval/README.md#baseline-tracker-task-21-nov-12-2026) is Prototype 1 on the offline stand-in.
 - Each report records the commit, model IDs, prompt versions, dataset version and date.
 
 ## 5. Reproducibility rules

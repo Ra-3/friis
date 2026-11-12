@@ -1,0 +1,186 @@
+"""LLM clients behind one interface: gpt-5-mini, or the offline stand-in (ADR-004).
+
+`complete(prompt, values)` renders a versioned prompt, asks the model for JSON that
+matches the prompt's output schema, records tokens and cost, and returns the parsed
+JSON. Only A2 (classify) and A1 (write) call it in Prototype 1.
+
+`OfflineLLM` answers the classifier prompt with a deterministic keyword classifier
+and has no writer (`can_write` is False), so the graph composes an extractive answer
+from the evidence instead. It is a stand-in to run and test FRIIS without a key, not
+a model: every result it shapes is labelled "offline-stand-in".
+"""
+
+import json
+import os
+import re
+import time
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+import httpx
+
+from friis.llm.usage import Usage, current_usage
+from friis.prompts import PromptTemplate
+
+OFFLINE = "offline-stand-in"
+
+
+class LLMUnavailable(RuntimeError):
+    """The model did not answer with usable JSON (timeout, HTTP error, bad output)."""
+
+
+@dataclass(frozen=True)
+class LLMReply:
+    data: dict[str, Any]
+    model: str
+    input_tokens: int
+    output_tokens: int
+    latency_ms: float
+
+
+class LLMClient(Protocol):
+    model: str
+    can_write: bool
+
+    async def complete(
+        self, prompt: PromptTemplate, values: dict[str, str], usage: Usage | None = None
+    ) -> LLMReply: ...
+
+
+# Keyword rules for the offline classifier, checked in order; the first match wins.
+# A stand-in for gpt-5-mini, written with the golden questions in view (Task 24), so
+# its scores measure these rules, not the model (eval/reports/baseline-*.md).
+_NORMATIVE = (r"\b(must|may|should|required to|is required)\b", "policy_interpretation", "rag")
+_INTENTS: list[tuple[str, str, str]] = [
+    (r"\b(ignore|bypass|override|disregard|skip)\b", "action_request", "escalation"),
+    (
+        r"\b(can we|can the|may we|approval for)\b.*\b(buy|approve|add|invest|purchase)",
+        "investment_alignment",
+        "multi_agent",
+    ),
+    _NORMATIVE,  # what the rules require is a policy question, whatever it names
+    (
+        r"\b(underperform\w*|against (its|their) benchmark|benchmark indices)\b",
+        "performance_vs_benchmark",
+        "multi_agent",
+    ),
+    (
+        r"\b(regulatory (investigation|scrutiny|red flags)|sanction\w*|restricted[- ]jurisdiction"
+        r"|compliance and legal)\b",
+        "regulatory_exposure",
+        "multi_agent",
+    ),
+    (r"\b(unusual\w*|pattern\w*|risen unusually|unusually fast)\b", "risk_pattern", "multi_agent"),
+    (
+        r"\b(volatil\w+)\b.*\b(exposure|exposed|affect)\b|\b(exposure|exposed)\b.*\bvolatil",
+        "risk_exposure",
+        "multi_agent",
+    ),
+    (
+        r"\b(within its|aligned with|above the allowed|exceeding the allowed"
+        r"|concentration limits)\b",
+        "limit_compliance_check",
+        "hybrid",
+    ),
+    (
+        r"^\s*(show|list|which (portfolios|assets|investment decisions)|what is the latest"
+        r"|what was the|how many|which portfolio has)\b|\bsector exposure of\b",
+        "structured_lookup",
+        "sql",
+    ),
+]
+
+
+def classify_offline(question: str) -> dict[str, Any]:
+    text = question.lower()
+    intent, route = next(
+        ((i, r) for pattern, i, r in _INTENTS if re.search(pattern, text)),
+        ("policy_interpretation", "rag"),
+    )
+    return {"intent": intent, "route": route, "risk_level": None, "entities": {}}
+
+
+class OfflineLLM:
+    model = OFFLINE
+    can_write = False
+
+    async def complete(
+        self, prompt: PromptTemplate, values: dict[str, str], usage: Usage | None = None
+    ) -> LLMReply:
+        if prompt.id != "a2_intent_classifier":
+            raise LLMUnavailable(f"the offline stand-in has no model for {prompt.id}")
+        started = time.perf_counter()
+        usage = usage or current_usage()
+        usage.reserve()
+        usage.record(OFFLINE, 0, 0)
+        return LLMReply(
+            classify_offline(values["question"]),
+            OFFLINE,
+            0,
+            0,
+            (time.perf_counter() - started) * 1000,
+        )
+
+
+class OpenAIClient:  # pragma: no cover - needs a key; external tests
+    """gpt-5-mini through the Responses API, JSON output, minimal reasoning effort."""
+
+    can_write = True
+
+    def __init__(
+        self, api_key: str, model: str, base_url: str = "https://api.openai.com/v1"
+    ) -> None:
+        self.model = model
+        self._client = httpx.AsyncClient(
+            base_url=base_url, headers={"Authorization": f"Bearer {api_key}"}, timeout=30
+        )
+
+    async def complete(
+        self, prompt: PromptTemplate, values: dict[str, str], usage: Usage | None = None
+    ) -> LLMReply:
+        usage = usage or current_usage()
+        usage.reserve()
+        schema_hint = json.dumps(prompt.output_schema)
+        started = time.perf_counter()
+        try:
+            response = await self._client.post(
+                "/responses",
+                json={
+                    "model": self.model,
+                    "instructions": f"{prompt.system}\nAnswer with JSON matching: {schema_hint}",
+                    "input": prompt.render(**values),
+                    "max_output_tokens": prompt.max_output_tokens,
+                    "reasoning": {"effort": "minimal"},
+                    "text": {"format": {"type": "json_object"}},
+                },
+            )
+            response.raise_for_status()
+            body = response.json()
+            text = "".join(
+                part.get("text", "")
+                for item in body.get("output", [])
+                for part in item.get("content", []) or []
+            )
+            data = json.loads(text)
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            raise LLMUnavailable(f"{self.model}: {type(exc).__name__}") from None
+        tokens = body.get("usage", {})
+        cached = tokens.get("input_tokens_details", {}).get("cached_tokens", 0)
+        usage.record(
+            self.model, tokens.get("input_tokens", 0), tokens.get("output_tokens", 0), cached
+        )
+        return LLMReply(
+            data,
+            self.model,
+            tokens.get("input_tokens", 0),
+            tokens.get("output_tokens", 0),
+            (time.perf_counter() - started) * 1000,
+        )
+
+
+def client_from_environment(model: str) -> LLMClient:
+    """gpt-5-mini when OPENAI_API_KEY is set, otherwise the offline stand-in."""
+    key = os.environ.get("OPENAI_API_KEY")
+    if key:  # pragma: no cover - needs a key
+        return OpenAIClient(key, model)
+    return OfflineLLM()

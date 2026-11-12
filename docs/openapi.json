@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "FRIIS API",
-    "description": "\nCited, SLO-bound answers to portfolio-risk and investment-policy questions.\nEvery number comes from a deterministic tool, every claim cites its source, and\nevery high-risk or uncertain case goes to a person. FRIIS approves nothing.\n\nSynthetic data only; advisory, not investment advice.\n\n**Build status, Nov 6, 2026**\n\n- **Live and tested:** probes and Prometheus metrics, the human sign-off queue\n  (tickets in PostgreSQL), the deterministic tools, the policy reference and the live\n  operations feed.\n- **To be completed:** answers to questions. Until the agent graph exists (step 12)\n  every question is passed to a human analyst with an E9 ticket.\n- **To be completed:** the endpoints in the *to be completed* section (login, payments,\n  document ingestion, conversation history). Each answers **501 Not Implemented** and\n  names the step that builds it.\n\nChoose a role with **Authorize** (`portfolio_manager`, `risk_manager`,\n`compliance_officer` or `cio`) until login exists.\n",
+    "description": "\nCited, SLO-bound answers to portfolio-risk and investment-policy questions.\nEvery number comes from a deterministic tool, every claim cites its source, and\nevery high-risk or uncertain case goes to a person. FRIIS approves nothing.\n\nSynthetic data only; advisory, not investment advice.\n\n**Build status, Nov 12, 2026**\n\n- **Live and tested:** probes and Prometheus metrics, the human sign-off queue\n  (tickets in PostgreSQL), the deterministic tools, the policy reference, the live\n  operations feed and conversation history.\n- **Prototype 1 (Task 23):** questions run through the agent graph. Until the LLM key\n  is added, an offline stand-in classifies by keyword and drafts extractively: every\n  line quotes a cited clause or a tool result, and the answer says so.\n- **To be completed:** the endpoints in the *to be completed* section (login, payments,\n  document ingestion). Each answers **501 Not Implemented** and names the step that\n  builds it.\n\nChoose a role with **Authorize** (`portfolio_manager`, `risk_manager`,\n`compliance_officer` or `cio`) until login exists.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -357,10 +357,10 @@
                 },
                 "examples": {
                   "failClosedToday": {
-                    "summary": "Today: no agent graph yet, so every question goes to a person (E9)",
+                    "summary": "No database behind FRIIS: it cannot check, so the question goes to a person (E9)",
                     "value": {
-                      "answer": "FRIIS cannot answer this yet, so the question has been passed to a human analyst.",
-                      "route": "escalation",
+                      "answer": "Not established: the policy documents are not indexed; the database is not connected.\nDrafted without a language model (offline stand-in): every line quotes a cited clause or a tool result.\nPassed to Human analyst (E9).",
+                      "route": "hybrid",
                       "confidence": 0.0,
                       "citations": [],
                       "data_provenance": [],
@@ -1028,7 +1028,32 @@
                           "thread_id": "pm-session-1",
                           "user_role": "portfolio_manager",
                           "request_id": "6b1e9f0a2c3d",
-                          "reason": "agent graph not built yet (fail closed)"
+                          "route": "hybrid",
+                          "use_case": "UC-03",
+                          "decided_by": "model",
+                          "facts": {
+                            "confidence": 0.0,
+                            "missing_data": true
+                          },
+                          "findings": [],
+                          "missing": [
+                            "the policy documents are not indexed",
+                            "the database is not connected"
+                          ],
+                          "citations": [],
+                          "data_provenance": [],
+                          "confidence": 0.0,
+                          "draft": "Not established: the policy documents are not indexed; the database is not connected.\nDrafted without a language model (offline stand-in): every line quotes a cited clause or a tool result.",
+                          "writer": "offline-stand-in",
+                          "trace": [
+                            "classify",
+                            "retrieve",
+                            "query_data",
+                            "assess",
+                            "draft",
+                            "verify",
+                            "triggers"
+                          ]
                         }
                       }
                     ]
@@ -1211,7 +1236,32 @@
                         "thread_id": "pm-session-1",
                         "user_role": "portfolio_manager",
                         "request_id": "6b1e9f0a2c3d",
-                        "reason": "agent graph not built yet (fail closed)"
+                        "route": "hybrid",
+                        "use_case": "UC-03",
+                        "decided_by": "model",
+                        "facts": {
+                          "confidence": 0.0,
+                          "missing_data": true
+                        },
+                        "findings": [],
+                        "missing": [
+                          "the policy documents are not indexed",
+                          "the database is not connected"
+                        ],
+                        "citations": [],
+                        "data_provenance": [],
+                        "confidence": 0.0,
+                        "draft": "Not established: the policy documents are not indexed; the database is not connected.\nDrafted without a language model (offline stand-in): every line quotes a cited clause or a tool result.",
+                        "writer": "offline-stand-in",
+                        "trace": [
+                          "classify",
+                          "retrieve",
+                          "query_data",
+                          "assess",
+                          "draft",
+                          "verify",
+                          "triggers"
+                        ]
                       }
                     }
                   }
@@ -1437,7 +1487,32 @@
                         "thread_id": "pm-session-1",
                         "user_role": "portfolio_manager",
                         "request_id": "6b1e9f0a2c3d",
-                        "reason": "agent graph not built yet (fail closed)"
+                        "route": "hybrid",
+                        "use_case": "UC-03",
+                        "decided_by": "model",
+                        "facts": {
+                          "confidence": 0.0,
+                          "missing_data": true
+                        },
+                        "findings": [],
+                        "missing": [
+                          "the policy documents are not indexed",
+                          "the database is not connected"
+                        ],
+                        "citations": [],
+                        "data_provenance": [],
+                        "confidence": 0.0,
+                        "draft": "Not established: the policy documents are not indexed; the database is not connected.\nDrafted without a language model (offline stand-in): every line quotes a cited clause or a tool result.",
+                        "writer": "offline-stand-in",
+                        "trace": [
+                          "classify",
+                          "retrieve",
+                          "query_data",
+                          "assess",
+                          "draft",
+                          "verify",
+                          "triggers"
+                        ]
                       },
                       "decision": {
                         "outcome": "rejected",

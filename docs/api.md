@@ -18,7 +18,7 @@ Every endpoint is a FastAPI route defined in `src/friis/api/routers/`. The other
 
 | Group | Endpoints | What it processes | Processing chain (files under `src/friis/`) | Called by | LLM (gpt-5-mini) and database |
 | --- | --- | --- | --- | --- | --- |
-| A. User query processing | `POST /api/v1/queries`, `POST /api/v1/queries/stream` (SSE) | The user's question → cited answer or human handoff | `routers/queries` → `deps` (role, service) → `services/query_service` → `escalation/triggers` → `escalation/repository` | Chat UI, evaluation harness | Today neither: fails closed to an E9 ticket. Sprint 5: **calls gpt-5-mini** through the agent graph, at most 8 times per question, and reads the database |
+| A. User query processing | `POST /api/v1/queries`, `POST /api/v1/queries/stream` (SSE) | The user's question → cited answer or human handoff | `routers/queries` → `deps` (role, service) → `services/query_service` → `escalation/triggers` → `escalation/repository` | Chat UI, evaluation harness | Runs the agent graph (Prototype 1) and reads the database; **calls gpt-5-mini** once `OPENAI_API_KEY` is set, at most 8 times per question, and the offline stand-in until then |
 | B. Human sign-off | `GET /api/v1/escalations`, `GET /api/v1/escalations/{ticket_id}`, `POST /api/v1/escalations/{ticket_id}/decision` | Escalation tickets and reviewers' decisions | `routers/escalations` → `deps.require_reviewer` → `escalation/repository` | Reviewers (Risk Manager, Compliance Officer, CIO) | No LLM. In-memory store; Postgres in Sprint 5 |
 | C. Deterministic data processing | `POST /api/v1/tools/risk-tier`, `…/limit-check`, `…/approval-route` | Caller-supplied scores, holdings and amounts → tier, limit verdicts, approver | `routers/tools` → `tools/risk_tier`, `tools/limit_check`, `tools/approval_route` → `policy` | Evaluation harness; reviewers re-checking a number; agents call the same functions in process | No LLM, no database: pure functions over `config/policy_limits.yaml` |
 | D. Policy reference | `GET /api/v1/policy/limits`, `GET /api/v1/policy/escalation-triggers` | Nothing: returns configuration with source clauses | `routers/policy` → `policy` | UI, reviewers, auditors | No LLM. Reads `config/policy_limits.yaml` |
@@ -103,7 +103,7 @@ All business endpoints sit under `/api/v1`. Probes sit at the root so orchestrat
 | 1 | GET | `/health` | Liveness: the process is up | anyone | 200 `HealthStatus` | none | Live |
 | 2 | GET | `/ready` | Readiness: policy, budgets and prompts load | anyone | 200 `ReadinessStatus` | 503 | Live |
 | 3 | GET | `/api/v1/version` | Service name, version, environment | anyone | 200 `VersionInfo` | none | Live |
-| 4 | POST | `/api/v1/queries` | Ask a question; get a cited answer or a handoff. One of the two endpoints that reach the LLM (gpt-5-mini, from step 12) | any role | 200 `QueryResponse` | 422, 500 | Live (fails closed until the graph exists) |
+| 4 | POST | `/api/v1/queries` | Ask a question; get a cited answer or a handoff. One of the two endpoints that reach the LLM (gpt-5-mini, from step 12) | any role | 200 `QueryResponse` | 422, 500 | Live (Prototype 1; fails closed when it cannot check) |
 | 5 | GET | `/api/v1/escalations` | List tickets, newest first; `?status=pending`, `?limit=` (default 50, max 200) | reviewer roles | 200 `EscalationTicket[]` | 403, 422, 503 | Live (PostgreSQL or memory) |
 | 6 | GET | `/api/v1/escalations/{ticket_id}` | One ticket with its context packet | reviewer roles | 200 `EscalationTicket` | 403, 404 | Live |
 | 7 | POST | `/api/v1/escalations/{ticket_id}/decision` | Record a reviewer's approve / reject, once | reviewer roles | 200 `EscalationTicket` | 403, 404, 409, 422 | Live |
@@ -137,7 +137,7 @@ Reviewer roles are `risk_manager`, `compliance_officer` and `cio` (DOC-003 §4�
 | Text fields | Questions, thread IDs and notes refuse control characters other than tab, newline and carriage return (a schema `pattern`) and unpaired surrogates: 422. |
 | Tool inputs | JSON numbers only: `true`, `false` and numeric strings are refused (422). Scores and percentages are 0–100, amounts are non-negative, names are non-empty, and `portfolio_category` is `Low`, `Medium`, `High` or `Moderate` (the policy file's categories and alias). |
 | CORS | Allowed origins from `FRIIS_CORS_ORIGINS` (default the Streamlit UI at `http://localhost:8501`); methods GET and POST. |
-| Fail closed | Any unhandled error returns 500 with no partial answer. Until the agent graph exists, every question returns `route = escalation` and opens an E9 ticket. |
+| Fail closed | Any unhandled error returns 500 with no partial answer. A question FRIIS cannot check (no database, no documents indexed, a failed tool, a run past its hard stop) escalates with an E9 ticket instead of guessing. |
 
 ## 4. Main schemas
 

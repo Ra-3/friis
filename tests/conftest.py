@@ -157,6 +157,28 @@ def database_url(postgres_available: None) -> Iterator[str]:
         admin.execute(f'DROP DATABASE IF EXISTS "{conninfo_to_dict(url)["dbname"]}" WITH (FORCE)')
 
 
+@pytest.fixture(scope="session")
+def finance_database(postgres_available: None) -> Iterator[str]:
+    """Dataset finance-v2 and the indexed corpus, as the agent graph runs on them.
+
+    A database of its own, built once per test worker: tests of the graph read it and
+    never write to it (their tickets stay in memory). The other tests keep the pack's
+    starter data.
+    """
+    from friis.db.migrate import load_dataset  # noqa: PLC0415
+    from friis.retrieval.ingest import parse_corpus  # noqa: PLC0415
+    from friis.retrieval.search import write_chunks  # noqa: PLC0415
+
+    name = f"{conninfo_to_dict(TEST_DATABASE_URL)['dbname']}_finance"
+    url = recreate_database(with_dbname(TEST_DATABASE_URL, name))
+    migrate(url)
+    load_dataset(url)
+    write_chunks(url, *parse_corpus())
+    yield url
+    with psycopg.connect(with_dbname(url, "postgres"), autocommit=True) as admin:
+        admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
 @pytest.fixture
 def scratch_database(postgres_available: None) -> Iterator[str]:
     """An empty database of its own, dropped afterwards (for migration tests)."""

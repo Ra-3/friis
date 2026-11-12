@@ -41,19 +41,26 @@ def test_every_response_carries_a_request_id(client):
     assert unsafe.headers["X-Request-ID"] != "bad id\nwith newline"
 
 
-def test_query_fails_closed_and_opens_a_ticket(client):
-    body = ask(client)
-    assert body["route"] == "escalation"
+def test_a_question_fails_closed_without_its_database_and_opens_a_ticket(client):
+    body = ask(client)  # a limit check (hybrid), but this app has no database
+    assert body["route"] == "hybrid"
     assert body["confidence"] == 0.0
     escalation = body["escalation"]
     assert escalation["required"] is True
     assert escalation["triggers"] == ["E9"]
     assert escalation["assigned_to"] == "Human analyst"
+    assert "Not established: " in body["answer"]
 
     ticket = client.get(f"{V1}/escalations/{escalation['ticket_id']}", headers=REVIEWER).json()
     assert ticket["status"] == "pending"
-    assert ticket["context"]["question"] == "Is the Global Growth Fund within limits?"
-    assert ticket["context"]["user_role"] == "portfolio_manager"
+    context = ticket["context"]
+    assert context["question"] == "Is the Global Growth Fund within limits?"
+    assert context["user_role"] == "portfolio_manager"
+    assert context["missing"] == [
+        "the policy documents are not indexed",
+        "the database is not connected",
+    ]
+    assert context["trace"][0] == "classify" and context["trace"][-1] == "triggers"
 
 
 def test_validation_errors_are_problem_json(client):

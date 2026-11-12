@@ -19,10 +19,12 @@ from friis.db.failover import choose_database
 from friis.db.pool import make_pool
 from friis.escalation.postgres import PostgresEscalationRepository
 from friis.escalation.repository import EscalationRepository, InMemoryEscalationRepository
+from friis.llm.client import client_from_environment
 from friis.memory import InMemoryThreadMemory, PostgresThreadMemory
 from friis.observability.metrics import Metrics
 from friis.observability.ops_feed import ObservedEscalations, OpsFeed
 from friis.observability.tracing import Tracer, configure_logging
+from friis.orchestration.graph import GraphDeps, LazyRetriever, build_graph, web_context
 from friis.policy import load_policy
 from friis.prompts import load_prompts
 from friis.retrieval.query import load_glossary
@@ -37,16 +39,17 @@ every high-risk or uncertain case goes to a person. FRIIS approves nothing.
 
 Synthetic data only; advisory, not investment advice.
 
-**Build status, Nov 6, 2026**
+**Build status, Nov 12, 2026**
 
 - **Live and tested:** probes and Prometheus metrics, the human sign-off queue
-  (tickets in PostgreSQL), the deterministic tools, the policy reference and the live
-  operations feed.
-- **To be completed:** answers to questions. Until the agent graph exists (step 12)
-  every question is passed to a human analyst with an E9 ticket.
+  (tickets in PostgreSQL), the deterministic tools, the policy reference, the live
+  operations feed and conversation history.
+- **Prototype 1 (Task 23):** questions run through the agent graph. Until the LLM key
+  is added, an offline stand-in classifies by keyword and drafts extractively: every
+  line quotes a cited clause or a tool result, and the answer says so.
 - **To be completed:** the endpoints in the *to be completed* section (login, payments,
-  document ingestion, conversation history). Each answers **501 Not Implemented** and
-  names the step that builds it.
+  document ingestion). Each answers **501 Not Implemented** and names the step that
+  builds it.
 
 Choose a role with **Authorize** (`portfolio_manager`, `risk_manager`,
 `compliance_officer` or `cio`) until login exists.
@@ -142,6 +145,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         store = InMemoryEscalationRepository()
         app.state.memory = InMemoryThreadMemory()
     app.state.escalations = ObservedEscalations(store, feed, metrics)
+    # Prototype 1 (Task 23): gpt-5-mini with OPENAI_API_KEY, else the offline stand-in.
+    pool = app.state.db_pool
+    app.state.graph = build_graph(
+        GraphDeps(
+            llm=client_from_environment(settings.writer_model),
+            escalations=app.state.escalations,
+            pool=pool,
+            retriever=LazyRetriever(pool) if pool is not None else None,
+            metrics=metrics,
+            tracer=tracer,
+            web_search=web_context if settings.external_tools else None,
+            tool_timeout_s=settings.db_statement_timeout_ms / 1000,
+        )
+    )
 
     app.add_middleware(
         CORSMiddleware,

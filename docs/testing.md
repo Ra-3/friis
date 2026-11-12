@@ -21,7 +21,9 @@ The quality of answers (faithfulness, routing accuracy, the 20 SLOs) is measured
 | Chaos | pytest | Database down, a table locked by another session, an exhausted pool, a slow query: each must be a fast 503 with `Retry-After`, never a 500 or a hang | `-m chaos` | Every push |
 | Load | `scripts/load_test.py` | Errors or latency above the SLO under concurrent users | A 3 s smoke run in the tests; a 60 s, 50-user job | Smoke every push; full nightly |
 | Mutation testing | mutmut | Weak tests: 564 small bugs planted in the money and safety logic; a survivor the tests miss fails the gate unless reviewed as equivalent | `pyproject.toml` `[tool.mutmut]`, `scripts/mutation_gate.py` | Nightly |
-| External services | pytest + a network guard | FRIIS needing an LLM or Langfuse key before they are built, or calling anything off the machine: with the keys missing or set to dummy values, it starts, fails a question closed (E9) and connects nowhere. The live gpt-5-mini and Langfuse tests are placeholders marked *to be completed*, saying what each must prove | `test_external_services.py` | Offline part every push; live part after steps 11–12, only with `FRIIS_RUN_EXTERNAL=1` and real keys |
+| Agent graph | pytest + PostgreSQL (finance-v2 and the corpus) | Each route on the real data: the rows, citations, triggers and grounding a use case requires, computed in the test from the rows; failing tools and an unroutable question failing closed; the LLM path (classify, rewrite, template choice, draft, one redraft) with recorded replies, never the network | `test_graph.py`, `test_agent_steps.py` | Every push |
+| Golden-set gate | `python -m friis.evaluation run --system graph` | A code check (route, escalation, triggers, rows, citations, grounding, risk level) on the 52 dev items falling below `eval/baseline-dev.json` | CI `eval` job | Every push |
+| External services | pytest + a network guard | Calling anything off the machine: with no keys FRIIS connects nowhere; with dummy keys it tries only the OpenAI API, and still fails a question closed (E9) when that fails. Name lookups are guarded too, so the test needs no DNS. The live gpt-5-mini and graph tests are real; Langfuse's is a placeholder | `test_external_services.py` | Offline part every push; live part only with `FRIIS_RUN_EXTERNAL=1` and real keys |
 | Security | bandit, pip-audit, gitleaks | Insecure code patterns, dependencies with known vulnerabilities, committed secrets | CI `security` job; gitleaks in pre-commit | Every push |
 
 ## 2. How the suite guards itself
@@ -61,6 +63,7 @@ Database tests use `FRIIS_TEST_DATABASE_URL` (default `postgresql://localhost:54
 | --- | --- | --- | --- |
 | lint | `lint` | Every push | ruff, formatting, strict mypy |
 | test | `test` | Every push | Any test (random order, parallel, PostgreSQL 16 + pgvector service), branch coverage under 95%. JUnit and coverage reports appear on the merge request |
+| test | `eval` | Every push | The graph on the golden dev split, on a database built from scratch (migrate, finance-v2, ingest), below `eval/baseline-dev.json`; the report is kept as an artifact |
 | security | `security` | Every push | A bandit finding; a dependency with a known vulnerability |
 | pressure | `pressure`, `load`, `mutation` | Nightly from a pipeline schedule, or by hand | The deep run; any 5xx or a question P95 over 3 s under 50 users for 60 s; an unexplained surviving mutant |
 
@@ -97,4 +100,4 @@ Details of F1–F8 are in the [Code Review Log](review-log.md).
 - The Docker image and the GitLab pipeline itself are proven only when they first run.
 - The load test runs on one machine, so client, server and database share the CPU; it guards the SLO and regressions, not capacity planning.
 - Mutation testing covers the money and safety logic, not the API plumbing, which fuzzing and the contract tests cover.
-- Answer quality is out of scope here: it needs the agent graph and the evaluation datasets.
+- Answer quality is out of scope here: the golden-set gate checks it in code, and the judged SLOs wait for the LLM key ([eval/README.md](../eval/README.md)).

@@ -41,17 +41,31 @@ def test_the_answer_stream_is_the_same_run_as_the_json_answer():
             json={"question": "Is the Global Growth Fund within limits?"},
             headers={"X-Request-ID": "stream-1"},
         )
-        plain = client.post(f"{V1}/queries", json={"question": "Is the Global Growth Fund?"})
+        plain = client.post(
+            f"{V1}/queries", json={"question": "Is the Global Growth Fund within limits?"}
+        )
     assert streamed.status_code == 200
     assert streamed.headers["content-type"].startswith("text/event-stream")
     assert streamed.headers["cache-control"] == "no-cache"
     assert streamed.headers["x-accel-buffering"] == "no"  # proxies must not buffer it
     assert streamed.headers["X-Request-ID"] == "stream-1"
     events = sse_data(streamed.text)
-    assert [e["type"] for e in events] == ["received", "escalated", "answered"]
-    assert [e["seq"] for e in events] == [1, 2, 3]
+    # The hybrid route, step by step (no database here, so it fails closed: E9).
+    assert [e["type"] for e in events] == [
+        "received",
+        "routed",
+        "evidence",  # A3
+        "evidence",  # A4
+        "evidence",  # A5
+        "drafted",
+        "verified",
+        "escalated",
+        "answered",
+    ]
+    assert [e["seq"] for e in events] == list(range(1, 10))
+    assert [e["agent"] for e in events if e["type"] == "evidence"] == ["A3", "A4", "A5"]
     answer, expected = events[-1]["response"], plain.json()
-    assert answer["escalation"]["ticket_id"] == events[1]["ticket_id"]
+    assert answer["escalation"]["ticket_id"] == events[-2]["ticket_id"]
     strip = {"escalation"}
     assert {k: v for k, v in answer.items() if k not in strip} == {
         k: v for k, v in expected.items() if k not in strip

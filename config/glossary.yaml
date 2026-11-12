@@ -2,7 +2,8 @@
 #
 # synonyms: a term in the question adds the documents' own wording to the search,
 #           so "concentration limit" also finds "single issuer limit".
-# portfolios: names and aliases resolve to portfolio IDs (starter data) for filters.
+# portfolios: names and aliases resolve to portfolio IDs for filters: ids 1-4 are the
+#             pack's starter data, 5-24 dataset finance-v2 (generate_friis_data.py).
 # doc_hints: intent (from A2) -> documents searched first; retrieval falls back to
 #            all seven documents if the grade is not "correct".
 
@@ -28,6 +29,26 @@ portfolios:
   - {id: 2, name: Balanced Income Fund, aliases: [balanced income]}
   - {id: 3, name: Emerging Markets Opportunity, aliases: [em fund, em opportunity, emerging markets fund]}
   - {id: 4, name: Conservative Bond Strategy, aliases: [conservative bond]}
+  - {id: 5, name: Atlas Global Equity Fund, aliases: []}
+  - {id: 6, name: Harbour Income Fund, aliases: []}
+  - {id: 7, name: Summit Technology Fund, aliases: []}
+  - {id: 8, name: Evergreen Balanced Fund, aliases: []}
+  - {id: 9, name: Northstar Dividend Fund, aliases: []}
+  - {id: 10, name: Pacific Rim Growth Fund, aliases: []}
+  - {id: 11, name: Sterling Bond Fund, aliases: []}
+  - {id: 12, name: Mosaic Multi-Asset Fund, aliases: []}
+  - {id: 13, name: Horizon Healthcare Fund, aliases: []}
+  - {id: 14, name: Keystone Value Fund, aliases: []}
+  - {id: 15, name: Aurora Emerging Leaders Fund, aliases: []}
+  - {id: 16, name: Bluewater Conservative Fund, aliases: []}
+  - {id: 17, name: Cedar Global Allocation Fund, aliases: []}
+  - {id: 18, name: Granite Infrastructure Fund, aliases: []}
+  - {id: 19, name: Pinnacle Growth Fund, aliases: []}
+  - {id: 20, name: Riverbend Income Fund, aliases: []}
+  - {id: 21, name: Silverline Sustainable Fund, aliases: []}
+  - {id: 22, name: Titan Opportunities Fund, aliases: []}
+  - {id: 23, name: Vista Capital Preservation Fund, aliases: []}
+  - {id: 24, name: Zenith Global Macro Fund, aliases: []}
 
 doc_hints:
   policy_interpretation: [FRIIS-DOC-001, FRIIS-DOC-002]

@@ -58,6 +58,27 @@ test:
         coverage_format: cobertura
         path: coverage.xml
 
+# The agent graph on the golden set's dev split (Task 21), on a database built from
+# scratch: finance-v2 and the indexed corpus. Fails when a code check falls below
+# eval/baseline-dev.json. The offline stand-in answers, so no key and no network.
+eval:
+  stage: test
+  <<: *postgres
+  variables:
+    <<: *postgres_variables
+    FRIIS_DATABASE_URL: postgresql://friis:friis@postgres:5432/postgres
+    FRIIS_EVAL_DATABASE_URL: postgresql://friis:friis@postgres:5432/postgres
+  script:
+    - uv sync --frozen
+    - uv run python -m friis.db migrate load-data
+    - uv run python -m friis.retrieval ingest
+    - >
+      uv run python -m friis.evaluation run --items eval/golden_v1.jsonl --system graph
+      --split dev --no-cache --gate eval/baseline-dev.json
+  artifacts:
+    when: always
+    paths: [eval/reports/]
+
 # Static analysis of our code, and known vulnerabilities in every dependency.
 security:
   stage: security

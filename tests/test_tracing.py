@@ -97,8 +97,19 @@ def test_one_question_is_one_trace_found_by_its_request_id():
         )
     spans = app.state.tracer.trace("trace-me-1")
     by_name = {s.name: s for s in spans}
-    assert set(by_name) == {"http", "query.triggers", "query.escalate"}
+    # The RAG route: one span per node that ran, then the ticket, all under the request.
+    assert set(by_name) == {
+        "http",
+        "graph.classify",
+        "graph.retrieve",
+        "graph.draft",
+        "graph.verify",
+        "graph.triggers",
+        "graph.escalate",
+    }
     root = by_name["http"]
     assert root.attributes == {"method": "POST", "route": "/api/v1/queries", "status": 200}
-    assert by_name["query.triggers"].attributes["triggers"] == ["E9"]
-    assert by_name["query.escalate"].parent_id == root.span_id
+    assert by_name["graph.classify"].attributes["route"] == "rag"
+    # A known conflict (P1) with nothing indexed to quote: E8 and E9.
+    assert by_name["graph.triggers"].attributes["triggers"] == ["E8", "E9"]
+    assert all(s.parent_id == root.span_id for s in spans if s is not root)

@@ -1,23 +1,50 @@
-"""Answers a question. Until the agent graph exists it fails closed.
+"""Answers a question: the agent graph when it is wired, otherwise fail closed.
 
-The API depends on this service, not on the graph, so swapping the fail-closed
-path for the LangGraph run (step 12) changes no route or schema. The service
-produces one stream of events (services/events.py); every protocol adapter
-forwards that stream or, like REST, keeps only its final answer.
+The API depends on this service, not on the graph, so the graph (Task 23) changed
+no route or schema. The service produces one stream of events (services/events.py);
+every protocol adapter forwards that stream or, like REST, keeps only its answer.
+
+A run is bounded three ways (config/agents.yaml): LangGraph's recursion limit, the
+LLM call and cost caps in `Usage`, and a wall-clock hard stop. A run that hits the
+hard stop, or a graph that breaks, escalates to a human analyst (E9) with what it
+had; it never answers without its checks.
 """
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator
 from itertools import count
+from typing import Any
 
+from langgraph.errors import GraphRecursionError
+from langgraph.graph.state import CompiledStateGraph
+
+from friis.agents.budgets import load_budgets
 from friis.escalation.repository import EscalationRepository
 from friis.escalation.triggers import EscalationFacts, evaluate
+from friis.llm.usage import Usage
 from friis.memory import InMemoryThreadMemory, ThreadMemory
+from friis.observability.metrics import Metrics
 from friis.observability.tracing import Tracer
+from friis.orchestration.graph import initial_state
 from friis.schemas import Escalation, QueryRequest, QueryResponse, Role, Route
-from friis.services.events import Answered, Escalated, IncompleteStreamError, QueryEvent, Received
+from friis.services.events import (
+    QUERY_EVENT,
+    Answered,
+    Escalated,
+    IncompleteStreamError,
+    QueryEvent,
+    Received,
+)
+
+log = logging.getLogger("friis.query")
 
 FAIL_CLOSED_ANSWER = (
     "FRIIS cannot answer this yet, so the question has been passed to a human analyst."
+)
+STOPPED_ANSWER = (
+    "FRIIS stopped before it could check an answer, so the question has been passed to a"
+    " human analyst."
 )
 
 
@@ -27,10 +54,14 @@ class QueryService:
         escalations: EscalationRepository,
         tracer: Tracer | None = None,
         memory: ThreadMemory | None = None,
+        graph: CompiledStateGraph | None = None,  # type: ignore[type-arg]
+        metrics: Metrics | None = None,
     ) -> None:
         self._escalations = escalations
         self._tracer = tracer or Tracer(sinks=[])
         self._memory = memory or InMemoryThreadMemory()
+        self._graph = graph
+        self._metrics = metrics
 
     async def events(
         self, request: QueryRequest, role: Role, request_id: str
@@ -42,38 +73,24 @@ class QueryService:
                 request.thread_id, "user", request.question, role.value, request_id
             )
 
-        # No graph yet: confidence 0 and missing data fire E9 (human analyst).
-        # Spans never stay open across a yield (see observability/tracing.py).
-        with self._tracer.span("query.triggers") as span:
-            hits = evaluate(EscalationFacts(confidence=0.0, missing_data=True))
-            span.attributes["triggers"] = [h.id for h in hits]
-        with self._tracer.span("query.escalate", assigned_to=hits[0].goes_to):
-            ticket = await self._escalations.create(
-                triggers=[h.id for h in hits],
-                assigned_to=hits[0].goes_to,
-                context={
-                    "question": request.question,
-                    "thread_id": request.thread_id,
-                    "user_role": role.value,
-                    "request_id": request_id,
-                    "reason": "agent graph not built yet (fail closed)",
-                },
+        response: QueryResponse | None = None
+        if self._graph is not None:
+            async for item in self._run(request, role, request_id, seq):
+                if isinstance(item, QueryResponse):
+                    response = item  # the graph's answer: sent last, after memory
+                else:
+                    yield item
+        if response is None:
+            reason = "agent graph not built yet" if self._graph is None else "run stopped"
+            ticket = await self._fail_closed(request, role, request_id, reason)
+            yield Escalated(
+                seq=next(seq),
+                triggers=ticket.triggers,
+                assigned_to=ticket.assigned_to,
+                ticket_id=ticket.ticket_id,
             )
-        yield Escalated(
-            seq=next(seq),
-            triggers=ticket.triggers,
-            assigned_to=ticket.assigned_to,
-            ticket_id=ticket.ticket_id,
-        )
-
-        if request.thread_id:
-            await self._memory.append(
-                request.thread_id, "assistant", FAIL_CLOSED_ANSWER, role.value, request_id
-            )
-        yield Answered(
-            seq=next(seq),
-            response=QueryResponse(
-                answer=FAIL_CLOSED_ANSWER,
+            response = QueryResponse(
+                answer=FAIL_CLOSED_ANSWER if self._graph is None else STOPPED_ANSWER,
                 route=Route.ESCALATION,
                 confidence=0.0,
                 escalation=Escalation(
@@ -82,8 +99,83 @@ class QueryService:
                     assigned_to=ticket.assigned_to,
                     ticket_id=ticket.ticket_id,
                 ),
-            ),
+            )
+
+        if request.thread_id:
+            await self._memory.append(
+                request.thread_id, "assistant", response.answer, role.value, request_id
+            )
+        yield Answered(seq=next(seq), response=response)
+
+    async def _run(
+        self, request: QueryRequest, role: Role, request_id: str, seq: "count[int]"
+    ) -> AsyncIterator[QueryEvent | QueryResponse]:
+        """The graph's events in order, then its answer; no answer if the run stopped."""
+        assert self._graph is not None  # noqa: S101 - checked by the caller
+        budget = load_budgets().graph
+        usage = Usage(max_calls=budget.max_llm_calls, max_cost_usd=budget.max_cost_usd)
+        state = initial_state(request.question, role.value, request_id, request.thread_id, usage)
+        stream = self._graph.astream(
+            state, config={"recursion_limit": budget.recursion_limit}, stream_mode="updates"
         )
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + budget.timeout_s.hard_stop
+        response: QueryResponse | None = None
+        try:
+            while True:
+                # One step at a time, each within what is left of the hard stop, so no
+                # timeout scope stays open across this generator's yield.
+                update: dict[str, dict[str, Any]] = await asyncio.wait_for(
+                    anext(stream), max(0.0, deadline - loop.time())
+                )
+                for delta in update.values():
+                    for payload in (delta or {}).get("events", []):
+                        yield QUERY_EVENT.validate_python({**payload, "seq": next(seq)})
+                    response = (delta or {}).get("response", response)
+        except StopAsyncIteration:
+            pass
+        except (TimeoutError, GraphRecursionError) as exc:
+            log.warning("graph run stopped: %s", type(exc).__name__)
+            response = None
+        finally:
+            aclose = getattr(stream, "aclose", None)  # an async generator: close it now
+            if aclose is not None:
+                await aclose()
+            self._record(usage)
+        if response is not None:
+            yield response
+
+    async def _fail_closed(
+        self, request: QueryRequest, role: Role, request_id: str, reason: str
+    ) -> Any:
+        # Confidence 0 and missing data fire E9 (human analyst).
+        # Spans never stay open across a yield (see observability/tracing.py).
+        with self._tracer.span("query.triggers") as span:
+            hits = evaluate(EscalationFacts(confidence=0.0, missing_data=True))
+            span.attributes["triggers"] = [h.id for h in hits]
+        with self._tracer.span("query.escalate", assigned_to=hits[0].goes_to):
+            return await self._escalations.create(
+                triggers=[h.id for h in hits],
+                assigned_to=hits[0].goes_to,
+                context={
+                    "question": request.question,
+                    "thread_id": request.thread_id,
+                    "user_role": role.value,
+                    "request_id": request_id,
+                    "reason": f"{reason} (fail closed)",
+                },
+            )
+
+    def _record(self, usage: Usage) -> None:
+        """LLM calls, tokens and cost of one question (Task 22, SLO 17)."""
+        if self._metrics is None:
+            return
+        for model, used in usage.by_model.items():
+            self._metrics.llm_calls.labels(model).inc(used["calls"])
+            self._metrics.llm_tokens.labels(model, "input").inc(used["input_tokens"])
+            self._metrics.llm_tokens.labels(model, "output").inc(used["output_tokens"])
+            self._metrics.llm_cost.labels(model).inc(used["cost_usd"])
+        self._metrics.question_cost.observe(usage.cost_usd)
 
     async def answer(self, request: QueryRequest, role: Role, request_id: str) -> QueryResponse:
         """The whole stream reduced to its final answer, for REST."""

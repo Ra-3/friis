@@ -40,7 +40,7 @@ def load_glossary() -> Glossary:
         return Glossary.model_validate(yaml.safe_load(f))
 
 
-def _mentions(text: str, term: str) -> bool:
+def mentions(text: str, term: str) -> bool:
     # Whole words only, singular or plural: "limit" and "limits", never "limitless".
     return re.search(rf"(?<![\w-]){re.escape(term.lower())}s?(?![\w-])", text) is not None
 
@@ -52,13 +52,13 @@ def understand_query(question: str, intent: str | None = None) -> QueryPlan:
         {
             alternative
             for term, alternatives in glossary.synonyms.items()
-            if _mentions(text, term)
+            if mentions(text, term)
             for alternative in alternatives
-            if not _mentions(text, alternative)
+            if not mentions(text, alternative)
         }
     )
     portfolio_ids = sorted(
-        {p.id for p in glossary.portfolios if any(_mentions(text, n) for n in [p.name, *p.aliases])}
+        {p.id for p in glossary.portfolios if any(mentions(text, n) for n in [p.name, *p.aliases])}
     )
     return QueryPlan(
         question=question,

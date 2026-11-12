@@ -1,0 +1,14 @@
+{
+  "system": "graph:offline-stand-in:d0a067de37b5:finance-v2:corpus-eb98c77a7efc",
+  "split": "dev",
+  "checks": {
+    "route_match": 1.0,
+    "escalation_match": 1.0,
+    "escalation_recall": 1.0,
+    "triggers_match": 1.0,
+    "rows_match": 1.0,
+    "citation_recall": 0.939,
+    "numbers_grounded": 1.0,
+    "risk_match": 1.0
+  }
+}

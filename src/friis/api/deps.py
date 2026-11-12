@@ -48,7 +48,10 @@ def get_query_service(
     request: Request,
     escalations: Annotated[EscalationRepository, Depends(get_escalations)],
 ) -> QueryService:
-    return QueryService(escalations, request.app.state.tracer, request.app.state.memory)
+    state = request.app.state
+    return QueryService(
+        escalations, state.tracer, state.memory, graph=state.graph, metrics=state.metrics
+    )
 
 
 def get_request_id(request: Request) -> str:

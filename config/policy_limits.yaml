@@ -127,3 +127,52 @@ escalation:
       when: Confidence below 0.70, or required data missing
       goes_to: Human analyst
       source: Master brief
+
+# Known conflicts between the documents (ADR-002, approach doc section 8). On the
+# RAG route a question on one of these topics gets every source cited and, while the
+# conflict is open, escalates (E8). On data routes the tools judge the conflict with
+# the real numbers instead (limit_check's sources_disagree, approval_route's levels).
+# `topic` is a case-insensitive regular expression over the question.
+conflicts:
+  - id: P1
+    name: Single-holding limit
+    topic: '\bsingle[- ](holding|issuer|asset)\b|\bdiversification (rules?|limits?)\b|\bconcentration limits?\b'
+    sources: [FRIIS-DOC-001 §2, FRIIS-DOC-002 §4, FRIIS-DOC-007 §2]
+    escalates: true
+    resolution: the strictest rule applies, every source is cited, and E8 escalates
+  - id: P2
+    name: Sector cap for Medium-risk portfolios
+    topic: '\bsector (exposure|cap|concentration|allocation)\b.*\bmedium\b|\bmedium\b.*\bsector (exposure|cap|concentration|allocation)\b'
+    sources: [FRIIS-DOC-001 §2, FRIIS-DOC-002 §4, FRIIS-DOC-005 §7]
+    escalates: true
+    resolution: the strictest rule applies, every source is cited, and E8 escalates
+  - id: P3
+    name: Risk-tier bands
+    topic: '\b(tier bands?|risk bands?|three bands)\b'
+    sources: [FRIIS-DOC-007 §2]
+    escalates: false
+    resolution: the five-tier table is used (data fix D4)
+  - id: P4
+    name: Auto-approval
+    topic: '\bauto[- ]?approv\w*'
+    sources: [FRIIS-DOC-007 §3, FRIIS-DOC-001 §8]
+    escalates: false
+    resolution: FRIIS approves nothing; a person decides
+  - id: P5
+    name: Escalation-flag threshold
+    topic: '\b(flag threshold|threshold for the (escalation )?flag)\b'
+    sources: [FRIIS-DOC-007 §4]
+    escalates: false
+    resolution: the flag is set from a score of 66 (data fix D6)
+  - id: P6
+    name: Breach-notice time
+    topic: '\b(report\w*|notif\w*|told|inform\w*)\b.*\b(above 70|over 70|breach\w*)\b|\b(above 70|over 70|breach\w*)\b.*\b(report\w*|notif\w*|told|inform\w*)\b'
+    sources: [FRIIS-DOC-007 §4, FRIIS-DOC-002 §6]
+    escalates: true
+    resolution: the strictest rule applies, every source is cited, and E8 escalates
+  - id: P7
+    name: Approval authority
+    topic: '\bapprov\w*\b.*\$\s?\d|\$\s?\d.*\bapprov\w*\b'
+    sources: [FRIIS-DOC-003 §4, FRIIS-DOC-007 §3]
+    escalates: true
+    resolution: the strictest rule applies, every source is cited, and E8 escalates

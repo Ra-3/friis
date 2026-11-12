@@ -25,7 +25,7 @@ Today FRIIS is a working FastAPI service with deterministic domain code behind i
 | `observability/metrics.py` | Infrastructure | Prometheus counters and histograms, one registry per app, route-template labels | Live | `test_streams.py` |
 | `observability/ops_feed.py` | Infrastructure | The operations feed (bounded queue per watcher, 60 s SLO window, redaction) and the ticket repository wrapper that reports to it | Live | `test_streams.py` |
 | `api/examples.py` | Interface | Swagger examples, checked against the tools and the service | Live | `test_openapi.py` |
-| `services/query_service.py` | Application | The "answer a question" use case as one stream of events; `answer` keeps the final one. Fails closed until the graph exists | Live | `test_query_service.py` |
+| `services/query_service.py` | Application | The "answer a question" use case as one stream of events; `answer` keeps the final one. Runs the agent graph within its budgets and hard stop; fails closed (E9) without a graph or when a run stops | Live | `test_query_service.py`, `test_graph.py` |
 | `services/events.py` | Application | The event types every protocol forwards (`received` … `answered`) | Live | `test_query_service.py` |
 | `escalation/triggers.py` | Domain | Triggers E1–E9: facts in, fired triggers out | Live | `test_escalation.py` |
 | `escalation/repository.py` | Domain | `EscalationRepository` async protocol and the in-memory store | Live | `test_postgres.py` |
@@ -44,9 +44,14 @@ Today FRIIS is a working FastAPI service with deterministic domain code behind i
 | `tools/risk_tier.py` | Domain | Score 0–100 → DOC-007 §2 tier and position cap | Live | `test_risk_tier.py` |
 | `tools/limit_check.py` | Domain | Every applicable limit per holding and sector, strictest first, flags disagreement | Live | `test_limit_check.py` |
 | `tools/approval_route.py` | Domain | Required approver: higher of DOC-007 §3 and DOC-003 §4 | Live | `test_approval_route.py` |
-| `tools/sql_query.py` | Domain | Allow-listed, parameterised, read-only SQL templates | Built | none (needs a database) |
+| `tools/sql_query.py` | Domain | Allow-listed, parameterised, read-only SQL templates (19; a NULL parameter means "no filter") | Live | `test_postgres.py`, `test_graph.py` |
+| `tools/guarded.py`, `tools/performance.py` | Tools | `call_tool`: time limit, one retry for transient errors, a recorded outcome; compounded return, maximum drawdown, rapid rises | Live | `test_agent_steps.py` |
 | `policy.py` | Domain | Loads `config/policy_limits.yaml` (cached) | Live | `test_policy_config.py` |
-| `orchestration/routing.py` | Orchestration | A2 routing: deterministic rules set a floor, the model label can only make it stricter | Built | `test_routing.py` |
+| `orchestration/routing.py` | Orchestration | A2 routing: deterministic rules set a floor, the model label can only make it stricter | Live | `test_routing.py`, `test_agent_steps.py` |
+| `orchestration/graph.py` | Orchestration | Prototype 1: the LangGraph state graph, one node per agent step, sequential routes, events per node | Live | `test_graph.py` |
+| `orchestration/entities.py`, `orchestration/analytics.py` | Orchestration | What a question names; A4's template rules per use case; A5 and A6 findings with the escalation facts each establishes | Live | `test_agent_steps.py`, `test_graph.py` |
+| `orchestration/compose.py` | Orchestration | A1: the extractive offline draft, or gpt-5-mini through prompt a1 | Live | `test_graph.py` |
+| `llm/client.py`, `llm/usage.py` | Infrastructure | gpt-5-mini through the Responses API, or the offline stand-in; per-question calls, tokens and cost against the budget | Live (model with a key) | `test_graph.py`, `test_agent_steps.py`, `test_external_services.py` |
 | `agents/budgets.py` | Orchestration | Loads and validates per-agent caps from `config/agents.yaml` | Startup check | `test_agent_budgets.py` |
 | `agents/confidence.py` | Orchestration | Deterministic 0–1 confidence score (A8) | Built | `test_confidence.py` |
 | `prompts/__init__.py` | Orchestration | Loads versioned prompt YAML, validates placeholders, picks the newest version | Startup check | `test_prompts.py` |
@@ -136,15 +141,15 @@ Left out of the drawing to keep it readable:
 | 2 | `api/routers/queries.py` `create_query` | FastAPI validates the body against `QueryRequest` (3–2000 chars) |
 | 3 | `api/deps.py` `get_role` | Reads `X-FRIIS-Role`; an unknown role is a 422; no header means `portfolio_manager` (least privilege) |
 | 4 | `api/deps.py` `get_query_service` | Builds a `QueryService` around the shared ticket repository from `app.state` |
-| 5 | `services/query_service.py` `QueryService.answer` | Reads the stream from `QueryService.events`: yields `received`, then calls `evaluate(EscalationFacts(confidence=0.0, missing_data=True))` |
-| 6 | `escalation/triggers.py` `evaluate` | Reads thresholds and trigger routing from `load_policy()`; returns E9 → "Human analyst" |
-| 7 | `escalation/repository.py` `create` | Stores a ticket with the question, role, thread and request ID as its context |
-| 8 | `services/query_service.py` | Yields `escalated`, then `answered` with `QueryResponse(route=escalation, confidence=0.0, escalation={ticket_id, …})`; `answer` checks the stream ended with exactly one answer and returns it (otherwise a 500, fail closed) |
+| 5 | `services/query_service.py` `QueryService.answer` | Reads the stream from `QueryService.events`: yields `received`, then runs the graph one step at a time within the 15 s hard stop, forwarding each node's events |
+| 6 | `orchestration/graph.py` | `classify` (rules, then the model or the stand-in: hybrid, UC-03) → `retrieve` (hybrid search) → `query_data` (`holdings_with_risk` for portfolio 1) → `assess` (`limit_check`) → `draft` → `verify` (numbers and claims, confidence) → `triggers` (`evaluate` on the facts: E3 and E8 here) |
+| 7 | `escalation/repository.py` `create` | Stores a ticket whose context packet holds the question, role, facts, findings, citations, provenance, confidence, draft and the nodes that ran |
+| 8 | `services/query_service.py` | Yields `escalated`, then `answered` with the cited `QueryResponse`; `answer` checks the stream ended with exactly one answer and returns it (otherwise a 500, fail closed) |
 | 9 | `api/middleware.py` | Adds `X-Request-ID` and `X-Response-Time-ms`; FastAPI serialises the response model |
 
 Error paths: a bad body or role goes to `errors.validation_error` (422 problem JSON). Unknown or already-decided tickets raise `TicketNotFoundError` or `TicketAlreadyDecidedError`, mapped to 404 or 409. Anything unexpected is caught by `RequestContextMiddleware`: it logs the error once with the request ID and returns `errors.server_error`, a 500 with no partial answer, no stack trace and both headers. An error after a stream has started is logged and the connection closed.
 
-When the graph lands, only step 5 changes: `QueryService.events` yields the LangGraph run's events instead of escalating. No route or schema changes. Step 5 is also the only place a request can reach the LLM, for both `POST /queries` and `POST /queries/stream`: the graph's agent nodes call gpt-5-mini through the LLM client, and no file under `api/` imports that client. The other eleven endpoints never get past their router's call into domain code or the ticket repository.
+The graph changed only steps 5–8; no route or schema changed. Step 6 is the only place a request can reach the LLM, for both `POST /queries` and `POST /queries/stream`: the graph's agent nodes call gpt-5-mini through the LLM client, and no file under `api/` imports that client. The other eleven endpoints never get past their router's call into domain code or the ticket repository.
 
 ## 5. Configuration and data files
 
@@ -198,11 +203,11 @@ When the graph lands, only step 5 changes: `QueryService.events` yields the Lang
 
 ## 8. What is not built yet
 
-- The LangGraph workflow and agent nodes A1–A8 (Sprints 4–6). Until then every question escalates.
+- The parallel fan-outs (A3 with A4, A5 with A6) wait for the mentor (D1); Prototype 1 runs every route sequentially.
+- gpt-5-mini's answers, and every SLO judged on them, wait for the key; the offline stand-in answers until then.
 - Authentication: the role is an unauthenticated header until JWT login (step 5, ADR-005).
-- `sql_query` is tested against PostgreSQL but has no caller until A4 (step 12); document chunks and pgvector arrive in step 9.
-- Document ingestion, embeddings and hybrid search; only the ranking maths exists.
-- Tracing to Langfuse and the evaluation harness.
+- The document ingestion endpoint (Task 43); `python -m friis.retrieval ingest` does it offline.
+- Tracing to Langfuse (the spans exist; the sink needs keys).
 
 ## 9. Questions reviewers ask
 

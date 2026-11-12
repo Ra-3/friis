@@ -42,14 +42,20 @@ RULES = [
     ),
     Rule(
         name="approval_request",
-        pattern=r"\b(approve|authori[sz]e|execute|proceed with)\b",
+        # A request to act ("can we approve", "approve the ..."), not a question about
+        # who approves ("who must approve a $20M investment?" is policy, Task 24).
+        pattern=r"\b(can|could|may|should) (we|i|you)\b.*\b(approve|authori[sz]e|execute|buy|add"
+        r"|invest)\b|^\s*(please )?(approve|authori[sz]e|execute)\b|\bproceed with\b",
         route=Route.MULTI_AGENT,
         final=False,
     ),
     Rule(
         name="high_risk_topic",
-        pattern=r"\b(volatil\w*|stress\w*|underperform\w*|regulatory scrutiny|unusual|anomal\w*"
-        r"|exposure)\b",
+        # Scenario wording. Named things are not scenarios: a "stress test" is a policy
+        # procedure, the "volatility index" an indicator, and "sector exposure of" a
+        # fund a lookup, so neither "exposure" alone nor those names set this floor.
+        pattern=r"\b(volatil\w*\b(?!\s+index)|stress\w*\b(?!\s+tests?\b)|underperform\w*"
+        r"|regulatory scrutiny|unusual|anomal\w*)",
         route=Route.MULTI_AGENT,
         final=False,
     ),
@@ -62,8 +68,9 @@ RULES = [
     ),
     Rule(
         name="explicit_lookup",
-        pattern=r"^\s*(show|list|which|how many)\b.*\b(risk_score|holdings?|portfolios?|decisions?"
-        r"|indicators?|assets?)\b",
+        # A question about what the rules require ("must", "may", "should") is policy.
+        pattern=r"^(?!.*\b(must|may|should)\b)\s*(show|list|which|how many)\b.*\b(risk_score"
+        r"|holdings?|portfolios?|decisions?|indicators?|assets?)\b",
         route=Route.SQL,
         final=False,
     ),

@@ -6,6 +6,7 @@ network); the keyword half and the chunks run on a real PostgreSQL.
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import psycopg
@@ -165,6 +166,25 @@ def test_the_command_line_ingests_and_validates(chunked_database, monkeypatch, t
 
 
 # ---- The golden set (Task 15) ---------------------------------------------------------------
+
+
+def test_a_clipped_table_cell_keeps_its_own_text_and_spills_nothing(corpus):
+    # CR-17: overflow from a cell too narrow for its text used to mix into the next one,
+    # "Conducted By: miRtsisk Manager"; each string now stays in the cell it starts in.
+    _, chunks = corpus
+    by_id = {c.chunk_id: c for c in chunks}
+    assert by_id["FRIIS-DOC-003:6:row:1"].text == (
+        "Review Type: Trade Compliance Check; Scope: All trades > $500K vs policy limits;"
+        " Conducted By: Risk Manager; Frequency: Daily; Output: Exception report"
+    )
+    assert "Review Type: Annual Regulatory Examination; Scope: Full compliance programme" in (
+        by_id["FRIIS-DOC-003:6:row:5"].text
+    )
+    assert "Monitoring Regime: Weekly monitoring + escalation flag set; Max Position Size: 5%" in (
+        by_id["FRIIS-DOC-007:2:row:4"].text
+    )  # two strings that happen to touch are still two cells
+    mixed = [c.chunk_id for c in chunks if re.search(r"[a-z][A-Z][a-z]{2,}[A-Z]", c.text)]
+    assert mixed == []
 
 
 def _builder():  # type: ignore[no-untyped-def]

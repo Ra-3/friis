@@ -2,14 +2,15 @@
 
 Inputs come from the starter data. Tool results, the fail-closed answer and the
 tickets are what the code returns today, and tests/test_openapi.py checks them,
-so the documentation cannot drift from the code. The one exception is the cited
-answer, which shows the target shape of a Sprint 5 answer; its numbers still
-come from limit_check.
+so the documentation cannot drift from the code. The fail-closed answer is what
+Prototype 1 says with no database behind it (Swagger's default settings). The one
+exception is the cited answer, which shows the target shape of a gpt-5-mini answer;
+its numbers still come from limit_check.
 """
 
 from typing import Any
 
-from friis.services.query_service import FAIL_CLOSED_ANSWER
+from friis.orchestration.compose import OFFLINE_LABEL
 
 Example = dict[str, Any]
 
@@ -35,9 +36,11 @@ QUERY_REQUEST = {
     )
 }
 
+NOT_ESTABLISHED = "the policy documents are not indexed; the database is not connected"
+NO_DATABASE_DRAFT = f"Not established: {NOT_ESTABLISHED}.\n{OFFLINE_LABEL}"
 FAIL_CLOSED_RESPONSE: Example = {
-    "answer": FAIL_CLOSED_ANSWER,
-    "route": "escalation",
+    "answer": f"{NO_DATABASE_DRAFT}\nPassed to Human analyst (E9).",
+    "route": "hybrid",
     "risk_level": None,
     "confidence": 0.0,
     "citations": [],
@@ -89,7 +92,7 @@ CITED_ANSWER_TARGET: Example = {
 QUERY_RESPONSES = returns(
     200,
     failClosedToday=named(
-        "Today: no agent graph yet, so every question goes to a person (E9)",
+        "No database behind FRIIS: it cannot check, so the question goes to a person (E9)",
         FAIL_CLOSED_RESPONSE,
     ),
     citedAnswerTarget=named(
@@ -142,7 +145,18 @@ PENDING_TICKET: Example = {
         "thread_id": "pm-session-1",
         "user_role": "portfolio_manager",
         "request_id": "6b1e9f0a2c3d",
-        "reason": "agent graph not built yet (fail closed)",
+        "route": "hybrid",
+        "use_case": "UC-03",
+        "decided_by": "model",
+        "facts": {"confidence": 0.0, "missing_data": True},
+        "findings": [],
+        "missing": NOT_ESTABLISHED.split("; "),
+        "citations": [],
+        "data_provenance": [],
+        "confidence": 0.0,
+        "draft": NO_DATABASE_DRAFT,
+        "writer": "offline-stand-in",
+        "trace": ["classify", "retrieve", "query_data", "assess", "draft", "verify", "triggers"],
     },
     "decision": None,
 }
