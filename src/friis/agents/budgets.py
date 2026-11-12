@@ -8,9 +8,10 @@ from functools import lru_cache
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from friis.settings import get_settings
+from friis.tools import TOOLS
 
 
 class Timeouts(BaseModel):
@@ -31,6 +32,19 @@ class GraphBudget(BaseModel):
 class AgentBudget(BaseModel):
     nodes: list[str] = Field(min_length=1)
     model_tier: Literal["router", "writer", "none"]
+    # The distinct tools it may call (ADR-008): none, or 2-3, each named in friis.tools.TOOLS.
+    tools: list[str] = Field(default_factory=list)
+
+    @field_validator("tools")
+    @classmethod
+    def _two_or_three(cls, tools: list[str]) -> list[str]:
+        if tools and not 2 <= len(set(tools)) <= 3:
+            raise ValueError(f"an agent with tools has 2-3 of them (Course 5, ADR-008): {tools}")
+        unknown = sorted(set(tools) - set(TOOLS))
+        if unknown:
+            raise ValueError(f"unknown tools {unknown}; see friis.tools.TOOLS")
+        return tools
+
     max_steps: int = Field(ge=1)
     max_llm_calls: int = Field(ge=0)
     max_tool_calls: int = Field(ge=0)

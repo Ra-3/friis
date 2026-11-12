@@ -7,7 +7,7 @@
 Every operation in the server's /openapi.json must have a check in CHECKS. A new
 endpoint therefore fails the smoke test until someone adds its check: that is the
 provision for enhancements. Endpoints still to be completed (login, payments,
-ingestion, history) must answer 501; when one is built, its check changes to the
+ingestion from the API) must answer 501; when one is built, its check changes to the
 real expectation. Requests reuse the examples Swagger shows (friis.api.examples).
 """
 
@@ -81,6 +81,11 @@ def _ops_stream(response: httpx.Response, _: Context) -> str | None:
 def _not_yet(response: httpx.Response, _: Context) -> str | None:
     detail = response.json().get("detail", "")
     return None if "to be completed" in detail else f"unexpected detail: {detail}"
+
+
+def _has_turns(response: httpx.Response, _: Context) -> str | None:
+    speakers = [t["speaker"] for t in response.json()["turns"]]
+    return None if speakers[:2] == ["user", "assistant"] else f"turns were {speakers}"
 
 
 def _text(needle: str) -> Verify:
@@ -183,10 +188,17 @@ CHECKS = [
         stream="first",
         verify=_ops_stream,
     ),
+    Check(
+        "getThread",
+        "GET",
+        f"{V1}/threads/pm-session-1",  # the thread the question above was asked in
+        200,
+        role=ANALYST,
+        verify=_has_turns,
+    ),
     Check("getMetrics", "GET", "/metrics", 200, verify=_text("friis_http_requests_total")),
     # To be completed: each must say so with a 501 until its step lands.
     Check("issueToken", "POST", f"{V1}/auth/token", 501, verify=_not_yet),
-    Check("getThread", "GET", f"{V1}/threads/smoke-thread", 501, verify=_not_yet),
     Check("startIngestion", "POST", f"{V1}/ingestions", 501, verify=_not_yet),
     Check("receivePaymentWebhook", "POST", f"{V1}/payments/webhook", 501, verify=_not_yet),
 ]

@@ -48,6 +48,7 @@ flowchart LR
   health --> h4["GET /metrics"]:::live
   queries --> q1["POST /api/v1/queries"]:::partial
   queries --> q2["POST /api/v1/queries/stream · SSE"]:::partial
+  queries --> q3["GET /api/v1/threads/{thread_id}"]:::live
   escalations --> e1["GET /api/v1/escalations"]:::live
   escalations --> e2["GET /api/v1/escalations/{ticket_id}"]:::live
   escalations --> e3["POST /api/v1/escalations/{ticket_id}/decision"]:::live
@@ -59,8 +60,7 @@ flowchart LR
   ops --> o1["GET /api/v1/ops/stream · SSE"]:::live
   todo --> d1["POST /api/v1/auth/token · step 6"]:::todo
   todo --> d2["POST /api/v1/payments/webhook · step 7"]:::todo
-  todo --> d3["POST /api/v1/ingestions · step 9"]:::todo
-  todo --> d4["GET /api/v1/threads/{thread_id} · step 12"]:::todo
+  todo --> d3["POST /api/v1/ingestions · Task 43"]:::todo
 ```
 
 Green: live and tested. Amber: live, but the answers are to be completed; until the agent graph exists (step 12) every question goes to a human analyst with an E9 ticket. Grey: to be completed; each answers **501 Not Implemented** and names the step that builds it. Swagger marks the same three states.

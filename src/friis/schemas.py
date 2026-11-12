@@ -45,7 +45,10 @@ PlainText = Annotated[str, Field(pattern=r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f]*$"
 
 class QueryRequest(BaseModel):
     question: PlainText = Field(min_length=3, max_length=2000)
-    thread_id: PlainText | None = Field(default=None, max_length=64)
+    # The same rule as GET /threads/{thread_id}, so every thread can be read back.
+    thread_id: str | None = Field(
+        default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$"
+    )
 
 
 class Citation(BaseModel):
@@ -65,6 +68,20 @@ class Escalation(BaseModel):
     triggers: list[str] = Field(default_factory=list)
     assigned_to: str | None = None
     ticket_id: str | None = None
+
+
+class ThreadTurn(BaseModel):
+    turn: int
+    speaker: Literal["user", "assistant"]
+    text: str
+    created_at: datetime
+
+
+class ThreadHistory(BaseModel):
+    thread_id: str
+    turns: list[ThreadTurn]
+    in_prompt: int = Field(description="Turns the next answer sees (the memory window)")
+    omitted: int = Field(description="Earlier turns outside the window")
 
 
 class QueryResponse(BaseModel):

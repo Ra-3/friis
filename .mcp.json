@@ -3,6 +3,16 @@
     "Neon": {
       "type": "http",
       "url": "https://mcp.neon.tech/mcp?projectId=muddy-moon-62906269"
+    },
+    "friis-tools": {
+      "type": "stdio",
+      "command": "uv",
+      "args": [
+        "run",
+        "python",
+        "-m",
+        "friis.mcp_server"
+      ]
     }
   }
 }

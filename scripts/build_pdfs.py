@@ -32,6 +32,7 @@ _ids = itertools.count(1)
 DOCS = [
     (["docs/requirements.md"], "FRIIS_Requirements.pdf"),
     (["docs/use-cases.md"], "FRIIS_Use_Case_Specification.pdf"),
+    (["docs/memory-strategy.md"], "FRIIS_Memory_Strategy.pdf"),
     (["docs/solution-architecture.md"], "FRIIS_Solution_Architecture.pdf"),
     (["docs/api.md"], "FRIIS_API_Reference.pdf"),
     (["docs/codebase-guide.md"], "FRIIS_Codebase_Guide.pdf"),

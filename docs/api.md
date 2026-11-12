@@ -24,7 +24,7 @@ Every endpoint is a FastAPI route defined in `src/friis/api/routers/`. The other
 | D. Policy reference | `GET /api/v1/policy/limits`, `GET /api/v1/policy/escalation-triggers` | Nothing: returns configuration with source clauses | `routers/policy` → `policy` | UI, reviewers, auditors | No LLM. Reads `config/policy_limits.yaml` |
 | E. Operations | `GET /health`, `GET /ready`, `GET /api/v1/version`, `GET /metrics` (Prometheus) | Nothing: reports service state | `routers/health` → config loaders | Container orchestrator probes, monitoring | No LLM, no database |
 | F. Live operations | `GET /api/v1/ops/stream` (SSE) | Nothing: a redacted view of this replica's requests, tickets and SLO numbers | `routers/ops` → `observability/ops_feed` | Reviewers watching the system | No LLM, no database |
-| G. To be completed | `POST /api/v1/auth/token` (step 6), `GET /api/v1/threads/{thread_id}` (step 12), `POST /api/v1/ingestions` (step 9), `POST /api/v1/payments/webhook` (step 7) | Login, conversation history, re-ingesting the PDFs, payment notifications | `routers/planned`: in Swagger under *to be completed*; each answers 501 Not Implemented and names its step | | No LLM; `/ingestions` will call the embedding model, not gpt-5-mini |
+| G. To be completed | `POST /api/v1/auth/token` (step 6), `POST /api/v1/ingestions` (Task 43; ingestion itself runs as `python -m friis.retrieval ingest`), `POST /api/v1/payments/webhook` (step 7) | Login, re-ingesting the PDFs from the API, payment notifications | `routers/planned`: in Swagger under *to be completed*; each answers 501 Not Implemented and names its step | | No LLM; `/ingestions` will call the embedding model, not gpt-5-mini |
 
 Every request passes the same chain before its router runs: `RequestContextMiddleware` (request ID, timing) → CORS → validation against the Pydantic model; errors leave through `api/errors.py` as RFC 9457 problem JSON. The [Codebase Guide](codebase-guide.md#4-a-request-file-by-file) traces `POST /queries` through each file.
 
@@ -67,7 +67,7 @@ Colour is build status, as in every FRIIS diagram. A5 and A7 are agents too, but
 | `GET /api/v1/policy/limits`, `GET /api/v1/policy/escalation-triggers` | No | Return configuration | 0 |
 | `GET /health`, `GET /ready`, `GET /api/v1/version`, `GET /metrics`, `GET /api/v1/ops/stream` | No | `/ready` checks configuration only and never calls OpenAI, so an OpenAI outage does not take the service out of rotation | 0 |
 | Planned: `POST /api/v1/ingestions` | No | Calls the embedding model (not chosen yet) for new chunks, never gpt-5-mini | 0 |
-| Planned: `POST /api/v1/auth/token`, `GET /api/v1/threads/{thread_id}`, `GET /metrics` | No | Login, conversation history, metrics | 0 |
+| `GET /api/v1/threads/{thread_id}`; planned: `POST /api/v1/auth/token`; `GET /metrics` | No | Login, conversation history, metrics | 0 |
 
 `POST /api/v1/queries` will also call the embedding model once per search, to embed the question (A3, and A6 through the same pipeline). That model is not chosen yet.
 
@@ -116,7 +116,7 @@ All business endpoints sit under `/api/v1`. Probes sit at the root so orchestrat
 | 14 | POST | `/api/v1/queries/stream` | The same run as row 4, as server-sent events while it happens | any role | 200 `text/event-stream` | 400, 422 | Live |
 | 15 | GET | `/api/v1/ops/stream` | Live operations feed (SSE): requests, tickets, SLO numbers, redacted | reviewer roles | 200 `text/event-stream` | 403, 422 | Live |
 | 16 | POST | `/api/v1/auth/token` | Log in; JWT with role claim | anyone | 200 token | 401 | To be completed, step 6 (501 until then) |
-| 17 | GET | `/api/v1/threads/{thread_id}` | Conversation history for a thread | owner, reviewers | 200 thread | 403, 404 | To be completed, step 12 (501 until then) |
+| 17 | GET | `/api/v1/threads/{thread_id}` | Conversation history and the memory window (`in_prompt`, `omitted`) ([memory strategy](memory-strategy.md)) | any role (owner and reviewers once login exists) | 200 `ThreadHistory` | 404, 422 | Live, Task 18 |
 | 18 | POST | `/api/v1/ingestions` | Re-ingest the policy PDFs (admin) | admin | 202 job | 403 | To be completed, step 9 (501 until then) |
 | 19 | POST | `/api/v1/payments/webhook` | The payment provider's signed notifications (ADR-005) | the provider | 200 | 400, 401 | To be completed, step 7 (501 until then) |
 

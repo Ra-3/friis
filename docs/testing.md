@@ -86,6 +86,7 @@ Database tests use `FRIIS_TEST_DATABASE_URL` (default `postgresql://localhost:54
 | F8 | Fuzzing on PostgreSQL | A NUL character in a question became a 500 | Fixed, step 5 |
 | F9 | Load test on Neon | 3–5 network round trips per database operation: question P95 5.0 s and `PoolTimeout`s under 50 users | Fixed: one statement, one round trip |
 | F10 | Chaos on Neon | The first request after Neon's compute slept got a 503 (dropped connection) | Fixed: idle connections tested before use |
+| F11 | Fuzzing (Task 18) | The new threads endpoint documented the wrong 422 schema; thread IDs were accepted on one endpoint and refused on the other | Fixed: problem 422 declared; one thread-ID rule |
 | M1–M8 | Mutation testing | Tests never checked: the rank-fusion scores exactly; two strong chunks or a score at the threshold; who decided a route and whether the model agreed (confidence reads it); that E7 needs a decision *and* a missing assessment; the tools' error messages; that tools use the policy they are given; that an approval band stops at its upper score; that equal MMR scores break ties by chunk ID, which a property test caught only when its random inputs happened to tie (the mutant survived one of three runs) | Tests added; the mutation score rose from 93.6% to 98.0%, stable across runs |
 
 Details of F1–F8 are in the [Code Review Log](review-log.md).

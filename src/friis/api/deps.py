@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.security import APIKeyHeader
 
 from friis.escalation.repository import EscalationRepository
+from friis.memory import ThreadMemory
 from friis.observability.metrics import Metrics
 from friis.observability.ops_feed import OpsFeed
 from friis.schemas import REVIEWER_ROLES, Role
@@ -38,10 +39,16 @@ def get_ops_feed(request: Request) -> OpsFeed:
     return feed
 
 
+def get_memory(request: Request) -> ThreadMemory:
+    memory: ThreadMemory = request.app.state.memory
+    return memory
+
+
 def get_query_service(
+    request: Request,
     escalations: Annotated[EscalationRepository, Depends(get_escalations)],
 ) -> QueryService:
-    return QueryService(escalations)
+    return QueryService(escalations, request.app.state.tracer, request.app.state.memory)
 
 
 def get_request_id(request: Request) -> str:
@@ -93,6 +100,7 @@ Escalations = Annotated[EscalationRepository, Depends(get_escalations)]
 QueryServiceDep = Annotated[QueryService, Depends(get_query_service)]
 MetricsDep = Annotated[Metrics, Depends(get_metrics)]
 OpsFeedDep = Annotated[OpsFeed, Depends(get_ops_feed)]
+MemoryDep = Annotated[ThreadMemory, Depends(get_memory)]
 RequestId = Annotated[str, Depends(get_request_id)]
 CallerRole = Annotated[Role, Depends(get_role)]
 ReviewerRole = Annotated[Role, Depends(require_reviewer)]

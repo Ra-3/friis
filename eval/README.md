@@ -1,15 +1,17 @@
 # Evaluation
 
-`golden_queries.csv` holds the golden set. It starts with one query per use case (UC-01 to UC-10, from the approach doc section 3); Sprint 3 (Task 12) grows it to the pack's mandatory 50:
+| File | What it is |
+| --- | --- |
+| [`golden_v1.jsonl`](golden_v1.jsonl) | The golden set: 120 items (36 policy, 24 lookup, 24 hybrid, 24 high-risk, 12 escalation), keeping the pack's proportions and its 10 queries as GQ-001 to GQ-010. Validated by `src/friis/evaluation/items.py` |
+| [`build_golden.py`](build_golden.py) | Builds it. Expected rows, verdicts and triggers come from dataset finance-v2 and the seven documents, computed independently of FRIIS; its docstring states the labelling rules a reviewer checks |
+| [`golden_queries.csv`](golden_queries.csv) | The pack's original 10 queries, kept for reference |
+| [`reports/`](reports) | Evaluation and retrieval reports, kept as evidence (the cache in `.cache/` is not committed) |
 
-| Category | Count | Route | Use cases |
-| --- | --- | --- | --- |
-| Investment Policy Interpretation | 15 | RAG | UC-01 |
-| Structured Lookup | 10 | SQL | UC-02 |
-| Hybrid Risk Evaluation | 10 | RAG + SQL | UC-03, UC-04 |
-| High-Risk Financial Decisions | 10 | Multi-agent + guardrail | UC-05 to UC-09 |
-| Escalation Scenarios | 5 | Human handoff | UC-10 |
+```bash
+uv run python eval/build_golden.py                                         # rebuild the golden set
+uv run python -m friis.evaluation validate --items eval/golden_v1.jsonl    # schema, counts, reviewers
+uv run python -m friis.evaluation run --items eval/golden_v1.jsonl --system rules
+uv run python -m friis.retrieval validate --items eval/golden_v1.jsonl     # recall and precision
+```
 
-The pack requires every query to be labelled with query type, risk level, expected retrieval mode and expected escalation; FRIIS also records expected triggers, expected sources and the expected answer so the harness can score faithfulness and SQL correctness. Blank cells are filled in Sprint 3. For UC-03 to UC-08 escalation depends on the data, so those labels and all SQL answers are frozen in Sprint 4 (Task 15), after the data fixes D1-D9.
-
-How each SLO is measured, and when it must pass, is in the [Evaluation & Measurement Plan](../docs/evaluation-plan.md). Targets are in [`config/slos.yaml`](../config/slos.yaml).
+Every item waits for a named second reviewer (`reviewer`) before the set is frozen as v1. How each SLO is measured, and when it must pass, is in the [Evaluation & Measurement Plan](../docs/evaluation-plan.md); targets are in [`config/slos.yaml`](../config/slos.yaml).

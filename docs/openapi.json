@@ -812,6 +812,147 @@
         ]
       }
     },
+    "/api/v1/threads/{thread_id}": {
+      "get": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "A conversation's history and what the next prompt will see",
+        "description": "Every question and answer asked with this `thread_id`, oldest first. `in_prompt` and `omitted` show the memory window: the next answer sees the latest 5 exchanges, cut to about 1,500 tokens, and counts the rest as omitted (docs/memory-strategy.md). Any role may read a thread until login exists; restricting it to the thread's owner and reviewers is to be completed (Task 43).",
+        "operationId": "getThread",
+        "security": [
+          {
+            "CallerRole": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "title": "Thread Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadHistory"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/escalations": {
       "get": {
         "tags": [
@@ -2449,121 +2590,13 @@
         }
       }
     },
-    "/api/v1/threads/{thread_id}": {
-      "get": {
-        "tags": [
-          "to be completed"
-        ],
-        "summary": "To be completed (step 12): a conversation's history",
-        "description": "Will return the turns of one conversation thread from the LangGraph checkpointer, for its owner and for reviewers.",
-        "operationId": "getThread",
-        "parameters": [
-          {
-            "name": "thread_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Thread Id"
-            }
-          }
-        ],
-        "responses": {
-          "501": {
-            "description": "Not Implemented",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Response-Time-ms": {
-                "description": "Time the service took, in milliseconds",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "examples": {
-                  "failClosed": {
-                    "summary": "Any unexpected error",
-                    "value": {
-                      "type": "about:blank",
-                      "title": "Internal Server Error",
-                      "status": 500,
-                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
-                      "instance": "/api/v1/queries",
-                      "request_id": "6b1e9f0a2c3d"
-                    }
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            },
-            "description": "Internal Server Error",
-            "headers": {
-              "X-Request-ID": {
-                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Response-Time-ms": {
-                "description": "Time the service took, in milliseconds",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Response-Time-ms": {
-                "description": "Time the service took, in milliseconds",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/ingestions": {
       "post": {
         "tags": [
           "to be completed"
         ],
-        "summary": "To be completed (step 9): re-ingest the policy PDFs",
-        "description": "Will start an offline job that parses, chunks, embeds and indexes the seven FRIIS documents into pgvector (admin only); it needs the embedding model choice.",
+        "summary": "To be completed (Task 43): re-ingest the policy PDFs from the API",
+        "description": "Ingestion itself is built (Task 16): `python -m friis.retrieval ingest` parses the seven documents into chunks in PostgreSQL and their vectors into Astra DB (ADR-007). Starting it from the API is admin-only, so it waits for login (Task 43).",
         "operationId": "startIngestion",
         "responses": {
           "501": {
@@ -3128,19 +3161,6 @@
         "title": "Failed",
         "description": "Sent by a streaming adapter, never by the service, when a run breaks."
       },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "type": "array",
-            "title": "Detail"
-          }
-        },
-        "type": "object",
-        "title": "HTTPValidationError"
-      },
       "HealthStatus": {
         "properties": {
           "status": {
@@ -3370,7 +3390,8 @@
               {
                 "type": "string",
                 "maxLength": 64,
-                "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]*$"
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_.:-]+$"
               },
               {
                 "type": "null"
@@ -3735,6 +3756,72 @@
         ],
         "title": "SloSnapshot"
       },
+      "ThreadHistory": {
+        "properties": {
+          "thread_id": {
+            "type": "string",
+            "title": "Thread Id"
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/ThreadTurn"
+            },
+            "type": "array",
+            "title": "Turns"
+          },
+          "in_prompt": {
+            "type": "integer",
+            "title": "In Prompt",
+            "description": "Turns the next answer sees (the memory window)"
+          },
+          "omitted": {
+            "type": "integer",
+            "title": "Omitted",
+            "description": "Earlier turns outside the window"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thread_id",
+          "turns",
+          "in_prompt",
+          "omitted"
+        ],
+        "title": "ThreadHistory"
+      },
+      "ThreadTurn": {
+        "properties": {
+          "turn": {
+            "type": "integer",
+            "title": "Turn"
+          },
+          "speaker": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Speaker"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "turn",
+          "speaker",
+          "text",
+          "created_at"
+        ],
+        "title": "ThreadTurn"
+      },
       "TicketDecided": {
         "properties": {
           "kind": {
@@ -3844,46 +3931,6 @@
         ],
         "title": "TriggerRule"
       },
-      "ValidationError": {
-        "properties": {
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "type": "array",
-            "title": "Location"
-          },
-          "msg": {
-            "type": "string",
-            "title": "Message"
-          },
-          "type": {
-            "type": "string",
-            "title": "Error Type"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "ctx": {
-            "type": "object",
-            "title": "Context"
-          }
-        },
-        "type": "object",
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError"
-      },
       "Verified": {
         "properties": {
           "seq": {
@@ -3968,6 +4015,10 @@
     {
       "name": "queries",
       "description": "Ask a question; get a cited answer or a handoff. The only endpoints that reach the LLM (gpt-5-mini)."
+    },
+    {
+      "name": "threads",
+      "description": "Conversation history: the short-term memory."
     },
     {
       "name": "escalations",

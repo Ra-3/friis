@@ -7,6 +7,8 @@
 # model_tier: router = short structured calls (classification, template choice)
 #             writer = drafting and verification
 #             none   = deterministic code, no LLM call
+# tools: the distinct tools an agent may call (ADR-008: 2-3 each, or none);
+# max_tool_calls caps how many calls it makes per query.
 # Both LLM tiers call OpenAI gpt-5-mini (ADR-004), so a tier sets the caps, not
 # the model. On gpt-5-mini, max_output_tokens also counts its reasoning tokens.
 
@@ -23,6 +25,7 @@ graph:
 
 agents:
   a1_supervisor:
+    tools: []                    # writes from the state; calls no tools
     nodes: [draft_answer]
     model_tier: writer
     max_steps: 2               # draft, then one redraft if A8 finds a fixable gap
@@ -32,6 +35,7 @@ agents:
     max_output_tokens: 600
     timeout_s: 1.8
   a2_intent_classifier:
+    tools: []                    # classifies; calls no tools
     nodes: [classify_intent]
     model_tier: router
     max_steps: 1               # rules first; an override rule decides with 0 LLM calls
@@ -41,6 +45,7 @@ agents:
     max_output_tokens: 150
     timeout_s: 0.5
   a3_document_retrieval:
+    tools: [hybrid_search, rewrite_query]
     nodes: [retrieve_policy]
     model_tier: router         # only for the one corrective rewrite
     max_steps: 2               # search; one rewritten search only if the grade is "incorrect"
@@ -50,6 +55,7 @@ agents:
     max_output_tokens: 120
     timeout_s: 0.6
   a4_portfolio_analytics:
+    tools: [sql_query, benchmark_returns]
     nodes: [query_portfolio]
     model_tier: router         # picks an allow-listed template and its parameters
     max_steps: 3
@@ -59,15 +65,17 @@ agents:
     max_output_tokens: 200
     timeout_s: 0.8
   a5_risk_assessment:
+    tools: [risk_tier, limit_check, approval_route]
     nodes: [assess_risk]
     model_tier: none
     max_steps: 4
     max_llm_calls: 0
-    max_tool_calls: 4          # risk_tier, limit_check, approval_route, benchmark_compare
+    max_tool_calls: 4          # calls, not distinct tools: one of the three may run twice
     max_input_tokens: 0
     max_output_tokens: 0
     timeout_s: 0.5
   a6_compliance_validator:
+    tools: [hybrid_search, web_search]
     nodes: [validate_compliance]
     model_tier: router
     max_steps: 2
@@ -77,6 +85,7 @@ agents:
     max_output_tokens: 300
     timeout_s: 1.2
   a7_escalation_manager:
+    tools: [evaluate_triggers, open_ticket]
     nodes: [escalate, await_signoff]
     model_tier: none
     max_steps: 3               # evaluate triggers, write ticket, write audit row
@@ -86,6 +95,7 @@ agents:
     max_output_tokens: 0
     timeout_s: 0.3
   a8_answer_verifier:
+    tools: [ungrounded_numbers, confidence, calculator]
     nodes: [verify_answer]
     model_tier: writer
     max_steps: 2               # verify the draft, verify the one redraft

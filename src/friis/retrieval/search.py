@@ -1,0 +1,137 @@
+"""Hybrid search over the policy documents (Tracker Task 16, FR-14, A3's tool).
+
+1. Dense: the question's vector against the vector store (top 20).
+2. Keyword: PostgreSQL full-text search over the same chunks (top 20). The question's
+   terms are ORed, because a natural-language question rarely shares every word with
+   the clause that answers it.
+3. Reciprocal rank fusion of the two lists, then MMR, so near-duplicate rows do not
+   crowd out a second source. All deterministic, ties broken by chunk ID.
+4. Each hit comes back with its citation and its parent section's text (small-to-big).
+
+Chunks live in PostgreSQL (`document_chunks`, migration 0003): citations always come
+from there. `write_chunks` replaces the corpus in one transaction, and `build_index`
+fills an in-memory vector store from those rows when Astra DB is not configured.
+"""
+
+from dataclasses import dataclass
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
+
+from friis.retrieval.embeddings import Embedder, cosine
+from friis.retrieval.ingest import Chunk
+from friis.retrieval.ranking import mmr_select, reciprocal_rank_fusion
+from friis.retrieval.vector_store import VectorRecord, VectorStore
+
+CANDIDATES = 20
+
+_INSERT = (
+    "INSERT INTO document_chunks (chunk_id, corpus_version, doc_id, section, section_title,"
+    " page, kind, parent_id, text) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
+# Terms ORed: plainto_tsquery stems and drops stop words; its ANDs become ORs.
+_KEYWORD = (
+    "SELECT chunk_id FROM document_chunks,"
+    " (SELECT replace(plainto_tsquery('english', %(q)s)::text, ' & ', ' | ') AS terms) t"
+    " WHERE t.terms <> '' AND search @@ t.terms::tsquery"
+    " ORDER BY ts_rank_cd(search, t.terms::tsquery) DESC, chunk_id LIMIT %(k)s"
+)
+_ROWS = (
+    "SELECT c.chunk_id, c.doc_id, c.section, c.section_title, c.page, c.kind, c.text,"
+    " p.text AS parent_text FROM document_chunks c"
+    " LEFT JOIN document_chunks p ON p.chunk_id = c.parent_id WHERE c.chunk_id = ANY(%s)"
+)
+
+
+@dataclass(frozen=True)
+class Retrieved:
+    chunk_id: str
+    doc_id: str
+    section: str
+    section_title: str
+    page: int
+    kind: str
+    text: str
+    parent_text: str | None
+    score: float
+
+    @property
+    def citation(self) -> str:
+        return f"{self.doc_id} §{self.section}"
+
+
+def write_chunks(url: str, corpus_version: str, chunks: list[Chunk]) -> int:
+    """Replace every stored chunk with this corpus, in one transaction."""
+    with psycopg.connect(url) as conn, conn.transaction():
+        conn.execute("DELETE FROM document_chunks")
+        with conn.cursor() as cur:
+            cur.executemany(
+                _INSERT,
+                [
+                    (
+                        c.chunk_id,
+                        corpus_version,
+                        c.doc_id,
+                        c.section,
+                        c.section_title,
+                        c.page,
+                        c.kind,
+                        c.parent_id,
+                        c.text,
+                    )
+                    for c in chunks
+                ],
+            )
+    return len(chunks)
+
+
+def _embedding_text(section_title: str, text: str) -> str:
+    return f"{section_title}: {text}"
+
+
+async def build_index(pool: AsyncConnectionPool, store: VectorStore, embedder: Embedder) -> int:
+    """Embed every stored chunk into the store; returns how many."""
+    async with pool.connection() as conn:
+        cur = await conn.cursor(row_factory=dict_row).execute(
+            "SELECT chunk_id, corpus_version, doc_id, section, section_title, text"
+            " FROM document_chunks ORDER BY chunk_id"
+        )
+        rows = await cur.fetchall()
+    vectors = embedder.embed([_embedding_text(r["section_title"], r["text"]) for r in rows])
+    store.upsert(
+        [
+            VectorRecord(r["chunk_id"], v, r["doc_id"], r["section"], r["corpus_version"])
+            for r, v in zip(rows, vectors, strict=True)
+        ]
+    )
+    return len(rows)
+
+
+class HybridRetriever:
+    def __init__(self, pool: AsyncConnectionPool, store: VectorStore, embedder: Embedder) -> None:
+        self._pool = pool
+        self._store = store
+        self._embedder = embedder
+
+    async def keyword(self, question: str, k: int = CANDIDATES) -> list[str]:
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(_KEYWORD, {"q": question, "k": k})
+            return [row[0] for row in await cur.fetchall()]
+
+    def dense(self, question: str, k: int = CANDIDATES) -> list[str]:
+        [vector] = self._embedder.embed([question])
+        return [chunk_id for chunk_id, _ in self._store.search(vector, k)]
+
+    def _similarity(self, a: str, b: str) -> float:
+        va, vb = self._store.vector(a), self._store.vector(b)
+        return cosine(va, vb) if va is not None and vb is not None else 0.0
+
+    async def search(self, question: str, k: int = 5) -> list[Retrieved]:
+        fused = reciprocal_rank_fusion([self.dense(question), await self.keyword(question)])
+        chosen = mmr_select(fused, self._similarity, k)
+        scores = dict(fused)
+        async with self._pool.connection() as conn:
+            cur = await conn.cursor(row_factory=dict_row).execute(_ROWS, (chosen,))
+            rows = {r["chunk_id"]: r for r in await cur.fetchall()}
+        return [Retrieved(**rows[c], score=scores[c]) for c in chosen if c in rows]

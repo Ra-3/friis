@@ -33,6 +33,15 @@ class Settings(BaseSettings):
     prompts_dir: Path = REPO_ROOT / "src" / "friis" / "prompts"
     glossary_path: Path = REPO_ROOT / "config" / "glossary.yaml"
 
+    # Short-term memory (Task 18, docs/memory-strategy.md).
+    memory_window_exchanges: int = 5
+    memory_max_chars: int = 6000  # about 1,500 tokens
+    memory_retention_days: int = 30
+
+    # Logs (Task 20): JSON lines on stderr by default; text is easier to read locally.
+    log_level: str = "INFO"
+    log_format: Literal["json", "text"] = "json"
+
     # API
     api_prefix: str = "/api/v1"
     cors_origins: list[str] = ["http://localhost:8501"]

@@ -39,23 +39,6 @@ def issue_token() -> None:
     _to_be_completed("Login", "step 6 (users and JWT login)")
 
 
-@router.get(
-    "/threads/{thread_id}",
-    operation_id="getThread",
-    # 501 is the only answer, so it is the documented status (no 200 that never happens).
-    status_code=501,
-    response_model=None,
-    response_description="Not Implemented",
-    summary="To be completed (step 12): a conversation's history",
-    description=(
-        "Will return the turns of one conversation thread from the LangGraph "
-        "checkpointer, for its owner and for reviewers."
-    ),
-)
-def get_thread(thread_id: str) -> None:
-    _to_be_completed("Conversation history", "step 12 (the agent graph)")
-
-
 @router.post(
     "/ingestions",
     operation_id="startIngestion",
@@ -63,14 +46,15 @@ def get_thread(thread_id: str) -> None:
     status_code=501,
     response_model=None,
     response_description="Not Implemented",
-    summary="To be completed (step 9): re-ingest the policy PDFs",
+    summary="To be completed (Task 43): re-ingest the policy PDFs from the API",
     description=(
-        "Will start an offline job that parses, chunks, embeds and indexes the seven "
-        "FRIIS documents into pgvector (admin only); it needs the embedding model choice."
+        "Ingestion itself is built (Task 16): `python -m friis.retrieval ingest` parses the "
+        "seven documents into chunks in PostgreSQL and their vectors into Astra DB (ADR-007). "
+        "Starting it from the API is admin-only, so it waits for login (Task 43)."
     ),
 )
 def start_ingestion() -> None:
-    _to_be_completed("Document ingestion", "step 9 (RAG ingestion)")
+    _to_be_completed("Ingestion from the API", "Task 43 (admin login)")
 
 
 @router.post(

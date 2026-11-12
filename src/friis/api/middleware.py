@@ -18,6 +18,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from friis.api.errors import server_error
 from friis.observability.metrics import Metrics
 from friis.observability.ops_feed import OpsFeed, RequestDone
+from friis.observability.tracing import Tracer, current_request_id
 
 REQUEST_ID_HEADER = "X-Request-ID"
 RESPONSE_TIME_HEADER = "X-Response-Time-ms"
@@ -27,10 +28,11 @@ log = logging.getLogger("friis.api")
 
 
 class RequestContextMiddleware:
-    def __init__(self, app: ASGIApp, metrics: Metrics, feed: OpsFeed) -> None:
+    def __init__(self, app: ASGIApp, metrics: Metrics, feed: OpsFeed, tracer: Tracer) -> None:
         self.app = app
         self.metrics = metrics
         self.feed = feed
+        self.tracer = tracer
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -57,17 +59,25 @@ class RequestContextMiddleware:
             await send(message)
 
         self.metrics.in_flight.inc()
+        request_token = current_request_id.set(request_id)  # logs and spans find it
         try:
-            await self.app(scope, receive, send_with_context)
-        except Exception:
-            log.exception("unhandled error", extra={"request_id": request_id})
-            scope["state"]["error_logged"] = True  # Starlette's outer handler must not log again
-            if started:
-                raise  # half the response is sent: let the server close the connection
-            response = server_error(Request(scope))
-            await response(scope, receive, send_with_context)
+            # The request's root span; its trace ID is the request ID.
+            with self.tracer.span("http", method=scope.get("method")) as span:
+                try:
+                    await self.app(scope, receive, send_with_context)
+                except Exception:
+                    log.exception("unhandled error", extra={"request_id": request_id})
+                    # Starlette's outer handler must not log it again.
+                    scope["state"]["error_logged"] = True
+                    if started:
+                        raise  # half the response is sent: let the server close the connection
+                    response = server_error(Request(scope))
+                    await response(scope, receive, send_with_context)
+                finally:
+                    span.attributes.update(route=route_template(scope), status=status)
         finally:
             self.metrics.in_flight.dec()
+            current_request_id.reset(request_token)
             self._record(scope, status, time.perf_counter() - start, request_id)
 
     def _record(self, scope: Scope, status: int, seconds: float, request_id: str) -> None:

@@ -231,8 +231,7 @@ def test_the_asgi_entry_point_builds_the_app():
     ("method", "path", "step"),
     [
         ("POST", f"{V1}/auth/token", "step 6"),
-        ("GET", f"{V1}/threads/t-1", "step 12"),
-        ("POST", f"{V1}/ingestions", "step 9"),
+        ("POST", f"{V1}/ingestions", "Task 43"),
         ("POST", f"{V1}/payments/webhook", "step 7"),
     ],
 )
@@ -253,6 +252,6 @@ def test_swagger_marks_what_is_still_to_be_completed(client):
         for op in ops.values()
         if "to be completed" in op.get("tags", [])
     ]
-    assert len(planned) == 4
-    assert all(op["summary"].startswith("To be completed (step") for op in planned)
+    assert len(planned) == 3  # login, ingestion from the API, the payment webhook
+    assert all(op["summary"].startswith("To be completed (") for op in planned)
     assert "to be completed" in spec["paths"][f"{V1}/queries"]["post"]["summary"]

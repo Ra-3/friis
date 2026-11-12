@@ -14,13 +14,15 @@ from friis.agents.budgets import load_budgets
 from friis.api import examples
 from friis.api.errors import PROBLEM_JSON, PROBLEM_RESPONSE, register_error_handlers
 from friis.api.middleware import REQUEST_ID_HEADER, RESPONSE_TIME_HEADER, RequestContextMiddleware
-from friis.api.routers import escalations, health, ops, planned, policy, queries, tools
+from friis.api.routers import escalations, health, ops, planned, policy, queries, threads, tools
 from friis.db.failover import choose_database
 from friis.db.pool import make_pool
 from friis.escalation.postgres import PostgresEscalationRepository
 from friis.escalation.repository import EscalationRepository, InMemoryEscalationRepository
+from friis.memory import InMemoryThreadMemory, PostgresThreadMemory
 from friis.observability.metrics import Metrics
 from friis.observability.ops_feed import ObservedEscalations, OpsFeed
+from friis.observability.tracing import Tracer, configure_logging
 from friis.policy import load_policy
 from friis.prompts import load_prompts
 from friis.retrieval.query import load_glossary
@@ -57,6 +59,7 @@ OPENAPI_TAGS = [
         "description": "Ask a question; get a cited answer or a handoff. "
         "The only endpoints that reach the LLM (gpt-5-mini).",
     },
+    {"name": "threads", "description": "Conversation history: the short-term memory."},
     {"name": "escalations", "description": "Human sign-off queue (reviewer roles only)."},
     {"name": "policy", "description": "Policy limits and triggers, each with its clause."},
     {"name": "tools", "description": "The deterministic tools the agents call."},
@@ -121,6 +124,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.metrics = metrics = Metrics()
     app.state.ops_feed = feed = OpsFeed()
+    app.state.tracer = tracer = Tracer()
+    configure_logging(settings.log_level, settings.log_format)
     store: EscalationRepository
     if settings.ticket_store == "postgres":
         # Neon first; the fallback only if Neon does not answer now. The warning is
@@ -130,10 +135,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.warning(database.warning)
         app.state.db_pool = pool = make_pool(settings, database.url)
         store = PostgresEscalationRepository(pool)
+        app.state.memory = PostgresThreadMemory(pool)
     else:
         app.state.database = None
         app.state.db_pool = None
         store = InMemoryEscalationRepository()
+        app.state.memory = InMemoryThreadMemory()
     app.state.escalations = ObservedEscalations(store, feed, metrics)
 
     app.add_middleware(
@@ -144,13 +151,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         expose_headers=[REQUEST_ID_HEADER, RESPONSE_TIME_HEADER],
     )
     # Outermost: every response gets an ID, is timed and counted, and reaches the feed.
-    app.add_middleware(RequestContextMiddleware, metrics=metrics, feed=feed)
+    app.add_middleware(RequestContextMiddleware, metrics=metrics, feed=feed, tracer=tracer)
     register_error_handlers(app)
 
     app.include_router(health.router)
     for router in (
         health.version_router,
         queries.router,
+        threads.router,
         escalations.router,
         policy.router,
         tools.router,

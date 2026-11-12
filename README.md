@@ -22,7 +22,12 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | 8 Project dashboard | [FRIIS Project Board](https://claude.ai/artifact/AmjMZZF7mXNkd5x2nu6oQz): all 56 tasks as a Kanban (done, batch in review, next batches, later sprints), a shared whiteboard in place of Miro/Trello | Done |
 | 9 Use case specification & SLO definition | [Use Case Specification](docs/use-cases.md) and [Requirements](docs/requirements.md) ([PDF](docs/pdf/FRIIS_Requirements.pdf)): 10 use cases, 34 FRs, 12 NFRs; 20 SLOs defined in the [evaluation plan §3](docs/evaluation-plan.md#3-how-each-slo-is-measured) | Done |
 | 12 Evaluation dataset & test strategy | Harness [`friis.evaluation`](src/friis/evaluation) (item schema, code scorers, `rules` and `api` systems, result cache, SLO report, Langfuse push); test strategy in [Testing Framework](docs/testing.md) and [evaluation plan §4](docs/evaluation-plan.md#4-the-harness) | Done |
-| 17 SQL schema deployed with scaled data | Migration [0002](db/migrations/0002_data_quality.sql) (DOC-007 vocabulary, `asset_id` keys, flag from Tier 4) and dataset [finance-v2](db/seed/finance_data_v2.sql) from the [fixed generator](data/generator/generate_friis_data.py): D1–D9 fixed, 24 portfolios, 243 holdings, 162 assessments, 576 monthly returns; `python -m friis.db load-data` | Built and tested; deploying it to Neon is waiting on your approval |
+| 17 SQL schema deployed with scaled data | Migration [0002](db/migrations/0002_data_quality.sql) (DOC-007 vocabulary, `asset_id` keys, flag from Tier 4) and dataset [finance-v2](db/seed/finance_data_v2.sql) from the [fixed generator](data/generator/generate_friis_data.py): D1–D9 fixed, 24 portfolios, 243 holdings, 162 assessments, 576 monthly returns; `python -m friis.db load-data` | Done; deployed to Neon |
+| 15 Golden dataset ready | [`eval/golden_v1.jsonl`](eval/golden_v1.jsonl): 120 items (36 policy, 24 lookup, 24 hybrid, 24 high-risk, 12 escalation), ground truth from the documents and finance-v2 by [`eval/build_golden.py`](eval/build_golden.py); awaiting a second reviewer | Built; review pending |
+| 16 Vector DB indexed & retrieval validated | [Ingestion](src/friis/retrieval/ingest.py) (374 chunks: sections, clauses, table rows), chunks in PostgreSQL (migration 0003), vectors in Astra DB or the in-memory stand-in ([ADR-007](docs/adr/ADR-007-astra-db-vectors.md)), [hybrid search](src/friis/retrieval/search.py); [baseline report](eval/reports) with stand-in embeddings | Done offline; live with Astra and OpenAI keys |
+| 18 Memory management strategy | [Memory Strategy](docs/memory-strategy.md): turns per thread (migration 0004), a 5-exchange, 6,000-character window, 30-day retention; `GET /api/v1/threads/{thread_id}` | Done |
+| 19 MCP / tool integration | Calculator, Yahoo Finance benchmark returns, web search (DuckDuckGo; Tavily/Serper with keys) ([ADR-008](docs/adr/ADR-008-external-tools.md)); 2–3 tools per agent enforced; [MCP server](src/friis/mcp_server.py) `friis-tools` in `.mcp.json` | Done |
+| 20 Logging & tracing | JSON logs with the request ID; one trace per request, spans per step ([tracing](src/friis/observability/tracing.py)); Langfuse sink when keys exist | Done locally |
 
 | Part | State |
 | --- | --- |
@@ -53,6 +58,7 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 
 | Document | What it gives you |
 | --- | --- |
+| [Memory Strategy](docs/memory-strategy.md) | Short-term memory per thread: what is stored, the prompt window, retention, who can read it |
 | [Use Case Specification](docs/use-cases.md) | UC-01 to UC-10 in detail: actors, preconditions, main and alternate flows agent by agent, escalation triggers, postconditions, governing clauses, SLOs, traceability |
 | [Requirements](docs/requirements.md) | 34 functional requirements (with acceptance criteria, priority, traces and build status) and 12 non-functional requirements |
 | [Solution Architecture](docs/solution-architecture.md) | The engineering design: C4 views, dependency rule, naming conventions, design patterns, multi-agent framework, RAG strategies, advanced features, determinism, agent budgets, libraries, handoff checklist |
