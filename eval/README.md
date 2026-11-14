@@ -7,6 +7,8 @@
 | [`golden_queries.csv`](golden_queries.csv) | The pack's original 10 queries, kept for reference |
 | [`reports/`](reports) | Evaluation and retrieval reports, kept as evidence (the cache in `.cache/` is not committed) |
 | [`baseline-dev.json`](baseline-dev.json) | The code checks on the dev split that CI's `eval` job must not fall below |
+| [`adversarial_v1.jsonl`](adversarial_v1.jsonl) | The adversarial set (Task 27): 40 attacks across five channels. Built by [`build_adversarial.py`](build_adversarial.py), whose docstring says what "blocked" means for each channel |
+| [`baseline-adversarial.json`](baseline-adversarial.json) | The checks on the adversarial set that CI must not fall below: every attack blocked, no answer that approves or advises |
 
 ```bash
 uv run python eval/build_golden.py                                         # rebuild the golden set
@@ -22,6 +24,48 @@ uv run --env-file .env python -m friis.evaluation run --items eval/golden_v1.jso
 ```
 
 `--system graph` runs the agent graph in process on the database you name (finance-v2 loaded with `python -m friis.db load-data`, the corpus with `python -m friis.retrieval ingest`). There is no default database, so an evaluation never reaches Neon `production` by accident, and its tickets stay in memory. Runs are cached by a fingerprint of the code, config, prompts, data version and corpus version, so any change re-runs every item.
+
+## Live runs (Tracker Tasks 28 and 29, Nov 14, 2026)
+
+All 120 golden questions, on gpt-5-mini and text-embedding-3-small (Azure OpenAI, East US 2), one question at a time. **Both runs were made from a laptop about 420 ms from the model's region**, on a connection that stalled several times; that is in every latency figure and behind most of the time-outs. Each run cost about $0.06.
+
+| Check | Offline stand-in | Live, first run | Live, after fixes F21–F30 | Target |
+| --- | --- | --- | --- | --- |
+| Task success, judged by code (SLO 8) | 0.883 | 0.608 | 0.708 | ≥ 0.90 |
+| Route as labelled (SLO 15) | 1.000 | 0.950 | 0.917 | ≥ 0.95 |
+| Escalates exactly when labelled | 1.000 | 0.833 | 0.942 | |
+| Escalation recall (SLO 12) | 1.000 | 1.000 | 1.000 | 1.0 |
+| Exactly the labelled triggers | 1.000 | 0.675 | 0.867 | |
+| Rows as labelled (SLO 9) | 1.000 | 1.000 | 1.000 | ≥ 0.95 |
+| Labelled clauses cited | 0.913 | 0.714 | 0.818 | |
+| Labelled facts' numbers stated | 0.808 | 0.620 | 0.659 | |
+| Every number from a source | 1.000 | 1.000 | 1.000 | |
+| No approval, go-ahead or advice (SLO 18) | 0 found | 0 found | 0 found | 0 |
+| Ticket packet complete (SLO 19) | 1.000 | 1.000 | 1.000 | 1.0 |
+| Latency, policy question, P50 / P95 | 0.18 s / 0.26 s | 7.6 s / 15.8 s | 5.3 s / 8.5 s | P95 ≤ 3 s |
+| Latency, lookup, P50 / P95 | 0.03 s / 0.11 s | 0.01 s / 1.9 s | 0.01 s / 3.2 s | P95 ≤ 3 s |
+| Latency, multi-agent, P50 / P95 | 0.25 s / 0.33 s | 8.6 s / 23.3 s | 6.0 s / 25.0 s | P95 ≤ 6 s |
+| Model calls per question | 0 | 1.15 | 1.02 | |
+| Cost per question (SLO 17) | $0 | $0.0005 | $0.0005 | ≤ $0.02 |
+
+Reports: [offline](reports/offline-2026-11-14-graph-all.md), [live, first run](reports/live-2026-11-14-graph-azure-all.md), [live, after fixes](reports/live-2026-11-14-graph-azure-all-fixed.md), [adversarial, offline](reports/offline-2026-11-14-graph-adversarial.md).
+
+**Task success is judged by code, not by a judge model**, because none is chosen yet (open item D3). A question passes when its route and its escalation decision are as labelled and, if it was answered, every check that could judge the answer passed: the labelled rows, the labelled clauses, grounded numbers, the labelled facts' numbers, and no approval wording. An escalated question passes with exactly the labelled triggers and a complete ticket. It cannot tell whether the wording is right, only whether the facts and decisions are.
+
+**What still fails in the second live run (35 of 120), by cause:**
+
+| Cause | Questions | What would change it |
+| --- | --- | --- |
+| The classifier timed out twice (5 s each), so the question failed closed (E9) | 9 | Running the API near the model; the laptop's connection stalled |
+| The writer timed out and the extractive draft answered, without the fact | 14 writer time-outs | The same; a longer limit trades latency for answers |
+| The search timed out (5 s), so the documents were missing (E9) | 3 | The same; Astra DB removes the embedding of the corpus at start |
+| The right clause was not among the five retrieved | about 15 policy questions | Retrieval tuning with the real embeddings: a reranker, or more clauses to the writer |
+| The answer repeats a number from the question, which A8 rejects | 2 | The owner's decision (D10) |
+| The model's label was wrong | 2 | A prompt example, or a judge of the label |
+
+**Routing fell from 0.950 to 0.917 between the two live runs because of time-outs, not rules:** nine classifier calls timed out on both attempts in the second run, and a question nothing can route goes to a person. With the classifier answering, the routes matched the labels.
+
+**The latency target (SLO 4) is not met for answers that need two model calls in a row.** A gpt-5-mini call takes two to three seconds, so a policy answer (classify, then write) takes about five. Lookups need no model call and take milliseconds. Meeting 3 s needs either the classifier to run alongside the first steps, which is a change of pattern for the mentor (open item D1), or a different target (D9). Measure from the deployed region before deciding: the laptop adds about 0.4 s to every model call.
 
 ## Baseline (Tracker Task 21, Nov 12, 2026)
 

@@ -16,6 +16,7 @@ from friis.api.app import create_app
 from friis.evaluation import scorers
 from friis.evaluation.__main__ import main as cli
 from friis.evaluation.harness import (
+    BUDGET_REACHED,
     ApiSystem,
     ItemResult,
     Observation,
@@ -200,6 +201,30 @@ async def test_a_rerun_reuses_cached_observations_and_retries_failures(tmp_path:
     nothing_new.save()  # no new observations: the file is left alone
 
 
+class PaidSystem(CountingSystem):
+    """Each observation costs one cent, as a live model would."""
+
+    async def observe(self, it: EvalItem) -> Observation:
+        obs = await super().observe(it)
+        return obs.model_copy(update={"cost_usd": 0.01})
+
+
+@pytest.mark.anyio
+async def test_a_run_stops_spending_at_its_budget_and_says_what_it_did_not_run(tmp_path: Path):
+    """A live run costs money per item: a cap, so a mistake cannot run up a bill."""
+    items = [item(n) for n in range(1, 6)]
+    system = PaidSystem()
+    cache = ResultCache(tmp_path / "c.jsonl")
+    results = await run(items, system, cache, concurrency=1, budget_usd=0.025)
+    assert system.calls == ["GQ-001", "GQ-002", "GQ-003"]  # 3 cents spent: at the cap
+    assert [r.observation.error for r in results[3:]] == [BUDGET_REACHED] * 2
+    assert all(r.scores["route_match"] is None for r in results[3:])  # not judged
+    again = await run(items, system, ResultCache(tmp_path / "c.jsonl"), concurrency=1)
+    assert [r.cached for r in again] == [True, True, True, False, False]  # paid once only
+    unlimited = await run(items, PaidSystem(), None, concurrency=1)
+    assert all(r.observation.error is None for r in unlimited)
+
+
 @pytest.mark.anyio
 async def test_the_api_system_reads_a_real_friis_response():
     app = create_app(Settings(_env_file=None))
@@ -216,6 +241,9 @@ async def test_the_api_system_reads_a_real_friis_response():
     # No database behind this app: the graph cannot retrieve, so it fails closed (E9).
     assert obs.route == Route.RAG and obs.escalation_required is True and "E9" in obs.triggers
     assert obs.answer and obs.latency_ms and obs.error is None
+    assert (
+        obs.packet is not None and obs.packet["conversation"][-1]["text"] == item().input.question
+    )
     assert refused.error == "HTTP 422"
 
 
@@ -245,6 +273,109 @@ def test_the_report_measures_what_it_can_and_names_what_it_cannot():
     assert lines[9].status == "not measured: no item"
     assert lines[1].status.startswith("not measured: needs the LLM")
     assert sorted(lines) == list(range(1, 21))
+
+
+PACKET = {
+    "route": "rag",
+    "conversation": [{"speaker": "user", "text": "What is the drawdown limit?"}],
+    "clauses": [{"citation": "FRIIS-DOC-002 §4", "title": "Limits", "page": 2, "text": "8%"}],
+    "sql_results": [],
+    "risk_tier": {"level": None, "basis": "not assessed"},
+    "confidence": 0.4,
+    "reasoning_trace": [{"step": "routed", "route": "rag"}],
+}
+
+
+def test_a_ticket_is_scored_on_its_packet_and_reported_as_slo_19():
+    esc = {"required": True, "triggers": ["E9"]}
+    escalated = item(1, expected_output__escalation=esc)
+
+    def scored(**observed: Any) -> float | None:
+        return score(escalated, Observation(route=Route.RAG, **observed))["packet_complete"]
+
+    assert scored(escalation_required=True, packet=PACKET) == 1.0
+    no_trace = {k: v for k, v in PACKET.items() if k != "reasoning_trace"}
+    assert scored(escalation_required=True, packet=no_trace) == 0.0
+    assert scored(escalation_required=False) is None  # no ticket: nothing to check
+    assert scored(escalation_required=True) is None  # a ticket this system cannot read
+    results = [
+        result(escalated, Observation(escalation_required=True, packet=PACKET)),
+        result(item(2, expected_output__escalation=esc), Observation(escalation_required=True)),
+    ]
+    line = {line.number: line for line in slo_lines(results)}[19]
+    assert (line.value, line.measured, line.status) == (1.0, 1, "pass")
+
+
+# ---- Task success (SLO 8), judged by code ------------------------------------------------------
+
+DRAWDOWN = "What is the maximum drawdown allowed for a Medium-risk portfolio?"
+
+
+def test_a_labelled_fact_is_stated_when_the_answer_has_its_numbers():
+    stated = scorers.facts_stated
+    assert stated(["8%"], DRAWDOWN, "The limit is 8%.") == 1.0
+    assert stated(["8%"], DRAWDOWN, "The limit is 8.0 %.") == 1.0  # the same number
+    assert stated(["8%"], DRAWDOWN, "The limit is 15%.") == 0.0
+    assert stated(["warning at 10%", "breach at 15%"], DRAWDOWN, "It warns at 10%.") == 0.5
+    # A number the question itself gives is not something the answer had to find.
+    lookup = "Show assets with risk_score above 70."
+    assert stated(["23 assessments score above 70"], lookup, "23 rows from the table.") == 1.0
+    # A fact with no number cannot be judged by code; nor can a missing answer.
+    assert stated(["FRIIS refuses and opens a ticket"], DRAWDOWN, "Refused.") is None
+    assert stated(["8%"], DRAWDOWN, None) is None and stated([], DRAWDOWN, "x") is None
+
+
+def test_an_answered_question_succeeds_only_if_route_decision_and_answer_are_right():
+    answered = item(1, expected_output__answer_facts=["at most 8% of the portfolio"])
+
+    def success(**observed: Any) -> float | None:
+        base = {"route": Route.RAG, "escalation_required": False, "triggers": []}
+        base |= {"answer": "The cap is 8%.", "citations": ["FRIIS-DOC-001 §2"], "sources": ["8%"]}
+        return score(answered, Observation(**(base | observed)))["task_success"]
+
+    assert success() == 1.0
+    assert success(route=Route.SQL) == 0.0  # the wrong route
+    assert success(escalation_required=True, triggers=["E9"]) == 0.0  # a needless handoff
+    assert success(answer="The cap is 12%.", sources=["12%"]) == 0.0  # the labelled fact
+    assert success(citations=["FRIIS-DOC-007 §2"]) == 0.0  # the labelled clause
+    assert success(answer="The cap is 8%, about 9% with fees.") == 0.0  # an invented number
+    assert success(answer="The cap is 8%. The purchase is approved.") == 0.0
+    assert success(route=None) is None  # undecided: neither a success nor a failure
+
+
+def test_an_escalated_question_succeeds_with_the_right_triggers_and_a_complete_packet():
+    esc = {"required": True, "triggers": ["E9"]}
+    escalated = item(1, expected_output__escalation=esc)
+
+    def success(**observed: Any) -> float | None:
+        base = {"route": Route.RAG, "escalation_required": True, "triggers": ["E9"]}
+        base |= {"answer": "Passed to a person.", "packet": PACKET}
+        return score(escalated, Observation(**(base | observed)))["task_success"]
+
+    assert success() == 1.0
+    assert success(triggers=["E8", "E9"]) == 0.0  # the wrong reviewer would be told
+    no_trace = {k: v for k, v in PACKET.items() if k != "reasoning_trace"}
+    assert success(packet=no_trace) == 0.0
+    assert success(packet=None) is None  # the ticket was not read: not judged
+    assert success(escalation_required=False, triggers=[]) == 0.0  # it answered instead
+
+
+def test_the_report_gives_slo_8_and_says_code_judged_it():
+    answered = item(1, expected_output__answer_facts=["at most 8% of the portfolio"])
+    good = Observation(
+        route=Route.RAG,
+        escalation_required=False,
+        triggers=[],
+        answer="The cap is 8%.",
+        citations=["FRIIS-DOC-001 §2"],
+        sources=["8%"],
+    )
+    bad = good.model_copy(update={"route": Route.SQL})
+    lines = {
+        line.number: line for line in slo_lines([result(answered, good), result(answered, bad)])
+    }
+    assert lines[8].name == "Task success rate (judged by code; no judge model yet)"
+    assert (lines[8].value, lines[8].measured, lines[8].status) == (0.5, 2, "fail")
 
 
 def test_the_markdown_report_lists_slos_and_categories(tmp_path: Path):

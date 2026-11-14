@@ -14,7 +14,7 @@ uv run pytest tests/test_api.py                 # 12 API tests
 
 Two endpoints process a user's question, and they are the only ones that will talk to the LLM: `POST /api/v1/queries` returns one JSON answer, and `POST /api/v1/queries/stream` sends the same run as server-sent events. From step 12 they run the agent graph, whose LLM agents call OpenAI **gpt-5-mini** ([ADR-004](adr/ADR-004-llm-model.md)). Three tool endpoints process structured data the caller sends (scores, holdings, amounts) with deterministic code. No endpoint calls an LLM or reads the portfolio database yet; both arrive with the agent graph (Sprint 5) and the database load (Sprint 4). [Section 1.1](#11-which-endpoints-talk-to-the-llm) shows which endpoints reach the LLM and how.
 
-Every endpoint is a FastAPI route defined in `src/friis/api/routers/`. The other services in the stack are not part of the FRIIS API: the Streamlit UI (`:8501`) is a client of it, and Langfuse (`:3000`) and PostgreSQL (`:5432`) sit behind it.
+Every endpoint is a FastAPI route defined in `src/friis/api/routers/`. The other services in the stack are not part of the FRIIS API: the React web client (`frontend/`, `:5173` in development) is a client of it, and Langfuse (`:3000`) and PostgreSQL (`:5432`) sit behind it.
 
 | Group | Endpoints | What it processes | Processing chain (files under `src/friis/`) | Called by | LLM (gpt-5-mini) and database |
 | --- | --- | --- | --- | --- | --- |
@@ -136,7 +136,7 @@ Reviewer roles are `risk_manager`, `compliance_officer` and `cio` (DOC-003 §4�
 | Database outage | When PostgreSQL is down, saturated or too slow, a request that needs it gets 503 problem JSON with `Retry-After: 5`, never a 500 or a hang; `/health` stays 200 and `/ready` says why it is not ready. |
 | Text fields | Questions, thread IDs and notes refuse control characters other than tab, newline and carriage return (a schema `pattern`) and unpaired surrogates: 422. |
 | Tool inputs | JSON numbers only: `true`, `false` and numeric strings are refused (422). Scores and percentages are 0–100, amounts are non-negative, names are non-empty, and `portfolio_category` is `Low`, `Medium`, `High` or `Moderate` (the policy file's categories and alias). |
-| CORS | Allowed origins from `FRIIS_CORS_ORIGINS` (default the Streamlit UI at `http://localhost:8501`); methods GET and POST. |
+| CORS | Allowed origins from `FRIIS_CORS_ORIGINS`, named one by one and never `*` (default the React client's dev server, `http://localhost:5173`; set it to the deployed site's origin); methods GET and POST. |
 | Fail closed | Any unhandled error returns 500 with no partial answer. A question FRIIS cannot check (no database, no documents indexed, a failed tool, a run past its hard stop) escalates with an E9 ticket instead of guessing. |
 
 ## 4. Main schemas

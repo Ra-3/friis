@@ -11,8 +11,13 @@
 Chunks live in PostgreSQL (`document_chunks`, migration 0003): citations always come
 from there. `write_chunks` replaces the corpus in one transaction, and `build_index`
 fills an in-memory vector store from those rows when Astra DB is not configured.
+
+The embedding model and the vector store are called over the network with blocking
+clients, so they run in a worker thread (`asyncio.to_thread`): the event loop stays
+free for other questions, and the vector and keyword searches run at the same time.
 """
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 
@@ -110,13 +115,13 @@ async def build_index(pool: AsyncConnectionPool, store: VectorStore, embedder: E
             " FROM document_chunks ORDER BY chunk_id"
         )
         rows = await cur.fetchall()
-    vectors = embedder.embed([_embedding_text(r["section_title"], r["text"]) for r in rows])
-    store.upsert(
-        [
-            VectorRecord(r["chunk_id"], v, r["doc_id"], r["section"], r["corpus_version"])
-            for r, v in zip(rows, vectors, strict=True)
-        ]
-    )
+    texts = [_embedding_text(r["section_title"], r["text"]) for r in rows]
+    vectors = await asyncio.to_thread(embedder.embed, texts)
+    records = [
+        VectorRecord(r["chunk_id"], v, r["doc_id"], r["section"], r["corpus_version"])
+        for r, v in zip(rows, vectors, strict=True)
+    ]
+    await asyncio.to_thread(store.upsert, records)
     return len(rows)
 
 
@@ -140,9 +145,12 @@ class HybridRetriever:
         return cosine(va, vb) if va is not None and vb is not None else 0.0
 
     async def search(self, question: str, k: int = 5) -> list[Retrieved]:
-        dense, keyword = self.dense(question), await self.keyword(question)
+        # The two searches at once: the vector one in a thread (blocking clients).
+        dense, keyword = await asyncio.gather(
+            asyncio.to_thread(self.dense, question), self.keyword(question)
+        )
         fused = reciprocal_rank_fusion([dense, keyword])
-        chosen = mmr_select(fused, self._similarity, k)
+        chosen = await asyncio.to_thread(mmr_select, fused, self._similarity, k)
         scores = dict(fused)
         rows = await self._rows(chosen)
         return [

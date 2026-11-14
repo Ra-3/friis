@@ -40,6 +40,7 @@ class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: float = 0.0
+    llm_ms: float = 0.0  # time spent waiting for the model, all calls (Task 29)
     # model -> {"calls", "input_tokens", "output_tokens", "cost_usd"}, for the metrics
     by_model: dict[str, dict[str, float]] = field(default_factory=dict)
 
@@ -50,9 +51,17 @@ class Usage:
         if self.cost_usd >= self.max_cost_usd:
             raise BudgetExceeded(f"cost cap of ${self.max_cost_usd} reached")
 
-    def record(self, model: str, input_tokens: int, output_tokens: int, cached: int = 0) -> float:
+    def record(
+        self,
+        model: str,
+        input_tokens: int,
+        output_tokens: int,
+        cached: int = 0,
+        latency_ms: float = 0.0,
+    ) -> float:
         spent = cost_usd(model, input_tokens, output_tokens, cached)
         self.calls += 1
+        self.llm_ms += latency_ms
         self.input_tokens += input_tokens
         self.output_tokens += output_tokens
         self.cost_usd = round(self.cost_usd + spent, 8)

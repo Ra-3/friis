@@ -1,0 +1,673 @@
+/*
+ * FRIIS web client.
+ *
+ * One idea carries the design: an answer is a filed sheet. Its coloured spine and top
+ * line say who decides (FRIIS answered, a person has it, or it was refused), and its
+ * sources sit in the margin beside the text, the way a policy clause carries its
+ * reference. Everything around the sheet stays quiet.
+ *
+ * Text is Source Serif 4 where FRIIS speaks (answers, clauses, headings) and Public
+ * Sans for the controls and data around it.
+ */
+
+:root {
+  --paper: #f5f8f7;
+  --sheet: #ffffff;
+  --ink: #17211f;
+  --ink-soft: #55635f;
+  --rule: #d2dcd8;
+  --ledger: #0f5257;
+  --on-ledger: #ffffff;
+  --answered: #1f6f4a;
+  --person: #96600d;
+  --refused: #9a2b2b;
+  --wash-answered: #e6f2ec;
+  --wash-person: #f8efdc;
+  --wash-refused: #f8e7e6;
+  --focus: #1b6fd1;
+
+  --serif: "Source Serif 4 Variable", "Source Serif 4", Georgia, serif;
+  --sans: "Public Sans Variable", "Public Sans", system-ui, sans-serif;
+
+  --step--1: 0.8125rem;
+  --step-0: 1rem;
+  --step-1: 1.1875rem;
+  --step-2: 1.5rem;
+  --step-3: 2rem;
+  --measure: 68ch;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0f1514;
+    --sheet: #17201f;
+    --ink: #e6efec;
+    --ink-soft: #a3b3af;
+    --rule: #2d3b38;
+    --ledger: #7fcfcb;
+    --on-ledger: #0b1413;
+    --answered: #74d3a6;
+    --person: #e8b65f;
+    --refused: #f29b99;
+    --wash-answered: #17302a;
+    --wash-person: #33290f;
+    --wash-refused: #391c1c;
+    --focus: #8fc1ff;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: var(--step-0);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+h1 {
+  font-family: var(--serif);
+  font-size: var(--step-3);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  max-width: 22ch;
+}
+
+h2 {
+  font-size: var(--step-1);
+  font-weight: 600;
+}
+
+h3 {
+  font-size: var(--step--1);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+a {
+  color: var(--ledger);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.quiet {
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+
+/* ---- Shell: a rail of navigation beside the working column ------------------------- */
+
+.shell {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.rail {
+  padding: 2rem 1.5rem;
+  border-right: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.rail__name {
+  font-family: var(--serif);
+  font-size: var(--step-2);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.rail__what {
+  margin-top: -1.25rem;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.rail nav ul {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.rail nav a {
+  display: block;
+  padding: 0.4rem 0.6rem;
+  margin-left: -0.6rem;
+  border-left: 3px solid transparent;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.rail nav a:hover {
+  border-left-color: var(--rule);
+}
+
+.rail nav a[aria-current="page"] {
+  border-left-color: var(--ledger);
+  font-weight: 600;
+}
+
+.rail__role {
+  margin-top: auto;
+  display: grid;
+  gap: 0.35rem;
+}
+
+label {
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+select,
+textarea {
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--sheet);
+  color: var(--ink);
+  font: inherit;
+}
+
+textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+
+main {
+  padding: 3rem clamp(1.25rem, 4vw, 4rem) 5rem;
+}
+
+.view {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 68rem;
+}
+
+.lede {
+  max-width: var(--measure);
+  color: var(--ink-soft);
+}
+
+/* ---- Asking ------------------------------------------------------------------------ */
+
+.composer {
+  display: grid;
+  gap: 0.5rem;
+  max-width: var(--measure);
+}
+
+.composer__actions,
+.decision__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.button {
+  padding: 0.6rem 1.15rem;
+  border: 1px solid var(--ledger);
+  border-radius: 4px;
+  background: var(--ledger);
+  color: var(--on-ledger);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button--plain {
+  background: transparent;
+  color: var(--ledger);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ledger);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.examples {
+  display: grid;
+  gap: 0.6rem;
+  max-width: var(--measure);
+}
+
+.examples ul {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.examples .link {
+  font-family: var(--serif);
+  font-size: var(--step-1);
+  line-height: 1.35;
+}
+
+/* The steps of a run are a real sequence, so they are numbered. */
+.trail {
+  counter-reset: step;
+  display: grid;
+  gap: 0.3rem;
+  max-width: var(--measure);
+  color: var(--ink-soft);
+}
+
+.trail li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 1.75rem 1fr;
+}
+
+.trail li::before {
+  content: counter(step);
+  font-weight: 600;
+}
+
+.trail__waiting {
+  color: var(--ink);
+}
+
+.problem {
+  max-width: var(--measure);
+  padding: 0.8rem 1rem;
+  border-left: 4px solid var(--refused);
+  background: var(--wash-refused);
+}
+
+/* ---- The answer sheet: the one loud thing ------------------------------------------ */
+
+.sheet {
+  --state: var(--answered);
+  --wash: var(--wash-answered);
+  border: 1px solid var(--rule);
+  border-left: 0.5rem solid var(--state);
+  background: var(--sheet);
+}
+
+.sheet--person {
+  --state: var(--person);
+  --wash: var(--wash-person);
+}
+
+.sheet--refused {
+  --state: var(--refused);
+  --wash: var(--wash-refused);
+}
+
+.sheet__state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1.25rem;
+  padding: 0.85rem 1.5rem;
+  background: var(--wash);
+}
+
+.sheet__state-title {
+  font-family: var(--serif);
+  font-size: var(--step-2);
+  font-weight: 600;
+  color: var(--state);
+}
+
+.sheet__ticket {
+  font-size: var(--step--1);
+  overflow-wrap: anywhere;
+}
+
+.sheet__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17rem;
+}
+
+.sheet__answer {
+  display: grid;
+  gap: 0.8rem;
+  align-content: start;
+  padding: 1.5rem;
+  font-family: var(--serif);
+  font-size: var(--step-1);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.sheet__question {
+  font-family: var(--sans);
+  font-size: var(--step-0);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.sheet__why {
+  display: grid;
+  gap: 0.4rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--rule);
+  font-family: var(--sans);
+  font-size: var(--step-0);
+}
+
+.sheet__why ul,
+.ticket ul {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.sheet__trigger {
+  display: inline-block;
+  min-width: 2.25rem;
+  font-weight: 700;
+  color: var(--person);
+}
+
+.sheet__sources {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+  padding: 1.5rem 1.25rem;
+  border-left: 1px solid var(--rule);
+  font-size: var(--step--1);
+}
+
+.sheet__sources ul {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.sheet__sources li {
+  font-size: var(--step-0);
+  font-weight: 600;
+}
+
+.sheet__sources li .quiet {
+  font-weight: 400;
+}
+
+.sheet__facts {
+  display: grid;
+  gap: 0.6rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--rule);
+}
+
+.sheet__facts dt {
+  color: var(--ink-soft);
+}
+
+.sheet__facts dd {
+  font-size: var(--step-0);
+}
+
+.earlier {
+  display: grid;
+  gap: 0.75rem;
+  max-width: var(--measure);
+}
+
+.earlier ul {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.earlier__item {
+  padding-left: 0.9rem;
+  border-left: 3px solid var(--answered);
+}
+
+.earlier__item--person {
+  border-left-color: var(--person);
+}
+
+.earlier__item--refused {
+  border-left-color: var(--refused);
+}
+
+.earlier__question {
+  font-weight: 600;
+}
+
+/* ---- Sign-off queue ---------------------------------------------------------------- */
+
+.queue {
+  display: grid;
+  grid-template-columns: 20rem minmax(0, 1fr);
+  gap: 2rem;
+  align-items: start;
+}
+
+.queue__list {
+  display: grid;
+  border-top: 1px solid var(--rule);
+}
+
+.queue__item {
+  display: grid;
+  gap: 0.2rem;
+  width: 100%;
+  padding: 0.8rem 0.75rem;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-left: 4px solid var(--person);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.queue__item--approved {
+  border-left-color: var(--answered);
+}
+
+.queue__item--rejected {
+  border-left-color: var(--refused);
+}
+
+.queue__item[aria-current="true"] {
+  background: var(--sheet);
+}
+
+.queue__question {
+  font-weight: 600;
+}
+
+.ticket {
+  display: grid;
+  gap: 1.5rem;
+  padding: 1.5rem;
+  border: 1px solid var(--rule);
+  background: var(--sheet);
+}
+
+.ticket section {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.ticket__head h2 {
+  font-family: var(--serif);
+  font-size: var(--step-2);
+  line-height: 1.25;
+}
+
+.ticket ol {
+  display: grid;
+  gap: 0.3rem;
+  padding-left: 1.4rem;
+  list-style: decimal;
+}
+
+.ticket__turns li .quiet {
+  display: block;
+}
+
+.ticket__clauses p,
+.ticket section > p {
+  font-family: var(--serif);
+  max-width: var(--measure);
+}
+
+.ticket__pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.rows__scroll {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+  font-size: var(--step--1);
+}
+
+th,
+td {
+  padding: 0.35rem 0.75rem 0.35rem 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+thead th {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.decision {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 1.25rem;
+  border-top: 2px solid var(--ink);
+}
+
+/* ---- Status ------------------------------------------------------------------------ */
+
+.status {
+  padding: 0.75rem 1rem;
+  border-left: 4px solid var(--answered);
+  background: var(--wash-answered);
+  font-weight: 600;
+  max-width: var(--measure);
+}
+
+.status--not_ready {
+  border-left-color: var(--refused);
+  background: var(--wash-refused);
+}
+
+.checks {
+  font-size: var(--step-0);
+}
+
+.checks tbody th {
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.address {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* ---- Small screens: the rail becomes a header, the margin moves below --------------- */
+
+@media (max-width: 56rem) {
+  .shell {
+    grid-template-columns: 1fr;
+  }
+
+  .rail {
+    padding: 1rem 1.25rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--rule);
+    gap: 0.75rem;
+  }
+
+  .rail__what {
+    margin-top: -0.75rem;
+  }
+
+  .rail nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+  }
+
+  .rail nav a {
+    margin-left: 0;
+    padding: 0.25rem 0;
+    border-left: 0;
+    border-bottom: 3px solid transparent;
+  }
+
+  .rail nav a[aria-current="page"] {
+    border-bottom-color: var(--ledger);
+  }
+
+  .rail__role {
+    margin-top: 0;
+    max-width: 20rem;
+  }
+
+  main {
+    padding-top: 1.75rem;
+  }
+
+  h1 {
+    font-size: var(--step-2);
+  }
+
+  .sheet__body,
+  .queue,
+  .ticket__pair {
+    grid-template-columns: 1fr;
+  }
+
+  .sheet__sources {
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+  }
+}

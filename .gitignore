@@ -18,6 +18,8 @@ coverage.xml
 report.xml
 .neon
 node_modules/
+# The web client's build output (frontend/: npm run build).
+frontend/dist/
 
 # Evaluation: cached observations (reports in eval/reports/ are committed evidence).
 eval/.cache/

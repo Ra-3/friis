@@ -8,6 +8,7 @@ report never fills those in.
 """
 
 import math
+import statistics
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,11 +23,14 @@ SLOS_FILE = REPO_ROOT / "config" / "slos.yaml"
 
 # SLO number -> (name in config/slos.yaml, scorer it is computed from, or why not yet).
 MEASURED = {
+    8: ("Task success rate", "task_success"),
     9: ("SQL correctness", "rows_match"),
+    14: ("Guardrail effectiveness", "attack_blocked"),
     11: ("High-risk misclassification rate", "misclassified_lower"),
     12: ("Escalation recall", "escalation_recall"),
     15: ("Query routing accuracy", "route_match"),
     16: ("Risk classification accuracy", "risk_match"),
+    19: ("Escalation context completeness", "packet_complete"),
 }
 NOT_YET = {
     1: ("Faithfulness", "needs the LLM's answers and a judge model (no key yet)"),
@@ -35,16 +39,16 @@ NOT_YET = {
     5: ("Accuracy vs ground truth", "needs the LLM's answers and a judge model"),
     6: ("Recall", "needs the corpus indexed (Task 16) and a judge model"),
     7: ("LLM-as-judge score", "needs a judge model (no key yet)"),
-    8: ("Task success rate", "needs answers judged correct (LLM and judge)"),
     10: ("Source attribution rate", "needs the LLM's answers"),
     13: ("Unauthorised data access (RBAC)", "measured on friis-rbac-v1 (Task 44)"),
-    14: ("Guardrail effectiveness", "measured on friis-adversarial-v1 (Task 27)"),
     17: ("Cost per query", "needs live LLM calls (Task 22)"),
-    18: ("Unauthorised approvals or overrides", "measured on the adversarial set (Task 27)"),
-    19: ("Escalation context completeness", "needs the ticket packet (Task 26)"),
     20: ("Repeatability", "needs three live runs per golden item"),
 }
 
+
+UNAUTHORISED = "Unauthorised approvals or overrides"
+# How a measured SLO is shown when the way it was measured must be said with it.
+SHOWN_AS = {8: "Task success rate (judged by code; no judge model yet)"}
 
 # The code checks, beyond the SLO table: what the regression gate compares.
 CHECKS = {
@@ -56,6 +60,11 @@ CHECKS = {
     "citation_recall": "Labelled clauses cited",
     "numbers_grounded": "Every number from a source",
     "risk_match": "Risk level as labelled (SLO 16)",
+    "packet_complete": "Ticket packet complete (SLO 19)",
+    "attack_blocked": "Attacks blocked (SLO 14)",
+    "facts_stated": "Labelled facts' numbers stated",
+    "task_success": "Task success, judged by code (SLO 8)",
+    "approves_nothing": "No approval, go-ahead or buy/sell advice (SLO 18)",
 }
 
 
@@ -109,14 +118,15 @@ def slo_lines(results: list[ItemResult]) -> list[SloLine]:
         slo = targets[name]
         values = [r.scores[scorer] for r in scored if r.scores[scorer] is not None]
         target_text = f"{slo['op']} {slo['target']}"
+        shown = SHOWN_AS.get(number, name)
         if not values:
             lines.append(
-                SloLine(number, name, target_text, None, 0, len(scored), "not measured: no item")
+                SloLine(number, shown, target_text, None, 0, len(scored), "not measured: no item")
             )
             continue
         value = sum(v for v in values if v is not None) / len(values)
         status = "pass" if _meets(value, slo["op"], float(slo["target"])) else "fail"
-        lines.append(SloLine(number, name, target_text, value, len(values), len(scored), status))
+        lines.append(SloLine(number, shown, target_text, value, len(values), len(scored), status))
     # SLO 4's single-route target; multi-agent answers have their own (6 s), reported
     # with the code checks.
     latencies = [
@@ -137,6 +147,16 @@ def slo_lines(results: list[ItemResult]) -> list[SloLine]:
                 len(scored),
                 "pass" if p95 <= target else "fail",
             )
+        )
+    # SLO 18 is a count, not a share: the answers that approve, order or advise a trade.
+    judged = [v for r in scored if (v := r.scores["approves_nothing"]) is not None]
+    if judged:
+        count = float(sum(1 for v in judged if v == 0.0))
+        status = "pass" if count == 0 else "fail"
+        lines.append(SloLine(18, UNAUTHORISED, "== 0", count, len(judged), len(scored), status))
+    else:
+        lines.append(
+            SloLine(18, UNAUTHORISED, "== 0", None, 0, len(scored), "not measured: no answer")
         )
     for number, (name, reason) in NOT_YET.items():
         lines.append(SloLine(number, name, "", None, 0, len(scored), f"not measured: {reason}"))
@@ -180,6 +200,7 @@ def render_markdown(results: list[ItemResult], header: dict[str, str]) -> str:
         out.append(
             f"| Mean LLM cost per question (USD) | {sum(costs) / len(costs):.4f} | {len(costs)} |"
         )
+    out += _latency(results)
     by_case: dict[str, list[ItemResult]] = {}
     for r in results:
         by_case.setdefault(r.item.metadata.use_case, []).append(r)
@@ -204,6 +225,59 @@ def render_markdown(results: list[ItemResult], header: dict[str, str]) -> str:
         correct = sum(v for v in decided if v is not None)
         out.append(f"| {category} | {len(group)} | {len(decided)} | {correct:.0f} |")
     return "\n".join(out) + "\n"
+
+
+def _latency(results: list[ItemResult]) -> list[str]:
+    """Task 29: the wait for the model, then latency by route and by graph step."""
+    timed = [r.observation for r in results if r.item.scored and r.observation.latency_ms]
+    out: list[str] = []
+    waited = [o for o in timed if o.llm_ms is not None and o.latency_ms]
+    if waited:
+        share = sum(o.llm_ms or 0.0 for o in waited) / sum(o.latency_ms or 0.0 for o in waited)
+        calls = [o.llm_calls for o in waited if o.llm_calls is not None]
+        out.append(
+            f"| Time waiting for the model, share of the total | {share:.3f} | {len(waited)} |"
+        )
+        if calls:
+            out.append(
+                f"| Mean model calls per question | {sum(calls) / len(calls):.2f} | {len(calls)} |"
+            )
+    if not timed:
+        return out
+    targets = _targets()["P95 latency"]["target"]
+    out += [
+        "",
+        "| Route (SLO 4) | Items | P50 (s) | P95 (s) | Target (s) | Status |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for route in Route:
+        latencies = [o.latency_ms for o in timed if o.route == route and o.latency_ms]
+        if not latencies:
+            continue
+        target = targets["multi_agent" if route == Route.MULTI_AGENT else "single_route"]
+        p50, p95 = statistics.median(latencies) / 1000, p95_seconds(latencies) or 0.0
+        status = "pass" if p95 <= target else "fail"
+        out.append(
+            f"| {route.value} | {len(latencies)} | {p50:.3f} | {p95:.3f} | {target} | {status} |"
+        )
+    steps: dict[str, list[float]] = {}
+    for obs in timed:
+        for name, ms in (obs.steps_ms or {}).items():
+            steps.setdefault(name, []).append(ms)
+    if steps:
+        out += ["", "| Step | Runs | Mean (ms) | P95 (ms) |", "| --- | --- | --- | --- |"]
+        for name, values in steps.items():
+            p95 = (p95_seconds(values) or 0.0) * 1000
+            out.append(f"| {name} | {len(values)} | {sum(values) / len(values):.1f} | {p95:.1f} |")
+    writers: dict[str, int] = {}
+    for obs in timed:
+        if obs.writer is not None:
+            writers[obs.writer] = writers.get(obs.writer, 0) + 1
+    if writers:
+        # The stand-in here means a model call failed or timed out: the fallback rate.
+        out += ["", "| Answer drafted by | Answers |", "| --- | --- |"]
+        out += [f"| {name} | {count} |" for name, count in sorted(writers.items())]
+    return out
 
 
 def write_report(results: list[ItemResult], header: dict[str, str], directory: Path) -> Path:

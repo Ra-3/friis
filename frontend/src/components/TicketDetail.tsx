@@ -1,0 +1,244 @@
+import { type FormEvent, useState } from "react";
+
+import { ApiProblem } from "../api/client";
+import type { DecisionRequest, EscalationTicket } from "../api/types";
+
+/** The parts of a ticket's context packet this screen shows (escalation/packet.py). */
+interface Packet {
+  question?: string;
+  conversation?: { speaker: string; text: string }[];
+  clauses?: { citation: string; title: string; page: number | null; text: string }[];
+  sql_results?: { template: string; table: string; row_count: number; rows: Record<string, unknown>[] }[];
+  risk_tier?: { level: string | null; basis: string };
+  confidence?: number;
+  reasoning_trace?: ({ step: string } & Record<string, unknown>)[];
+  missing?: string[];
+  draft?: string;
+}
+
+interface Fired {
+  id: string;
+  why: string;
+  goes_to: string;
+  source: string;
+}
+
+function fired(packet: Packet): Fired[] {
+  const last = packet.reasoning_trace?.at(-1);
+  const hits = last?.step === "triggers" ? last.fired : [];
+  return Array.isArray(hits) ? hits.filter((hit): hit is Fired => typeof hit === "object" && hit !== null) : [];
+}
+
+function stepText(step: { step: string } & Record<string, unknown>): string {
+  const details = Object.entries(step)
+    .filter(([key, value]) => key !== "step" && key !== "fired" && value !== null)
+    .map(([key, value]) => `${key.replaceAll("_", " ")}: ${String(value)}`);
+  return details.length ? `${step.step} (${details.join(", ")})` : step.step;
+}
+
+interface Props {
+  ticket: EscalationTicket;
+  onDecide: (decision: DecisionRequest) => Promise<void>;
+}
+
+/** Everything a reviewer needs to decide one ticket, then the decision itself. */
+export function TicketDetail({ ticket, onDecide }: Props) {
+  const packet = ticket.context as Packet;
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const reasons = fired(packet);
+
+  async function decide(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const outcome = submitter?.value === "approved" ? "approved" : "rejected";
+    setSaving(true);
+    setProblem(null);
+    try {
+      await onDecide({ outcome, note: note.trim() });
+    } catch (caught) {
+      setProblem(caught instanceof ApiProblem ? caught.message : "The decision was not recorded.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <article className="ticket" aria-label={`Ticket ${ticket.ticket_id}`}>
+      <header className="ticket__head">
+        <h2>{packet.question ?? "Question not recorded"}</h2>
+        <p className="quiet">
+          Sent to {ticket.assigned_to} on {new Date(ticket.created_at).toLocaleString()}. Ticket{" "}
+          {ticket.ticket_id}
+        </p>
+      </header>
+
+      <section>
+        <h3>Why it was sent to a person</h3>
+        {reasons.length > 0 ? (
+          <ul>
+            {reasons.map((reason) => (
+              <li key={reason.id}>
+                <span className="sheet__trigger">{reason.id}</span>
+                {reason.why} <span className="quiet">({reason.source})</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>{ticket.triggers.join(", ")}</p>
+        )}
+        {(packet.missing ?? []).length > 0 && (
+          <p>
+            Could not be established: {(packet.missing ?? []).join("; ")}.
+          </p>
+        )}
+      </section>
+
+      <section>
+        <h3>The conversation</h3>
+        <ol className="ticket__turns">
+          {(packet.conversation ?? []).map((turn, index) => (
+            <li key={index}>
+              <span className="quiet">{turn.speaker === "user" ? "Asked" : "FRIIS replied"}</span>
+              {turn.text}
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section>
+        <h3>Policy clauses quoted</h3>
+        {(packet.clauses ?? []).length === 0 ? (
+          <p className="quiet">None.</p>
+        ) : (
+          <ul className="ticket__clauses">
+            {(packet.clauses ?? []).map((clause, index) => (
+              <li key={`${clause.citation}-${index}`}>
+                <strong>{clause.citation}</strong>
+                {clause.page != null && <span className="quiet">, page {clause.page}</span>}
+                <p>{clause.text}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section>
+        <h3>Data read</h3>
+        {(packet.sql_results ?? []).length === 0 ? (
+          <p className="quiet">None.</p>
+        ) : (
+          (packet.sql_results ?? []).map((result) => <Rows key={result.template} result={result} />)
+        )}
+      </section>
+
+      <section className="ticket__pair">
+        <div>
+          <h3>Risk tier</h3>
+          <p>
+            {packet.risk_tier?.level ?? "Not assessed"}
+            <span className="quiet"> ({packet.risk_tier?.basis ?? "no basis recorded"})</span>
+          </p>
+        </div>
+        <div>
+          <h3>Confidence</h3>
+          <p>{packet.confidence?.toFixed(2) ?? "Not recorded"} of 1.00</p>
+        </div>
+      </section>
+
+      <section>
+        <h3>How FRIIS got here</h3>
+        <ol>
+          {(packet.reasoning_trace ?? []).map((step, index) => (
+            <li key={index}>{stepText(step)}</li>
+          ))}
+        </ol>
+      </section>
+
+      {packet.draft && (
+        <section>
+          <h3>What FRIIS drafted</h3>
+          {packet.draft.split("\n").map((line, index) => (
+            <p key={index}>{line}</p>
+          ))}
+        </section>
+      )}
+
+      {ticket.status === "pending" ? (
+        <form className="decision" onSubmit={decide}>
+          <h3>Your decision</h3>
+          <label htmlFor="note">Note for the record</label>
+          <textarea
+            id="note"
+            rows={3}
+            maxLength={2000}
+            value={note}
+            onChange={(change) => setNote(change.target.value)}
+          />
+          {problem && (
+            <p className="problem" role="alert">
+              {problem}
+            </p>
+          )}
+          <div className="decision__actions">
+            <button type="submit" className="button" value="approved" disabled={saving || note.trim().length < 3}>
+              Approve
+            </button>
+            <button
+              type="submit"
+              className="button button--plain"
+              value="rejected"
+              disabled={saving || note.trim().length < 3}
+            >
+              Reject
+            </button>
+            <span className="quiet">The decision is final and recorded once.</span>
+          </div>
+        </form>
+      ) : (
+        <section>
+          <h3>Decision</h3>
+          <p>
+            {ticket.status === "approved" ? "Approved" : "Rejected"} by {ticket.decision?.decided_by.replaceAll("_", " ")}
+            {ticket.decision && <> on {new Date(ticket.decision.decided_at).toLocaleString()}</>}.
+          </p>
+          <p>{ticket.decision?.note}</p>
+        </section>
+      )}
+    </article>
+  );
+}
+
+function Rows({ result }: { result: NonNullable<Packet["sql_results"]>[number] }) {
+  const columns = Object.keys(result.rows[0] ?? {});
+  return (
+    <div className="rows">
+      <p className="quiet">
+        {result.table}: {result.rows.length} of {result.row_count} rows
+      </p>
+      <div className="rows__scroll">
+        <table>
+          <thead>
+            <tr>
+              {columns.map((column) => (
+                <th key={column} scope="col">
+                  {column.replaceAll("_", " ")}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {result.rows.map((row, index) => (
+              <tr key={index}>
+                {columns.map((column) => (
+                  <td key={column}>{String(row[column] ?? "")}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

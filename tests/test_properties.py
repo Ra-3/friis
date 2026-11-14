@@ -115,7 +115,8 @@ PHRASES = [
     "hello",
 ]
 questions = st.lists(st.sampled_from(PHRASES), min_size=1, max_size=4).map(" and ".join)
-model_routes = st.none() | st.sampled_from(list(Route))
+# The routes A2 can label; "refused" is the input guardrail's, set before A2 runs.
+model_routes = st.none() | st.sampled_from(sorted(STRICTNESS))
 
 
 @given(questions, model_routes)

@@ -18,7 +18,7 @@ from typing import Any, Protocol
 
 import httpx
 
-from friis.llm.endpoint import OPENAI_URL, endpoint_from_environment
+from friis.llm.endpoint import KEEP_ALIVE_S, OPENAI_URL, endpoint_from_environment
 from friis.llm.usage import Usage, current_usage
 from friis.prompts import PromptTemplate
 
@@ -138,7 +138,10 @@ class OpenAIClient:
         self.model = model
         self._send_as = deployment or model
         self._client = httpx.AsyncClient(
-            base_url=base_url, headers={"Authorization": f"Bearer {api_key}"}, timeout=30
+            base_url=base_url,
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=30,
+            limits=httpx.Limits(keepalive_expiry=KEEP_ALIVE_S),
         )
 
     async def complete(
@@ -170,17 +173,22 @@ class OpenAIClient:
             data = json.loads(text)
         except (httpx.HTTPError, ValueError, KeyError) as exc:
             raise LLMUnavailable(f"{self.model}: {type(exc).__name__}") from None
+        latency_ms = (time.perf_counter() - started) * 1000
         tokens = body.get("usage", {})
         cached = tokens.get("input_tokens_details", {}).get("cached_tokens", 0)
         usage.record(
-            self.model, tokens.get("input_tokens", 0), tokens.get("output_tokens", 0), cached
+            self.model,
+            tokens.get("input_tokens", 0),
+            tokens.get("output_tokens", 0),
+            cached,
+            latency_ms=latency_ms,
         )
         return LLMReply(
             data,
             self.model,
             tokens.get("input_tokens", 0),
             tokens.get("output_tokens", 0),
-            (time.perf_counter() - started) * 1000,
+            latency_ms,
         )
 
 

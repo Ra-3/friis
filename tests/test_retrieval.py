@@ -4,9 +4,13 @@ The dense half uses the hashing stand-in and the in-memory store (no key, no
 network); the keyword half and the chunks run on a real PostgreSQL.
 """
 
+import asyncio
 import importlib.util
 import json
+import math
+import random
 import re
+import time
 from pathlib import Path
 
 import psycopg
@@ -110,6 +114,37 @@ def test_the_in_memory_store_ranks_by_similarity_then_id_and_drops_a_corpus():
     assert isinstance(store_from_environment(), InMemoryVectorStore)  # no Astra keys in tests
 
 
+def test_the_store_ranks_exactly_as_plain_cosine_similarity_does():
+    """The store searches with one matrix product (Task 29); the ranking must not change."""
+    rng = random.Random(7)
+    vectors = {f"c{i:03d}": [rng.uniform(-1, 1) for _ in range(64)] for i in range(200)}
+    vectors["zero"] = [0.0] * 64  # a vector with no direction is similar to nothing
+    store = InMemoryVectorStore()
+    store.upsert([VectorRecord(c, v, "FRIIS-DOC-001", "1", "v1") for c, v in vectors.items()])
+    query = [rng.uniform(-1, 1) for _ in range(64)]
+
+    def plain(a: list[float], b: list[float]) -> float:
+        dot = sum(x * y for x, y in zip(a, b, strict=True))
+        norms = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
+        return dot / norms if norms else 0.0
+
+    expected = sorted(
+        ((c, round(plain(query, v), 10)) for c, v in vectors.items()),
+        key=lambda item: (-item[1], item[0]),
+    )[:20]
+    found = store.search(query, 20)
+    assert [c for c, _ in found] == [c for c, _ in expected]
+    assert all(
+        got == pytest.approx(want, abs=1e-9)
+        for (_, got), (_, want) in zip(found, expected, strict=True)
+    )
+    assert store.search([0.0] * 64, 3) == [("c000", 0.0), ("c001", 0.0), ("c002", 0.0)]
+    assert cosine(query, vectors["c000"]) == pytest.approx(plain(query, vectors["c000"]))
+    store.upsert([VectorRecord("new", query, "FRIIS-DOC-001", "1", "v1")])
+    assert store.search(query, 1) == [("new", 1.0)]  # a later upsert is searched too
+    assert store.delete_corpus("v1") == 202 and store.search(query, 5) == []
+
+
 # ---- Hybrid search on PostgreSQL ----------------------------------------------------------
 
 
@@ -143,6 +178,42 @@ async def test_hybrid_search_finds_the_clause_and_brings_its_section(chunked_dat
         assert [h.chunk_id for h in again] == [h.chunk_id for h in issuer]  # repeatable (SLO 20)
     finally:
         await pool.close()
+
+
+class SlowEmbedder(HashingEmbedder):
+    """An embedding service that takes a while, as a real one does over the network."""
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        time.sleep(0.2)
+        return super().embed(texts)
+
+
+@pytest.mark.anyio
+async def test_a_slow_embedding_call_does_not_stall_other_requests(chunked_database):
+    """Found on the first live run: the embedding call is a blocking HTTP request, and
+    it ran on the event loop, so every other question waited (and timed out) behind it."""
+    pool = make_pool(Settings(_env_file=None, database_url=chunked_database))
+    await pool.open(wait=True)
+    beats = 0
+
+    async def heartbeat() -> None:
+        nonlocal beats
+        while True:
+            await asyncio.sleep(0.01)
+            beats += 1
+
+    other = asyncio.create_task(heartbeat())
+    try:
+        store, embedder = InMemoryVectorStore(), SlowEmbedder()
+        await build_index(pool, store, embedder)  # 0.2 s in the embedder
+        while_indexing, beats = beats, 0
+        await HybridRetriever(pool, store, embedder).search("single issuer limit")  # 0.2 s
+        while_searching = beats
+    finally:
+        other.cancel()
+        await pool.close()
+    # 0.2 s is 20 beats when nothing blocks; a blocked loop gives none.
+    assert while_indexing >= 10 and while_searching >= 10
 
 
 def test_the_command_line_ingests_and_validates(chunked_database, monkeypatch, tmp_path, capsys):

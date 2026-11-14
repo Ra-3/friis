@@ -60,7 +60,33 @@ def test_a_question_fails_closed_without_its_database_and_opens_a_ticket(client)
         "the policy documents are not indexed",
         "the database is not connected",
     ]
-    assert context["trace"][0] == "classify" and context["trace"][-1] == "triggers"
+    steps = [step["step"] for step in context["reasoning_trace"]]
+    assert steps[0] == "routed" and steps[-1] == "triggers"
+
+
+def test_the_react_client_may_call_the_api_from_its_dev_server_by_default(client):
+    """Task 30: the browser asks first (a CORS preflight) before a POST with the role header."""
+
+    def preflight(origin: str):
+        return client.options(
+            f"{V1}/queries/stream",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type,x-friis-role",
+            },
+        )
+
+    allowed = preflight("http://localhost:5173")  # Vite's dev server
+    assert allowed.status_code == 200
+    assert allowed.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert "x-friis-role" in allowed.headers["access-control-allow-headers"].lower()
+    # Any other site is refused, the old Streamlit port included: origins are named
+    # one by one in FRIIS_CORS_ORIGINS, never "*".
+    for origin in ("http://localhost:8501", "https://example.com"):
+        refused = preflight(origin)
+        assert refused.status_code == 400
+        assert "access-control-allow-origin" not in refused.headers
 
 
 def test_validation_errors_are_problem_json(client):

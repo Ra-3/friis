@@ -60,7 +60,7 @@ Today FRIIS is a working FastAPI service with deterministic domain code behind i
 | `guardrails/numbers.py` | Domain | Finds numbers in a draft that no source or tool result contains | Built | `test_numbers.py` |
 | `schemas.py` | Shared | Pydantic models: requests, responses, tickets, roles, routes, problem details | Live | throughout |
 | `settings.py` | Shared | `Settings` from `FRIIS_*` environment variables and `.env` | Live | throughout |
-| `ui/app.py` | Client | Streamlit chat calling `POST /api/v1/queries` | Live | none |
+| `frontend/` | Client | React web client: ask screen (streams `POST /api/v1/queries/stream`), sign-off queue, status page; types generated from `docs/openapi.json` | Live | `frontend/src/**/*.test.ts(x)` (Vitest) |
 
 `agents/__init__.py`, `orchestration/__init__.py`, `observability/`, `guardrails/__init__.py` and `retrieval/__init__.py` hold only docstrings that describe what each package will own.
 

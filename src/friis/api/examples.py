@@ -147,16 +147,44 @@ PENDING_TICKET: Example = {
         "request_id": "6b1e9f0a2c3d",
         "route": "hybrid",
         "use_case": "UC-03",
-        "decided_by": "model",
+        "decided_by": "rule",
+        # The six parts of the context packet (SLO 19). With no database there are no
+        # clauses and no rows to show, and `missing` says why.
+        "conversation": [{"speaker": "user", "text": QUESTION}],
+        "clauses": [],
+        "sql_results": [],
+        "risk_tier": {
+            "level": None,
+            "basis": "not assessed: this answer needed no risk assessment",
+        },
+        "confidence": 0.0,
+        "reasoning_trace": [
+            {"step": "routed", "route": "hybrid", "risk_level": None, "decided_by": "rule"},
+            {"step": "evidence", "agent": "A3", "items": 0},
+            {"step": "evidence", "agent": "A4", "items": 0},
+            {"step": "evidence", "agent": "A5", "items": 0},
+            {"step": "drafted", "attempt": 1},
+            {"step": "verified", "verdict": "pass", "confidence": 0.0},
+            {
+                "step": "triggers",
+                "fired": [
+                    {
+                        "id": "E9",
+                        "why": "required data is missing and confidence 0.00 is below 0.70",
+                        "goes_to": "Human analyst",
+                        "source": "Master brief",
+                    }
+                ],
+            },
+        ],
         "facts": {"confidence": 0.0, "missing_data": True},
         "findings": [],
         "missing": NOT_ESTABLISHED.split("; "),
+        "empty_because": {},
         "citations": [],
-        "data_provenance": [],
-        "confidence": 0.0,
         "draft": NO_DATABASE_DRAFT,
+        "draft_check": {"ungrounded": [], "forbidden": [], "unsupported": []},
         "writer": "offline-stand-in",
-        "trace": ["classify", "retrieve", "query_data", "assess", "draft", "verify", "triggers"],
     },
     "decision": None,
 }

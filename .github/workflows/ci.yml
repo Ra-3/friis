@@ -1,0 +1,140 @@
+# Every push and pull request: the same checks `make check` runs on a laptop, plus the
+# offline evaluation gates and a build of both images. Nothing here needs a secret,
+# and nothing calls the model: the offline stand-in answers (AGENTS.md).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.11.7"
+
+jobs:
+  backend:
+    name: Backend (lint, tests, security)
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.1-pg16
+        env:
+          POSTGRES_USER: friis
+          POSTGRES_PASSWORD: friis
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U friis"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # Each run creates and drops its own databases (tests/conftest.py).
+      FRIIS_TEST_DATABASE_URL: postgresql://friis:friis@localhost:5432/friis_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: make lint
+      - run: make test
+      - name: Security (our code, then every Python dependency)
+        run: |
+          uv run bandit -q -r src
+          uv run pip-audit --skip-editable --progress-spinner off
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-test-reports
+          path: |
+            report.xml
+            coverage.xml
+
+  evaluation:
+    name: Evaluation gates (golden dev split, 40 attacks)
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.1-pg16
+        env:
+          POSTGRES_USER: friis
+          POSTGRES_PASSWORD: friis
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U friis"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      FRIIS_EVAL_DATABASE_URL: postgresql://friis:friis@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: make eval
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evaluation-reports
+          path: eval/reports/
+
+  frontend:
+    name: Web client (contract types, lint, tests, build)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run check
+        working-directory: frontend
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: frontend
+
+  images:
+    name: Images build (API and web client)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: friis-api:ci
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+      - name: The API image starts, answers /health, and does not run as root
+        run: |
+          docker run -d --name friis-api -p 8000:8000 -e FRIIS_TICKET_STORE=memory friis-api:ci
+          for attempt in $(seq 1 30); do
+            curl -sf http://localhost:8000/health && break
+            sleep 1
+          done
+          curl -sf http://localhost:8000/health
+          test "$(docker exec friis-api id -u)" != "0"
+          docker rm -f friis-api
+      - name: Web client image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: frontend/Dockerfile
+          push: false
+          tags: friis-web:ci
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max

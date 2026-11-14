@@ -19,6 +19,10 @@ import os
 from dataclasses import dataclass
 
 OPENAI_URL = "https://api.openai.com/v1"
+# How long an idle connection to the model is kept. httpx's default is 5 seconds, which
+# is shorter than the pause between two questions, so every call opened a new TLS
+# connection (1.4 s from a laptop to another continent; found on the first live run).
+KEEP_ALIVE_S = 60.0
 
 
 @dataclass(frozen=True)

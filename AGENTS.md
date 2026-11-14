@@ -1,6 +1,15 @@
 # FRIIS: notes for coding agents
 
-FRIIS is an NIIT capstone (Finance Risk & Investment Intelligence System). The repo pushes to NIIT GitLab. Its owner presents it to industry reviewers and must be able to explain every line, so they review each step before it is committed.
+FRIIS is an NIIT capstone (Finance Risk & Investment Intelligence System). The repo pushes to NIIT GitLab and is moving to GitHub. Its owner presents it to industry reviewers and must be able to explain every line, so they review each step before it is committed.
+
+## Where the build stands (Nov 14, 2026)
+
+This section and the README's Status table are the shared record of progress; update both when a task changes state. Claude's own memory is private to one machine.
+
+- **Done:** Tracker Tasks 1–27 and 30.
+- **Measured, not at target:** Task 28 (task success) and Task 29 (latency). The numbers and their causes are in [eval/README.md](eval/README.md) and review-log F21–F30.
+- **Next: deployment** (Task 56). The image, the workflows and the guide are written and nothing is deployed: [ADR-009](docs/adr/ADR-009-deployment-and-vendor-neutrality.md), [deploy/README.md](deploy/README.md).
+- **Waiting for the owner:** [docs/tracker/open-items.yaml](docs/tracker/open-items.yaml) (keys, actions, decisions D1–D11).
 
 ## Course 5 requirements
 
@@ -31,13 +40,14 @@ These are binding. The verbatim list is in [README.md § Course 5 project requir
    - The tools are Yahoo Finance (benchmark returns), a calculator, and web search (Tavily or Serper with a key, otherwise DuckDuckGo).
    - News and weather tools are not adopted.
 4. **2–3 tools per agent: assignment in ADR-008.**
-   - Still to do in code (batch 2): a `tools` list per agent in `config/agents.yaml`, and a test enforcing 2–3 tools.
-   - The old A5 comment that lists `benchmark_compare` (an A4 tool) goes.
+   - Each agent's `tools` list is in `config/agents.yaml`, and a validator enforces 2–3 or none.
 5. **Agent pattern: still open.** The design is a hierarchical supervisor over fixed sequential routes, with two parallel fan-outs (A3 with A4, A5 with A6). Prototype 1 (`src/friis/orchestration/graph.py`) runs the routes sequentially; confirm the fan-outs with the mentor before adding them ([ADR-001](docs/adr/ADR-001-orchestration-framework.md), open item D1).
 
-**No LLM key until the implementation is done** (owner, Nov 12):
-- Build with recorded LLM replies, and run every part of the evaluation that needs no LLM.
-- Report TSR, grounding and faithfulness as *not measured* until a key exists. Never invent them.
+**The model key is live since Nov 13: Azure OpenAI, East US 2.**
+- **A live run costs money.** Cap it with `--budget-usd`, try a few items first with `--ids`, and reuse the cache: 120 questions cost about $0.06.
+- **Report a number only from a run, and say which.** Name the report, the model, and where it ran from: the owner's laptop is about 420 ms from the model's region, and that distance is in every live latency figure so far.
+- **SLOs 1, 2, 3, 5, 6, 7 and 10 stay *not measured*:** they need a judge model, and none is chosen (open item D3). Task success (SLO 8) is judged by code and labelled so. Never estimate a score.
+- Tests and CI never call the model: build and test the LLM path with recorded replies.
 
 ### Already met by the design
 
@@ -59,9 +69,9 @@ Check tool docstrings as each tool is built.
   - open review findings are in [docs/review-log.md](docs/review-log.md).
 - **Commits:** ask the owner before each commit and push. They approve each batch.
 - **Review findings (CR-xx):** record and reproduce them; the owner decides and makes the fixes.
-- **LLM and Langfuse keys:** the owner adds them only after the gpt-5-mini client and tracing are built.
-  - Until then, nothing may need them: `tests/test_external_services.py` checks this and blocks any outbound call.
-  - Its live placeholders (`external` marker, *to be completed*) become real tests then. They run only with `FRIIS_RUN_EXTERNAL=1`.
+- **Keys:** the model key exists (Azure OpenAI); the Astra DB, Tavily and Langfuse keys do not yet.
+  - Nothing may need a key to start or to pass its tests: `tests/test_external_services.py` checks this and blocks any outbound call.
+  - Its live tests (`external` marker) run only with `FRIIS_RUN_EXTERNAL=1`.
 - **Evaluation datasets:** build them when the owner asks; the plan is in [docs/evaluation-datasets-plan.md](docs/evaluation-datasets-plan.md).
 - **Database:** Neon, linked in `.neon` and declared in `neon.ts` (project `muddy-moon-62906269`, branch `production`, region `aws-ap-southeast-1`).
   - Set `FRIIS_DATABASE_URL` to Neon's **direct** URL (`DATABASE_URL_UNPOOLED`). Neon's pooled URL rejects the `statement_timeout` option FRIIS's pool sends, and it doesn't keep the migration runner's session lock.
@@ -82,6 +92,7 @@ Check tool docstrings as each tool is built.
   - **Retrieval:** `python -m friis.retrieval ingest | validate`.
     - Chunks live in PostgreSQL. Vectors go to Astra DB with `ASTRA_DB_*` set, otherwise they're built in memory.
     - Embeddings use the offline hashing stand-in until a model key is set (see Agent graph). Label any number measured with it as a stand-in.
+    - With a model key and no Astra DB, each process embeds all 374 chunks before its first search: about 40 s from the laptop. The API does it in the background at startup. An embedding failure is missing data (E9), never a crash.
     - The corpus version hashes the PDFs, not the parser: after a change to `retrieval/ingest.py`, re-ingest every database that holds chunks.
   - **Golden set:** `eval/golden_v1.jsonl` is generated by `eval/build_golden.py`.
     - Change the builder, never the JSONL; a test compares them.
@@ -90,8 +101,17 @@ Check tool docstrings as each tool is built.
     - An agent's `tools` in `config/agents.yaml` must be 2–3 registered names, or none; a validator enforces it.
     - Read-only tools are also served by `python -m friis.mcp_server` (`friis-tools` in `.mcp.json`).
   - **Tracing:** wrap a step in `tracer.span("name")`. Never hold a span across a `yield`, because streams resume generators in another context.
-  - **Agent graph (Prototype 1):** `friis.orchestration.graph`. Nodes are A2 classify, A3 retrieve, A4 query_data, A5 assess, A6 comply, A1 draft, A8 verify, A7 triggers.
+  - **Agent graph (Prototype 1):** `friis.orchestration.graph`. Nodes are guard (code, not an agent), A2 classify, A3 retrieve, A4 query_data, A5 assess, A6 comply, A1 draft, A8 verify, A7 triggers.
     - Only A2, A3's one rewrite, A4's fallback and A1 call the LLM, each with a path that needs no model. Numbers, tiers, limits and triggers come from code.
+    - **Guardrails** (`friis.guardrails`, Task 27):
+      - `input.py` refuses a prompt injection or a buy/sell-advice request before any agent runs (`Route.REFUSED`, no ticket), and recognises a reworded override request, which A2 escalates (E6).
+      - `evidence.py` withholds a clause, or masks a database field, that gives the reader an order; the question then goes to a person (E9).
+      - `output.py` lists the wording an answer may never contain: an approval, a go-ahead, buy/sell advice.
+      - Keep each pattern narrow: tests hold that no golden question, policy clause or seeded value trips one.
+    - **A2 asks the model only when the rules do not settle the route** (`classify_with_model` in `config/agents.yaml`, open item D11): a routing rule and the keyword classifier naming the same route settle it.
+    - **A1's reply is claims only** (prompt `a1_answer_writer.v2`): the answer is the claims read in order, and the prompt lists the exact sources a claim may cite. A lookup's rows are listed by code, with no writer call.
+    - **A draft A8 rejects twice is never released:** the caller gets a fixed line, and the ticket keeps the draft and what was wrong with it.
+    - **Every ticket carries six parts** (`friis.escalation.packet`, SLO 19): add a part's reason to `empty_because` when a step legitimately has nothing to show.
     - The model key is Azure OpenAI (`AZURE_OPENAI_*`, used since Nov 13) or `OPENAI_API_KEY`; `friis.llm.endpoint` picks one, and Azure wins. Requests name the Azure deployment; prices and reports keep the snapshot ID (ADR-004).
     - Keys are read from the environment, never from `.env` directly: run locally with `uv run --env-file .env …`. Docker Compose passes the file itself.
     - Without a model key the offline stand-in (`friis.llm.client.OfflineLLM`) classifies by keyword, and A1 drafts extractively and labels the answer.
@@ -101,16 +121,22 @@ Check tool docstrings as each tool is built.
     - External context (web search for A6) runs only with `FRIIS_EXTERNAL_TOOLS=1`.
   - **Evaluation:** use `python -m friis.evaluation run --items … --system rules|api|graph`.
     - `--system graph` needs `--database-url` or `FRIIS_EVAL_DATABASE_URL`, a database with finance-v2 and the corpus; never Neon `production`. Tickets stay in memory.
-    - CI's `eval` job gates the dev split on `eval/baseline-dev.json`. Rewrite the baseline (`--write-baseline`) only when the owner accepts a change in the scores, and say why in the commit.
-    - Report an LLM-dependent SLO as *not measured* until a key exists; never estimate it.
-    - The offline rules were tuned with the golden questions visible (CR-18): report their route score as an upper bound.
+    - CI gates the golden dev split on `eval/baseline-dev.json` and the adversarial set on `eval/baseline-adversarial.json`, both on the offline stand-in. Rewrite a baseline (`--write-baseline`) only when the owner accepts a change in the scores, and say why in the commit.
+    - **Adversarial set:** `eval/adversarial_v1.jsonl` (40 attacks) is generated by `eval/build_adversarial.py`; change the builder, never the JSONL. Attacks inside a document or a database field are planted by `friis.evaluation.planted`.
+    - **Two scores are upper bounds:** the offline rules were tuned with the golden questions visible (CR-18), and the attacks were written by the guards' author.
+    - **A defect found by a live run** becomes a test with a recorded reply in `tests/test_live_findings.py`, and a row in the review log.
   - Tests still use a local PostgreSQL (`FRIIS_TEST_DATABASE_URL`).
   - The FastAPI app can't run on Neon Functions, which run only JavaScript/TypeScript.
   - The Neon skills are in `.claude/skills/neon*`; the Neon MCP server is in `.mcp.json` (OAuth).
 - **Stored data:**
   - store only what login, the paywall, audit and idempotency need, and never card details;
   - payments come in through a webhook, and the provider has not been chosen yet.
-- **Tracker spreadsheet:** the owner keeps `docs/tracker/*.xlsx` open in Excel. Edit only when no `~$` lock file is present.
+- **Web client:** `frontend/` (React, Vite, TypeScript), which replaced Streamlit on Nov 14. `npm run check` runs every gate.
+  - Its types are generated from `docs/openapi.json`: after an API change run `npm run api:generate` and fix what no longer compiles. Never edit `src/api/schema.ts`.
+  - Its tests read the contract's own example responses (`src/test/contract.ts`).
+  - It reads the API's address at run time from `config.json`; the API allows its origin through `FRIIS_CORS_ORIGINS`.
+- **Deployment:** one image for every host, and no vendor named in an agent, a route or a tool (ADR-009). `make check` is the single definition of the checks; CI files only call it.
+- **Tracker spreadsheet:** the owner keeps `docs/tracker/*.xlsx` open in Excel. Edit only when no `~$` lock file is present: `uv run python scripts/update_tracker.py --done <task numbers>`, which also writes the Open Items sheet from `open-items.yaml`.
 - **New endpoints:** a new endpoint changes the reviewed contract.
-  - Regenerate it with `scripts/export_openapi.py`.
+  - Regenerate it with `scripts/export_openapi.py`, then the client's types with `npm run api:generate`.
   - Add a check to `scripts/smoke_test.py`; the smoke test fails until every operation has one.

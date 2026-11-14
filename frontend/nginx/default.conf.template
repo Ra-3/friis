@@ -1,0 +1,27 @@
+# The web client as static files. The nginx image fills in ${FRIIS_API_URL} when the
+# container starts, so one image is pointed at any API without a rebuild.
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Where the API is, read by the page at run time (frontend/src/config.ts).
+    location = /config.json {
+        default_type application/json;
+        add_header Cache-Control "no-store";
+        return 200 '{"apiUrl": "${FRIIS_API_URL}"}';
+    }
+
+    # Hashed file names never change, so they may be cached for good.
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    location / {
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff";
+        add_header Referrer-Policy "no-referrer";
+        try_files $uri $uri/ /index.html;
+    }
+}

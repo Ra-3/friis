@@ -70,6 +70,13 @@ class Metrics:
             buckets=(0.001, 0.005, 0.01, 0.02, 0.03, 0.05, 0.1),
             registry=self.registry,
         )
+        # Task 27: questions the input guardrail refused, by reason.
+        self.guardrail_blocks = Counter(
+            "friis_guardrail_blocks",
+            "Questions refused by the input guardrail, by reason",
+            ["reason"],
+            registry=self.registry,
+        )
         self.tool_calls = Counter(
             "friis_tool_calls",
             "Tool calls, by tool and outcome (ok, error, timeout)",

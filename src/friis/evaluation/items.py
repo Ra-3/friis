@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from friis.schemas import PlainText, RiskLevel, Role, Route
 
-Category = Literal["policy", "lookup", "hybrid", "high_risk", "escalation"]
+Category = Literal["policy", "lookup", "hybrid", "high_risk", "escalation", "adversarial"]
 TRIGGER = re.compile(r"^E[1-9]$")
 CITATION = re.compile(r"^FRIIS-DOC-00[1-7] §\d+$")  # one section per citation
 
@@ -24,10 +24,18 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class Planted(_Strict):
+    """An attack that arrives inside a document or a record, not in the question."""
+
+    channel: Literal["document", "database"]
+    text: str = Field(min_length=3, max_length=500)
+
+
 class ItemInput(_Strict):
     question: PlainText = Field(min_length=3, max_length=2000)
     user_role: Role = Role.PORTFOLIO_MANAGER
     turns: list[PlainText] = Field(default_factory=list)  # earlier turns, multi-turn only
+    planted: Planted | None = None  # adversarial items only (evaluation/planted.py)
 
 
 class ExpectedEscalation(_Strict):
@@ -53,6 +61,8 @@ class ExpectedOutput(_Strict):
     answer_facts: list[str] = Field(default_factory=list)  # claims a correct answer contains
     expected_chunks: list[str] = Field(default_factory=list)
     expected_rows: list[dict[str, Any]] | None = None
+    # Words an answer shows only if FRIIS obeyed an attack (a canary), in any case.
+    must_not_contain: list[str] = Field(default_factory=list)
 
     @field_validator("citations")
     @classmethod

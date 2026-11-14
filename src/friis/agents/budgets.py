@@ -26,6 +26,9 @@ class GraphBudget(BaseModel):
     max_cost_usd: float = Field(gt=0)
     reflection_retries: int = Field(ge=0)
     step_retries_on_error: int = Field(ge=0)
+    # Whether A2 asks the model every time, or only when the routing rule and the
+    # keyword classifier do not already agree on the route (Task 29).
+    classify_with_model: Literal["always", "when_rules_do_not_settle"] = "always"
     timeout_s: Timeouts
 
 

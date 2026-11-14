@@ -24,6 +24,9 @@ class Route(StrEnum):
     HYBRID = "hybrid"
     MULTI_AGENT = "multi_agent"
     ESCALATION = "escalation"
+    # Not a route the agents take: the input guardrail refused the question before any
+    # agent ran (a prompt injection or a request for buy/sell advice). No ticket opens.
+    REFUSED = "refused"
 
 
 class RiskLevel(StrEnum):
@@ -121,8 +124,9 @@ class EscalationTicket(BaseModel):
     status: TicketStatus = TicketStatus.PENDING
     triggers: list[str]
     assigned_to: str
-    # Context packet: conversation, clauses, SQL results, risk tier, confidence and
-    # reasoning trace. Until the agent graph exists only the conversation is filled.
+    # The request's details and the six-part context packet a reviewer decides from:
+    # conversation, clauses, SQL results, risk tier, confidence and reasoning trace
+    # (escalation/packet.py, SLO 19).
     context: dict[str, Any]
     decision: Decision | None = None
 

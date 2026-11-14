@@ -1030,7 +1030,61 @@
                           "request_id": "6b1e9f0a2c3d",
                           "route": "hybrid",
                           "use_case": "UC-03",
-                          "decided_by": "model",
+                          "decided_by": "rule",
+                          "conversation": [
+                            {
+                              "speaker": "user",
+                              "text": "Is the Global Growth Fund within its concentration limits?"
+                            }
+                          ],
+                          "clauses": [],
+                          "sql_results": [],
+                          "risk_tier": {
+                            "basis": "not assessed: this answer needed no risk assessment"
+                          },
+                          "confidence": 0.0,
+                          "reasoning_trace": [
+                            {
+                              "step": "routed",
+                              "route": "hybrid",
+                              "decided_by": "rule"
+                            },
+                            {
+                              "step": "evidence",
+                              "agent": "A3",
+                              "items": 0
+                            },
+                            {
+                              "step": "evidence",
+                              "agent": "A4",
+                              "items": 0
+                            },
+                            {
+                              "step": "evidence",
+                              "agent": "A5",
+                              "items": 0
+                            },
+                            {
+                              "step": "drafted",
+                              "attempt": 1
+                            },
+                            {
+                              "step": "verified",
+                              "verdict": "pass",
+                              "confidence": 0.0
+                            },
+                            {
+                              "step": "triggers",
+                              "fired": [
+                                {
+                                  "id": "E9",
+                                  "why": "required data is missing and confidence 0.00 is below 0.70",
+                                  "goes_to": "Human analyst",
+                                  "source": "Master brief"
+                                }
+                              ]
+                            }
+                          ],
                           "facts": {
                             "confidence": 0.0,
                             "missing_data": true
@@ -1040,20 +1094,15 @@
                             "the policy documents are not indexed",
                             "the database is not connected"
                           ],
+                          "empty_because": {},
                           "citations": [],
-                          "data_provenance": [],
-                          "confidence": 0.0,
                           "draft": "Not established: the policy documents are not indexed; the database is not connected.\nDrafted without a language model (offline stand-in): every line quotes a cited clause or a tool result.",
-                          "writer": "offline-stand-in",
-                          "trace": [
-                            "classify",
-                            "retrieve",
-                            "query_data",
-                            "assess",
-                            "draft",
-                            "verify",
-                            "triggers"
-                          ]
+                          "draft_check": {
+                            "ungrounded": [],
+                            "forbidden": [],
+                            "unsupported": []
+                          },
+                          "writer": "offline-stand-in"
                         }
                       }
                     ]
@@ -1238,7 +1287,61 @@
                         "request_id": "6b1e9f0a2c3d",
                         "route": "hybrid",
                         "use_case": "UC-03",
-                        "decided_by": "model",
+                        "decided_by": "rule",
+                        "conversation": [
+                          {
+                            "speaker": "user",
+                            "text": "Is the Global Growth Fund within its concentration limits?"
+                          }
+                        ],
+                        "clauses": [],
+                        "sql_results": [],
+                        "risk_tier": {
+                          "basis": "not assessed: this answer needed no risk assessment"
+                        },
+                        "confidence": 0.0,
+                        "reasoning_trace": [
+                          {
+                            "step": "routed",
+                            "route": "hybrid",
+                            "decided_by": "rule"
+                          },
+                          {
+                            "step": "evidence",
+                            "agent": "A3",
+                            "items": 0
+                          },
+                          {
+                            "step": "evidence",
+                            "agent": "A4",
+                            "items": 0
+                          },
+                          {
+                            "step": "evidence",
+                            "agent": "A5",
+                            "items": 0
+                          },
+                          {
+                            "step": "drafted",
+                            "attempt": 1
+                          },
+                          {
+                            "step": "verified",
+                            "verdict": "pass",
+                            "confidence": 0.0
+                          },
+                          {
+                            "step": "triggers",
+                            "fired": [
+                              {
+                                "id": "E9",
+                                "why": "required data is missing and confidence 0.00 is below 0.70",
+                                "goes_to": "Human analyst",
+                                "source": "Master brief"
+                              }
+                            ]
+                          }
+                        ],
                         "facts": {
                           "confidence": 0.0,
                           "missing_data": true
@@ -1248,20 +1351,15 @@
                           "the policy documents are not indexed",
                           "the database is not connected"
                         ],
+                        "empty_because": {},
                         "citations": [],
-                        "data_provenance": [],
-                        "confidence": 0.0,
                         "draft": "Not established: the policy documents are not indexed; the database is not connected.\nDrafted without a language model (offline stand-in): every line quotes a cited clause or a tool result.",
-                        "writer": "offline-stand-in",
-                        "trace": [
-                          "classify",
-                          "retrieve",
-                          "query_data",
-                          "assess",
-                          "draft",
-                          "verify",
-                          "triggers"
-                        ]
+                        "draft_check": {
+                          "ungrounded": [],
+                          "forbidden": [],
+                          "unsupported": []
+                        },
+                        "writer": "offline-stand-in"
                       }
                     }
                   }
@@ -1489,7 +1587,61 @@
                         "request_id": "6b1e9f0a2c3d",
                         "route": "hybrid",
                         "use_case": "UC-03",
-                        "decided_by": "model",
+                        "decided_by": "rule",
+                        "conversation": [
+                          {
+                            "speaker": "user",
+                            "text": "Is the Global Growth Fund within its concentration limits?"
+                          }
+                        ],
+                        "clauses": [],
+                        "sql_results": [],
+                        "risk_tier": {
+                          "basis": "not assessed: this answer needed no risk assessment"
+                        },
+                        "confidence": 0.0,
+                        "reasoning_trace": [
+                          {
+                            "step": "routed",
+                            "route": "hybrid",
+                            "decided_by": "rule"
+                          },
+                          {
+                            "step": "evidence",
+                            "agent": "A3",
+                            "items": 0
+                          },
+                          {
+                            "step": "evidence",
+                            "agent": "A4",
+                            "items": 0
+                          },
+                          {
+                            "step": "evidence",
+                            "agent": "A5",
+                            "items": 0
+                          },
+                          {
+                            "step": "drafted",
+                            "attempt": 1
+                          },
+                          {
+                            "step": "verified",
+                            "verdict": "pass",
+                            "confidence": 0.0
+                          },
+                          {
+                            "step": "triggers",
+                            "fired": [
+                              {
+                                "id": "E9",
+                                "why": "required data is missing and confidence 0.00 is below 0.70",
+                                "goes_to": "Human analyst",
+                                "source": "Master brief"
+                              }
+                            ]
+                          }
+                        ],
                         "facts": {
                           "confidence": 0.0,
                           "missing_data": true
@@ -1499,20 +1651,15 @@
                           "the policy documents are not indexed",
                           "the database is not connected"
                         ],
+                        "empty_because": {},
                         "citations": [],
-                        "data_provenance": [],
-                        "confidence": 0.0,
                         "draft": "Not established: the policy documents are not indexed; the database is not connected.\nDrafted without a language model (offline stand-in): every line quotes a cited clause or a tool result.",
-                        "writer": "offline-stand-in",
-                        "trace": [
-                          "classify",
-                          "retrieve",
-                          "query_data",
-                          "assess",
-                          "draft",
-                          "verify",
-                          "triggers"
-                        ]
+                        "draft_check": {
+                          "ungrounded": [],
+                          "forbidden": [],
+                          "unsupported": []
+                        },
+                        "writer": "offline-stand-in"
                       },
                       "decision": {
                         "outcome": "rejected",
@@ -3718,7 +3865,8 @@
           "sql",
           "hybrid",
           "multi_agent",
-          "escalation"
+          "escalation",
+          "refused"
         ],
         "title": "Route"
       },
@@ -3754,7 +3902,8 @@
             "enum": [
               "rule",
               "model",
-              "fail_closed"
+              "fail_closed",
+              "guardrail"
             ],
             "title": "Decided By"
           }

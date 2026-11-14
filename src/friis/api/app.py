@@ -1,9 +1,10 @@
 """Application factory: the one place that wires settings, middleware, errors and routers."""
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Any
 
 from fastapi import FastAPI
@@ -106,11 +107,26 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Do not wait: with the database down the service still starts, /ready says
         # why it is not ready, and requests that need the database get a 503.
         await pool.open(wait=False)
+    # Build the search index now, in the background, so the first question after a
+    # deploy does not pay for it (Task 29). A failure is retried by that question.
+    retriever: LazyRetriever | None = app.state.retriever
+    warm = asyncio.create_task(_warm(retriever)) if retriever is not None else None
     try:
         yield
     finally:
+        if warm is not None:
+            warm.cancel()
+            with suppress(asyncio.CancelledError):
+                await warm
         if pool is not None:
             await pool.close()
+
+
+async def _warm(retriever: LazyRetriever) -> None:
+    try:
+        await retriever.get()
+    except Exception as exc:  # startup never fails on this; the first question retries
+        log.warning("search index not built at startup: %s", type(exc).__name__)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -148,14 +164,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Prototype 1 (Task 23): gpt-5-mini on Azure OpenAI or OpenAI, else the offline
     # stand-in. Half an Azure configuration stops startup here (llm.endpoint).
     pool = app.state.db_pool
+    app.state.retriever = LazyRetriever(pool) if pool is not None else None
     app.state.graph = build_graph(
         GraphDeps(
             llm=client_from_environment(settings.writer_model),
             escalations=app.state.escalations,
             pool=pool,
-            retriever=LazyRetriever(pool) if pool is not None else None,
+            retriever=app.state.retriever,
             metrics=metrics,
             tracer=tracer,
+            memory=app.state.memory,
             web_search=web_context if settings.external_tools else None,
             tool_timeout_s=settings.db_statement_timeout_ms / 1000,
         )

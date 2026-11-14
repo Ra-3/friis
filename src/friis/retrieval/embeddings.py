@@ -17,10 +17,14 @@ import re
 from typing import Protocol
 
 import httpx
+import numpy as np
 
-from friis.llm.endpoint import OPENAI_URL, endpoint_from_environment
+from friis.llm.endpoint import KEEP_ALIVE_S, OPENAI_URL, endpoint_from_environment
 
 DIMENSIONS = 1536
+# Texts per embedding request. A request of 100 took 11 s from a laptop to another
+# continent and, once, more than the 30 s limit; 50 finish well inside it.
+BATCH = 50
 _WORD = re.compile(r"[a-z0-9]+(?:[.%][0-9]+)?")
 
 
@@ -76,21 +80,30 @@ class OpenAIEmbedder:
     ) -> None:
         self._send_as = deployment or self.name
         self._client = httpx.Client(
-            base_url=base_url, headers={"Authorization": f"Bearer {api_key}"}, timeout=30
+            base_url=base_url,
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=30,
+            limits=httpx.Limits(keepalive_expiry=KEEP_ALIVE_S),
         )
         self._cache: dict[str, list[float]] = {}
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         missing = [t for t in dict.fromkeys(texts) if _key(t) not in self._cache]
-        for start in range(0, len(missing), 100):
-            batch = missing[start : start + 100]
-            response = self._client.post(
-                "/embeddings", json={"model": self._send_as, "input": batch}
-            )
+        for start in range(0, len(missing), BATCH):
+            batch = missing[start : start + BATCH]
+            response = self._post({"model": self._send_as, "input": batch})
             response.raise_for_status()
             for text, item in zip(batch, response.json()["data"], strict=True):
                 self._cache[_key(text)] = item["embedding"]
         return [self._cache[_key(t)] for t in texts]
+
+    def _post(self, body: dict[str, object]) -> httpx.Response:
+        """One embedding request; a failure in transit (a stall, a dropped connection)
+        is repeated once. Embedding the same text twice gives the same vector."""
+        try:
+            return self._client.post("/embeddings", json=body)
+        except httpx.TransportError:
+            return self._client.post("/embeddings", json=body)
 
 
 def embedder_from_environment() -> Embedder:
@@ -102,6 +115,8 @@ def embedder_from_environment() -> Embedder:
 
 
 def cosine(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b, strict=True))
-    norms = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
-    return dot / norms if norms else 0.0
+    if len(a) != len(b):
+        raise ValueError(f"vectors of different sizes: {len(a)} and {len(b)}")
+    va, vb = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+    norms = float(np.linalg.norm(va) * np.linalg.norm(vb))
+    return float(va @ vb) / norms if norms else 0.0

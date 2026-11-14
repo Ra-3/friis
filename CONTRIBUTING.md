@@ -3,7 +3,7 @@
 ## Setup
 
 ```bash
-uv sync --extra ui --extra observability
+uv sync --extra observability
 uv run pre-commit install        # ruff, mypy and gitleaks on every commit
 cp .env.example .env             # never commit .env
 ```

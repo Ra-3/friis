@@ -454,7 +454,7 @@ flowchart TB
   GL --> CI["GitLab CI<br/>ruff, mypy, pytest"]
 
   subgraph HOST["Docker Compose host: local now, staging from Sprint 5"]
-    UI["ui: Streamlit :8501"]
+    UI["web client: React (frontend/)"]
     API["api: FastAPI :8000"]
     DB[("db: Postgres 16 + pgvector :5432")]
     subgraph OBS["profile: observability"]

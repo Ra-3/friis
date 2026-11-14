@@ -6,6 +6,10 @@ cosine). Otherwise the in-memory store does: the API builds it at startup from t
 chunks in PostgreSQL, which takes well under a second for the 374 chunks with the
 offline embedder. Both return (chunk_id, similarity) pairs, best first, ties broken
 by chunk ID so results repeat exactly (SLO 20).
+
+The in-memory store keeps one unit-length row per chunk in a NumPy matrix, so a
+search is one matrix product (Task 29: about a millisecond, where a Python loop over
+374 vectors of 1536 numbers took a quarter of a second).
 """
 
 import importlib
@@ -13,7 +17,7 @@ import os
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from friis.retrieval.embeddings import cosine
+import numpy as np
 
 COLLECTION = "friis_chunks"
 
@@ -46,6 +50,8 @@ class InMemoryVectorStore:
 
     def __init__(self) -> None:
         self._records: dict[str, VectorRecord] = {}
+        # Built on the first search after a change: the chunk IDs and their unit rows.
+        self._index: tuple[list[str], np.ndarray[Any, np.dtype[np.float64]]] | None = None
 
     def __len__(self) -> int:
         return len(self._records)
@@ -53,9 +59,25 @@ class InMemoryVectorStore:
     def upsert(self, records: list[VectorRecord]) -> None:
         for record in records:
             self._records[record.chunk_id] = record
+        self._index = None
+
+    def _rows(self) -> tuple[list[str], np.ndarray[Any, np.dtype[np.float64]]]:
+        if self._index is None:
+            ids = sorted(self._records)
+            rows = (
+                np.zeros((0, 0))
+                if not ids
+                else np.array([self._records[c].vector for c in ids], dtype=np.float64)
+            )
+            self._index = (ids, _unit(rows))
+        return self._index
 
     def search(self, vector: list[float], k: int) -> list[tuple[str, float]]:
-        scored = [(r.chunk_id, round(cosine(vector, r.vector), 10)) for r in self._records.values()]
+        ids, rows = self._rows()
+        if not ids:
+            return []
+        query = _unit(np.array([vector], dtype=np.float64))[0]
+        scored = [(c, round(float(s), 10)) for c, s in zip(ids, rows @ query, strict=True)]
         return sorted(scored, key=lambda item: (-item[1], item[0]))[:k]
 
     def vector(self, chunk_id: str) -> list[float] | None:
@@ -66,7 +88,17 @@ class InMemoryVectorStore:
         doomed = [c for c, r in self._records.items() if r.corpus_version == corpus_version]
         for chunk_id in doomed:
             del self._records[chunk_id]
+        self._index = None
         return len(doomed)
+
+
+def _unit(rows: "np.ndarray[Any, np.dtype[np.float64]]") -> "np.ndarray[Any, np.dtype[np.float64]]":
+    """Each row scaled to length 1; a zero row stays zero (similar to nothing)."""
+    norms = np.linalg.norm(rows, axis=1, keepdims=True)
+    unit: np.ndarray[Any, np.dtype[np.float64]] = np.divide(
+        rows, norms, out=np.zeros_like(rows), where=norms > 0
+    )
+    return unit
 
 
 class AstraVectorStore:  # pragma: no cover - needs an Astra token; external marker

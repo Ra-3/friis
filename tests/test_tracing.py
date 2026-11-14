@@ -100,6 +100,7 @@ def test_one_question_is_one_trace_found_by_its_request_id():
     # The RAG route: one span per node that ran, then the ticket, all under the request.
     assert set(by_name) == {
         "http",
+        "graph.guard",
         "graph.classify",
         "graph.retrieve",
         "graph.draft",

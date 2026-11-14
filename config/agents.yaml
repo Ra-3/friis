@@ -13,11 +13,15 @@
 # the model. On gpt-5-mini, max_output_tokens also counts its reasoning tokens.
 
 graph:
-  recursion_limit: 12          # LangGraph super-steps per run (longest path is 11)
+  recursion_limit: 13          # LangGraph super-steps per run (longest path is 12, guard first)
   max_llm_calls: 8             # across all agents, per query
   max_cost_usd: 0.05           # per query; SLO 17 P95 cap
   reflection_retries: 1        # A1 redrafts once when A8 finds a fixable gap, then escalates
   step_retries_on_error: 1     # one retry on a tool, DB or LLM error, then E9
+  # A2's model call takes 2-3 s. When a routing rule names a route and the keyword
+  # classifier names the same one, the route is settled and the model is not asked;
+  # it is asked when they disagree or no rule matches. "always" asks every time.
+  classify_with_model: when_rules_do_not_settle
   timeout_s:
     single_route: 3.0          # P95 target, SLO 4
     multi_agent: 6.0           # P95 target, SLO 4

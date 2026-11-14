@@ -75,7 +75,7 @@ class QueryService:
 
         response: QueryResponse | None = None
         if self._graph is not None:
-            async for item in self._run(request, role, request_id, seq):
+            async for item in self._run(self._graph, request, role, request_id, seq):
                 if isinstance(item, QueryResponse):
                     response = item  # the graph's answer: sent last, after memory
                 else:
@@ -108,14 +108,18 @@ class QueryService:
         yield Answered(seq=next(seq), response=response)
 
     async def _run(
-        self, request: QueryRequest, role: Role, request_id: str, seq: "count[int]"
+        self,
+        graph: CompiledStateGraph,  # type: ignore[type-arg]
+        request: QueryRequest,
+        role: Role,
+        request_id: str,
+        seq: "count[int]",
     ) -> AsyncIterator[QueryEvent | QueryResponse]:
         """The graph's events in order, then its answer; no answer if the run stopped."""
-        assert self._graph is not None  # noqa: S101 - checked by the caller
         budget = load_budgets().graph
         usage = Usage(max_calls=budget.max_llm_calls, max_cost_usd=budget.max_cost_usd)
         state = initial_state(request.question, role.value, request_id, request.thread_id, usage)
-        stream = self._graph.astream(
+        stream = graph.astream(
             state, config={"recursion_limit": budget.recursion_limit}, stream_mode="updates"
         )
         loop = asyncio.get_running_loop()
@@ -162,7 +166,18 @@ class QueryService:
                     "thread_id": request.thread_id,
                     "user_role": role.value,
                     "request_id": request_id,
+                    "route": Route.ESCALATION.value,
                     "reason": f"{reason} (fail closed)",
+                    # The six parts (SLO 19): a stopped run has only its question to show.
+                    "conversation": [{"speaker": "user", "text": request.question}],
+                    "clauses": [],
+                    "sql_results": [],
+                    "risk_tier": {"level": None, "basis": "not assessed: the run stopped"},
+                    "confidence": 0.0,
+                    "reasoning_trace": [
+                        {"step": "fail_closed", "reason": reason},
+                        {"step": "triggers", "fired": [h.id for h in hits]},
+                    ],
                 },
             )
 

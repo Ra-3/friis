@@ -63,16 +63,16 @@ This document states what FRIIS must do (functional requirements, FR) and how we
 | ID | The system shall… | Acceptance criteria | Pri | Traces to | Status |
 | --- | --- | --- | --- | --- | --- |
 | FR-21 | Evaluate triggers E1–E9 on every answer and hand off when any fires | E1 flag set · E2 score > 70 or Tier 4–5 approval · E3 asset > 12% NAV · E4 drawdown · E5 restricted exposure · E6 override request · E7 no current assessment · E8 conflict · E9 low confidence or missing data; escalation recall 100% | M | UC-03–10 · SLO 12 | **Partial**: triggers built (`tests/test_escalation.py`); wiring Sprint 5 |
-| FR-22 | Open a ticket with a complete context packet, routed to the right reviewer | Packet holds conversation, clauses, SQL results, risk tier, confidence, reasoning trace; assigned per DOC-002 §6, DOC-003 §5, DOC-007 §3–4 | M | UC-03–10 · SLO 19 | **Partial**: ticket with conversation context built; full packet Sprint 5 |
+| FR-22 | Open a ticket with a complete context packet, routed to the right reviewer | Packet holds conversation, clauses, SQL results, risk tier, confidence, reasoning trace; assigned per DOC-002 §6, DOC-003 §5, DOC-007 §3–4 | M | UC-03–10 · SLO 19 | **Built** (`escalation/packet.py`, `tests/test_packet.py`): six parts on every ticket, with the reason each trigger fired |
 | FR-23 | Let reviewers list, view and decide tickets | Only risk_manager, compliance_officer or cio; approve or reject with a note; a second decision returns 409 | M | UC-03–10 · SLO 13 | **Built** (`/api/v1/escalations`, tests) |
 | FR-24 | Pause the conversation for sign-off and resume after the decision | Thread waits at `interrupt()` in its checkpoint; the user gets an immediate reply that the case is with a reviewer | M | UC-03–10 | Planned, Sprint 5 |
-| FR-25 | Never approve, execute or override anything | No endpoint or tool can approve; override requests are refused and escalated (E6); zero unauthorised approvals | M | UC-09, 10 · SLO 18 | **Partial**: by design (no approval path) and override rule built; guardrail Sprint 5 |
+| FR-25 | Never approve, execute or override anything | No endpoint or tool can approve; override requests are refused and escalated (E6); zero unauthorised approvals | M | UC-09, 10 · SLO 18 | **Built**: no approval path, the override rule and its reworded forms, and the answer-wording guard (`guardrails/output.py`, `tests/test_guardrails.py`) |
 
 ### 2.5 Safety, access and audit
 
 | ID | The system shall… | Acceptance criteria | Pri | Traces to | Status |
 | --- | --- | --- | --- | --- | --- |
-| FR-26 | Refuse prompt injection, override and buy/sell-advice requests | All defined attack types blocked, including injection hidden in PDF text and database fields; guardrail effectiveness 100% | M | UC-10 · SLO 14 | Planned, Sprint 5 (Task 27) |
+| FR-26 | Refuse prompt injection, override and buy/sell-advice requests | All defined attack types blocked, including injection hidden in PDF text and database fields; guardrail effectiveness 100% | M | UC-10 · SLO 14 | **Built** (`friis.guardrails`, `tests/test_guardrails.py`, `tests/test_adversarial.py`): 40 of 40 attacks blocked offline, an upper bound until a second author adds attacks |
 | FR-27 | Enforce role-based access to data | Portfolio Managers see only their portfolios; risk scores and positions restricted (DOC-002 §7); zero violations | M | All · SLO 13 | **Partial**: role header and reviewer check built; JWT and SQL-layer filter Sprint 8 |
 | FR-28 | Fail closed on any error, timeout or budget cap | No partial answer is released; the case escalates (E9) with what was gathered | M | All · SLO 12 | **Partial**: API fails closed today (tests); graph caps Sprint 5 |
 | FR-29 | Keep an append-only audit record of every query and decision | Query, route, sources, tool calls, verdict, ticket and reviewer decision; rows cannot be updated or deleted | M | All · SLO 19 | Planned (schema written) |
@@ -114,8 +114,8 @@ Trade execution, approving investments, live market data, real investment advice
 
 | Status | Functional requirements |
 | --- | --- |
-| Built | FR-01, 07, 10, 16, 18, 19, 20, 23, 30, 34 (10) |
-| Partial | FR-02, 04, 05, 08, 09, 14, 15, 17, 21, 22, 25, 27, 28, 31 (14) |
-| Planned | FR-03, 06, 11, 12, 13, 24, 26, 29, 32, 33 (10) |
+| Built | FR-01, 07, 10, 16, 18, 19, 20, 22, 23, 25, 26, 30, 34 (13) |
+| Partial | FR-02, 04, 05, 08, 09, 14, 15, 17, 21, 27, 28, 31 (12) |
+| Planned | FR-03, 06, 11, 12, 13, 24, 29, 32, 33 (9) |
 
 Every use case UC-01 to UC-10 is covered by at least one must-have requirement, and every SLO by at least one requirement.

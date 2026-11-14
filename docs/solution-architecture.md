@@ -79,7 +79,7 @@ flowchart TB
   classDef planned fill:#f1f3f5,stroke:#868e96,color:#495057,stroke-dasharray:5 4
 
   subgraph client["Client tier"]
-    ui["ui · Streamlit :8501<br/><small>ui/app.py</small>"]:::built
+    ui["web client · React :5173<br/><small>frontend/</small>"]:::built
   end
   subgraph service["Service tier · container api :8000"]
     api["friis.api<br/><small>FastAPI app factory, routers,<br/>middleware, RFC 9457 errors</small>"]:::built
@@ -580,7 +580,8 @@ stateDiagram-v2
 | `pgvector` | Vector type and operators for Postgres | `friis.retrieval` |
 | `langgraph` | Multi-agent `StateGraph`, checkpointer, `interrupt()` | `friis.orchestration` |
 | `pdfplumber` | Table-first PDF parsing | ingestion |
-| `streamlit`, `httpx` (extra `ui`) | Chat UI and its HTTP client | `ui/app.py` |
+| `httpx` | The model, embedding and market-data clients | `friis.llm`, `friis.retrieval`, `friis.tools` |
+| `react`, `vite`, `typescript` (in `frontend/package.json`, not the Python project) | The web client; its types are generated from `docs/openapi.json` | `frontend/` |
 | `prometheus-client` | `GET /metrics`: request, latency, escalation and decision metrics | `friis.observability.metrics` |
 | `hypothesis`, `schemathesis` (dev) | Property tests and API fuzzing from the OpenAPI contract | `tests/` |
 | `langfuse` (extra `observability`) | Traces, tokens, cost, latency | orchestration callback |

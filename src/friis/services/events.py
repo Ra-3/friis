@@ -29,7 +29,7 @@ class Routed(_Event):
     type: Literal["routed"] = "routed"
     route: Route
     risk_level: RiskLevel | None
-    decided_by: Literal["rule", "model", "fail_closed"]
+    decided_by: Literal["rule", "model", "fail_closed", "guardrail"]
 
 
 class EvidenceFound(_Event):

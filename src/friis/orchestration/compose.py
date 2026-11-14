@@ -6,8 +6,13 @@ check every claim and every number like any other draft. It is a stand-in that
 lets FRIIS run end to end before the model exists; its answers are labelled.
 
 `compose_with_model` sends the same evidence to prompt a1_answer_writer and reads
-back {answer, claims, conflict, missing}. A reply in any other shape counts as a
-failed call (`LLMUnavailable`), and the graph falls back to the extractive draft.
+back {claims, conflict, missing}. The answer is the claims read in order, so every
+sentence has its source and the model writes each sentence once (Task 29). A reply in
+any other shape, or one that says nothing, counts as a failed call (`LLMUnavailable`),
+and the graph falls back to the extractive draft.
+
+A lookup's rows are the answer, so `compose_offline` also writes it when a model is
+configured (`writer=LISTING`): no model call, and no number a model could misreport.
 """
 
 import json
@@ -30,6 +35,14 @@ OFFLINE_LABEL = (
     "Drafted without a language model (offline stand-in): every line quotes a cited"
     " clause or a tool result."
 )
+LISTING = "database-listing"  # a lookup's answer: its rows, listed by code
+# Shown when the model answered but named a gap. The model's own description of the gap
+# is unchecked text, so the answer carries this fixed line and the trace keeps the rest.
+PARTIAL_NOTE = (
+    "Part of this question has no source in the evidence, so the answer may be incomplete."
+)
+_NOTHING = {"", "none", "n/a", "na", "nothing", "null", "-"}
+LISTING_LABEL = "Listed from the database by code: no language model wrote this answer."
 REFUSAL = [
     (
         "FRIIS cannot do this. It never overrides a limit, a flag or a policy, and it"
@@ -80,6 +93,7 @@ def compose_offline(
     provenance_tables: Sequence[str],
     missing: Sequence[str],
     refusal: bool = False,
+    writer: str = OFFLINE,
 ) -> Draft:
     claims: list[Claim] = []
     if refusal:  # an override request: refused, whatever else is known
@@ -117,8 +131,15 @@ def compose_offline(
     if missing:
         lines.append("Not established: " + "; ".join(dict.fromkeys(missing)) + ".")
     if not refusal:
-        lines.append(OFFLINE_LABEL)
-    return Draft("\n".join(lines), claims, OFFLINE, list(missing))
+        lines.append(LISTING_LABEL if writer == LISTING else OFFLINE_LABEL)
+    return Draft("\n".join(lines), claims, writer, list(missing))
+
+
+def _missing(value: Any) -> list[str]:
+    """The facts the writer says are missing. The schema asks for a list, and the model
+    often returns one sentence instead, or "none": each is read as what it means."""
+    items = [value] if isinstance(value, str) else list(value or [])
+    return [text for item in items if (text := str(item).strip()).lower() not in _NOTHING]
 
 
 async def compose_with_model(
@@ -129,6 +150,7 @@ async def compose_with_model(
     evidence: Sequence[Retrieved],
     conflicts: Sequence[dict[str, Any]],
     findings: Findings,
+    tables: Sequence[str] = (),
 ) -> Draft:
     prompt = load_prompts()["a1_answer_writer"]
     # Small-to-big: the matched clause or table row, under its section's text for context.
@@ -140,8 +162,18 @@ async def compose_with_model(
     ]
     blocks += [f"[conflict {c['id']}] {c['name']}: {', '.join(c['sources'])}" for c in conflicts]
     results = [f"- {f.text} (sources: {', '.join(f.sources)})" for f in findings.facts]
+    row_sources = [f"sql_query: {table}" for table in dict.fromkeys(tables)]
     if findings.rows:
-        results.append(json.dumps(findings.rows[:MAX_ROWS], default=str))
+        rows = json.dumps(findings.rows[:MAX_ROWS], default=str)
+        results.append(f'Rows (source "{row_sources[0]}"): {rows}' if row_sources else rows)
+    # Every source a claim may name, spelled as A8 will check it: the writer copies
+    # from this list instead of guessing a clause's or a table's name.
+    sources = dict.fromkeys(
+        [r.citation for r in evidence]
+        + [s for c in conflicts for s in c["sources"]]
+        + [s for f in findings.facts for s in f.sources]
+        + row_sources
+    )
     reply = await llm.complete(
         prompt,
         {
@@ -149,13 +181,20 @@ async def compose_with_model(
             "user_role": role,
             "evidence": "\n\n".join(blocks) or "(none)",
             "tool_results": "\n".join(results) or "(none)",
+            "sources": "\n".join(sources) or "(none)",
         },
         usage=usage,
     )
     data = reply.data
     try:
         claims = [Claim(str(c["claim"]), [str(s) for s in c["sources"]]) for c in data["claims"]]
-        answer, missing = str(data["answer"]), [str(m) for m in data.get("missing", [])]
     except (KeyError, TypeError) as exc:
         raise LLMUnavailable(f"{reply.model}: reply does not match the a1 schema") from exc
+    missing = _missing(data.get("missing"))
+    if claims:
+        answer = " ".join(c.text.strip() for c in claims)  # the claims, read in order
+    elif missing:
+        answer = "Not established: " + "; ".join(m.rstrip(".") for m in missing) + "."
+    else:  # no claim and nothing missing: the reply says nothing
+        raise LLMUnavailable(f"{reply.model}: reply has no claims and names nothing missing")
     return Draft(answer, claims, reply.model, missing)

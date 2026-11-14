@@ -199,7 +199,10 @@ def test_the_api_on_the_primary_reports_it_and_ignores_the_fallback(database_url
     with TestClient(app) as client:
         checks = client.get("/ready").json()["checks"]
     assert checks["database_in_use"] == f"primary: {describe(database_url)}"
-    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    # No failover warning from the API. (This database holds no policy documents, and
+    # the startup index build says so on its own logger, friis.graph.)
+    api = [r for r in caplog.records if r.name == "friis.api"]
+    assert not [r for r in api if r.levelno >= logging.WARNING]
 
 
 def test_a_failing_database_still_fails_readiness_whichever_side_is_in_use():

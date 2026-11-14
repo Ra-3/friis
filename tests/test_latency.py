@@ -1,0 +1,245 @@
+"""Latency work (Tracker Task 29): fewer model calls, shorter replies, and timings.
+
+A gpt-5-mini call takes two to three seconds, so the target (SLO 4) is met by not
+making calls that add nothing, and by seeing where the time goes:
+- a lookup's rows are listed by code, with no writer call;
+- when the routing rule and the keyword classifier agree, the model is not asked;
+- the writer returns claims only, and the answer is the claims read in order;
+- every run records each step's time and the time spent waiting for the model.
+"""
+
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from psycopg_pool import AsyncConnectionPool
+
+from friis.agents.budgets import Budgets, load_budgets
+from friis.escalation.repository import InMemoryEscalationRepository
+from friis.evaluation.harness import GraphSystem, ItemResult, Observation, score
+from friis.evaluation.items import load_items
+from friis.evaluation.report import render_markdown
+from friis.llm.client import OFFLINE, LLMReply, LLMUnavailable
+from friis.llm.usage import Usage
+from friis.observability.tracing import Tracer
+from friis.orchestration.compose import LISTING, LISTING_LABEL
+from friis.orchestration.graph import GraphDeps, LazyRetriever, build_graph, initial_state
+from friis.prompts import PromptTemplate, load_prompts
+from friis.schemas import Route
+from friis.settings import REPO_ROOT
+
+pytestmark = pytest.mark.anyio
+
+LOOKUP = "Show assets with risk_score above 70."  # the lookup rule and the keywords agree
+POLICY = "What is the maximum drawdown allowed for a Medium-risk portfolio?"  # no rule matches
+SPLIT = "Which portfolios hold sanctioned or restricted-jurisdiction assets?"  # they disagree
+CLASSIFY = {
+    LOOKUP: {"intent": "structured_lookup", "route": "sql", "risk_level": None},
+    POLICY: {"intent": "policy_interpretation", "route": "rag", "risk_level": "low"},
+    SPLIT: {"intent": "regulatory_exposure", "route": "multi_agent", "risk_level": "high"},
+}
+CLAIMS = [
+    {"claim": "The limit is 8%.", "sources": ["FRIIS-DOC-002 §4"]},
+    {"claim": "A breach escalates.", "sources": ["FRIIS-DOC-002 §4"]},
+]
+
+
+class Recorded:
+    """gpt-5-mini's replies, recorded per prompt; each call reports 1,500 ms."""
+
+    model = "gpt-5-mini-2025-08-07"
+    can_write = True
+
+    def __init__(self, writer: dict[str, Any] | None = None) -> None:
+        self.writer = writer or {"claims": CLAIMS, "conflict": False, "missing": []}
+        self.asked: list[str] = []
+
+    async def complete(
+        self, prompt: PromptTemplate, values: dict[str, str], usage: Usage | None = None
+    ) -> LLMReply:
+        usage = usage or Usage()
+        usage.reserve()
+        self.asked.append(prompt.id)
+        if prompt.id == "a2_intent_classifier":
+            reply = CLASSIFY[values["question"]]
+        elif prompt.id == "a1_answer_writer":
+            reply = self.writer
+        else:
+            raise LLMUnavailable(f"no recorded reply for {prompt.id}")
+        usage.record(self.model, 900, 120, latency_ms=1500.0)
+        return LLMReply(reply, self.model, 900, 120, 1500.0)
+
+
+@pytest.fixture
+async def pool(finance_database: str) -> AsyncIterator[AsyncConnectionPool]:
+    async with AsyncConnectionPool(
+        finance_database, open=False, min_size=1, max_size=4, kwargs={"autocommit": True}
+    ) as p:
+        yield p
+
+
+def budgets(classify_with_model: str) -> Budgets:
+    copy = load_budgets().model_copy(deep=True)
+    copy.graph.classify_with_model = classify_with_model  # type: ignore[assignment]
+    return copy
+
+
+async def run(pool: AsyncConnectionPool, llm: Recorded, question: str, **deps: Any) -> Any:
+    graph = build_graph(
+        GraphDeps(
+            llm=llm,
+            escalations=InMemoryEscalationRepository(),
+            pool=pool,
+            retriever=LazyRetriever(pool),
+            **deps,
+        )
+    )
+    return await graph.ainvoke(initial_state(question, "risk_manager", "r-1", None, Usage()))
+
+
+# ---- Fewer model calls ----------------------------------------------------------------------
+
+
+async def test_a_lookup_is_listed_by_code_and_the_writer_is_not_called(pool):
+    llm = Recorded()
+    final = await run(pool, llm, LOOKUP, budgets=budgets("always"))
+    assert llm.asked == ["a2_intent_classifier"]  # the rows are the answer: no writer call
+    draft = final["draft"]
+    assert draft.writer == LISTING and draft.answer.endswith(LISTING_LABEL)
+    assert "rows from asset_risk_logs" in draft.answer and final["verdict"] == "pass"
+    assert OFFLINE not in draft.answer  # a model is configured: this is not the stand-in
+
+
+async def test_when_the_rule_and_the_keywords_agree_the_model_is_not_asked(pool):
+    llm = Recorded()
+    final = await run(pool, llm, LOOKUP)  # the default: when_rules_do_not_settle
+    assert llm.asked == [] and final["usage"].calls == 0
+    assert final["route"] == Route.SQL and final["decision"].decided_by == "rule"
+    assert final["decision"].agreed and final["decision"].rules == ["explicit_lookup"]
+
+
+async def test_the_model_is_asked_when_no_rule_matches(pool):
+    llm = Recorded()
+    final = await run(pool, llm, POLICY)
+    assert llm.asked == ["a2_intent_classifier", "a1_answer_writer"]
+    assert final["decision"].decided_by == "model"
+
+
+async def test_the_model_is_asked_when_the_rule_and_the_keywords_disagree(pool):
+    """The lookup rule says sql, the keywords say multi_agent: the model decides."""
+    llm = Recorded()
+    final = await run(pool, llm, SPLIT)
+    assert llm.asked[0] == "a2_intent_classifier"
+    assert final["route"] == Route.MULTI_AGENT  # the stricter of the rule and the model
+
+
+async def test_in_always_mode_the_model_is_asked_even_when_they_agree(pool):
+    llm = Recorded()
+    final = await run(pool, llm, LOOKUP, budgets=budgets("always"))
+    assert llm.asked == ["a2_intent_classifier"] and final["decision"].decided_by == "model"
+
+
+def test_the_setting_is_one_of_two_named_modes():
+    assert load_budgets().graph.classify_with_model == "when_rules_do_not_settle"
+    with pytest.raises(ValueError):
+        Budgets.model_validate(
+            load_budgets().model_dump() | {"graph": {"classify_with_model": "sometimes"}}
+        )
+
+
+# ---- A shorter reply from the writer --------------------------------------------------------
+
+
+def test_the_writer_prompt_asks_for_claims_only():
+    prompt = load_prompts()["a1_answer_writer"]
+    assert prompt.version == 2 and set(prompt.output_schema) == {"claims", "conflict", "missing"}
+    assert prompt.max_output_tokens <= load_budgets().agents["a1_supervisor"].max_output_tokens
+
+
+async def test_the_answer_is_the_claims_read_in_order(pool):
+    final = await run(pool, Recorded(), POLICY)
+    draft = final["draft"]
+    assert draft.answer == "The limit is 8%. A breach escalates."
+    assert [c.text for c in draft.claims] == ["The limit is 8%.", "A breach escalates."]
+    assert draft.writer == "gpt-5-mini-2025-08-07" and final["verdict"] == "pass"
+
+
+async def test_a_reply_that_says_nothing_is_a_failed_call(pool):
+    """No claims and nothing missing: the extractive draft answers instead."""
+    final = await run(pool, Recorded({"claims": [], "conflict": False, "missing": []}), POLICY)
+    assert final["draft"].writer == OFFLINE and final["draft"].claims
+
+
+async def test_a_reply_with_no_claims_names_what_is_missing_and_goes_to_a_person(pool):
+    missing = ["the drawdown limit for Medium-risk portfolios"]
+    final = await run(pool, Recorded({"claims": [], "conflict": False, "missing": missing}), POLICY)
+    assert final["draft"].answer == f"Not established: {missing[0]}."
+    assert "E9" in final["response"].escalation.triggers
+
+
+# ---- Where the time goes --------------------------------------------------------------------
+
+
+def test_usage_adds_up_the_time_spent_waiting_for_the_model():
+    usage = Usage()
+    usage.record("gpt-5-mini-2025-08-07", 100, 10, latency_ms=1200.0)
+    usage.record("gpt-5-mini-2025-08-07", 100, 10, latency_ms=800.5)
+    usage.record("offline-stand-in", 0, 0)
+    assert usage.llm_ms == 2000.5 and usage.calls == 3
+
+
+async def test_a_run_records_each_steps_time_and_the_model_time(pool):
+    items = {i.metadata.id: i for i in load_items(REPO_ROOT / "eval" / "golden_v1.jsonl")}
+    tickets, tracer = InMemoryEscalationRepository(), Tracer(sinks=[])
+    deps = GraphDeps(
+        llm=Recorded(), escalations=tickets, pool=pool, retriever=LazyRetriever(pool), tracer=tracer
+    )
+    system = GraphSystem(build_graph(deps), "graph:test", tickets, deps)
+    policy = next(i for i in items.values() if i.input.question == POLICY)
+    obs = await system.observe(policy)
+    assert obs.steps_ms is not None
+    assert list(obs.steps_ms) == ["guard", "classify", "retrieve", "draft", "verify", "triggers"]
+    assert all(ms >= 0 for ms in obs.steps_ms.values())
+    assert obs.llm_ms == 3000.0 and obs.llm_calls == 2  # the classifier and the writer
+    assert obs.writer == "gpt-5-mini-2025-08-07"
+    lookup = await system.observe(items["GQ-002"])
+    assert lookup.llm_calls == 0 and lookup.llm_ms == 0.0 and lookup.writer == LISTING
+    assert "retrieve" not in (lookup.steps_ms or {})  # a lookup reads no documents
+
+
+def test_the_report_shows_latency_by_route_and_by_step(tmp_path: Path):
+    items = load_items(REPO_ROOT / "eval" / "golden_v1.jsonl")
+    rag = next(i for i in items if i.expected_output.route == Route.RAG)
+    sql = next(i for i in items if i.expected_output.route == Route.SQL)
+
+    def result(item: Any, **observed: Any) -> ItemResult:
+        obs = Observation(route=item.expected_output.route, escalation_required=False, **observed)
+        return ItemResult(item, obs, score(item, obs), cached=False)
+
+    results = [
+        result(
+            rag,
+            latency_ms=4800.0,
+            llm_ms=4200.0,
+            llm_calls=2,
+            steps_ms={"classify": 2300.0, "retrieve": 400.0, "draft": 2000.0},
+            writer="gpt-5-mini-2025-08-07",
+        ),
+        result(
+            sql,
+            latency_ms=120.0,
+            llm_ms=0.0,
+            llm_calls=0,
+            steps_ms={"classify": 5.0},
+            writer=LISTING,
+        ),
+    ]
+    text = render_markdown(results, {"run": "t"})
+    assert "| gpt-5-mini-2025-08-07 | 1 |" in text and f"| {LISTING} | 1 |" in text
+    assert "| rag | 1 | 4.800 | 4.800 | 3.0 | fail |" in text
+    assert "| sql | 1 | 0.120 | 0.120 | 3.0 | pass |" in text
+    assert "| classify | 2 | 1152.5 | 2300.0 |" in text
+    assert "| draft | 1 | 2000.0 | 2000.0 |" in text
+    assert "| Time waiting for the model, share of the total | 0.854 | 2 |" in text
+    assert "| Mean model calls per question | 1.00 | 2 |" in text

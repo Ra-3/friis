@@ -1,5 +1,5 @@
 # FRIIS local stack.
-#   docker compose up --build                            API :8000, UI :8501, Postgres + pgvector :5432
+#   docker compose up --build                            web client :8080, API :8000, Postgres + pgvector :5432
 #   docker compose --profile observability up --build    adds Langfuse :3000
 
 include:
@@ -46,19 +46,23 @@ services:
       FRIIS_FALLBACK_DATABASE_URL: postgresql://friis:${FRIIS_DB_PASSWORD:-friis}@db:5432/finance_risk_db
       FRIIS_TICKET_STORE: postgres
       LANGFUSE_BASE_URL: http://langfuse-web:3000
+      # The web client's origins: the container below, and `npm run dev`.
+      FRIIS_CORS_ORIGINS: '["http://localhost:8080", "http://localhost:5173"]'
     ports:
       - "8000:8000"
     depends_on:
       migrate:
         condition: service_completed_successfully
 
-  ui:
-    build: .
-    command: ["streamlit", "run", "ui/app.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
+  # The React web client as static files behind nginx (frontend/Dockerfile).
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
     environment:
-      FRIIS_API_URL: http://api:8000
+      FRIIS_API_URL: http://localhost:8000   # the address the browser calls
     ports:
-      - "8501:8501"
+      - "8080:8080"
     depends_on:
       - api
 

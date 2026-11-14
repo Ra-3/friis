@@ -5,9 +5,6 @@ When a fix lands the test passes, strict xfail reports that as a failure, and th
 marker is removed, so every fix stays locked in as a regression test.
 """
 
-from pathlib import Path
-
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -18,35 +15,12 @@ from friis.policy import load_policy
 from friis.schemas import Route
 from friis.settings import REPO_ROOT, get_settings
 
-UI_APP = Path(__file__).resolve().parents[1] / "ui" / "app.py"
 RISK_MANAGER = {"X-FRIIS-Role": "risk_manager"}
 
 
-@pytest.mark.xfail(strict=True, reason="CR-01: UI history loop overwrites the selected role")
-def test_cr01_ui_keeps_the_selected_role_on_follow_up_questions(monkeypatch):
-    pytest.importorskip("streamlit")
-    from streamlit.testing.v1 import AppTest
-
-    sent: list[str] = []
-
-    def fake_post(url, json=None, headers=None, timeout=None):
-        sent.append(headers["X-FRIIS-Role"])
-        body = {
-            "answer": "ok",
-            "route": "escalation",
-            "confidence": 0.0,
-            "citations": [],
-            "escalation": {"required": False, "triggers": [], "assigned_to": None},
-        }
-        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
-
-    monkeypatch.setattr(httpx, "post", fake_post)
-    app = AppTest.from_file(str(UI_APP), default_timeout=30)
-    app.run()
-    app.sidebar.selectbox[0].select("risk_manager").run()
-    app.chat_input[0].set_value("first question").run()
-    app.chat_input[0].set_value("second question").run()
-    assert sent == ["risk_manager", "risk_manager"]
+# CR-01 (the Streamlit chat lost the chosen role after the first answer) closed on Nov 14,
+# when the React client replaced Streamlit. Its regression test is the client's own:
+# frontend/src/views/AskView.test.tsx asks a follow-up and checks the role and thread.
 
 
 @pytest.mark.xfail(strict=True, reason="CR-02: a reviewer can decide their own escalation")

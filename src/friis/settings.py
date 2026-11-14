@@ -44,7 +44,10 @@ class Settings(BaseSettings):
 
     # API
     api_prefix: str = "/api/v1"
-    cors_origins: list[str] = ["http://localhost:8501"]
+    # The web client's origins, named one by one (never "*"). The default is the React
+    # client's dev server (frontend/, Vite); set FRIIS_CORS_ORIGINS to the deployed
+    # site, for example '["https://<user>.github.io"]'.
+    cors_origins: list[str] = ["http://localhost:5173"]
 
     # LLM (ADR-004): every LLM call goes to gpt-5-mini, pinned to its snapshot, on Azure
     # OpenAI or OpenAI (llm.endpoint reads their keys). Both tiers use it. These are

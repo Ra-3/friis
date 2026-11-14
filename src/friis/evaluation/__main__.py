@@ -11,6 +11,7 @@
 eval/.cache/, so the next run only calls the system for what changed (--no-cache to
 force). --split dev runs the dev split only: the quick check on every merge request.
 --ids GQ-001,GQ-024 runs only those items: a live run costs money for every item.
+--budget-usd 0.25 stops starting new items once the run has spent that much.
 
 `--system graph` runs the agent graph in process against the database named by
 --database-url (or FRIIS_EVAL_DATABASE_URL); there is no default, so an evaluation
@@ -32,6 +33,7 @@ from pathlib import Path
 import httpx
 
 from friis.evaluation.harness import (
+    BUDGET_REACHED,
     ApiSystem,
     GraphSystem,
     ItemResult,
@@ -47,6 +49,12 @@ from friis.evaluation.report import CHECKS, summary, write_report
 from friis.settings import REPO_ROOT, get_settings
 
 CACHE_DIR = REPO_ROOT / "eval" / ".cache"
+
+
+class NoSearchIndex(RuntimeError):
+    """The graph system cannot search the documents, so its run would mean nothing."""
+
+
 REPORTS_DIR = REPO_ROOT / "eval" / "reports"
 
 
@@ -68,6 +76,10 @@ def _parser() -> argparse.ArgumentParser:
             cmd.add_argument("--out", type=Path, default=REPORTS_DIR)
             cmd.add_argument("--no-cache", action="store_true")
             cmd.add_argument("--concurrency", type=int, default=8)
+            cmd.add_argument(
+                "--budget-usd", type=float, help="stop starting items once this much is spent"
+            )
+            cmd.add_argument("--note", help="a line for the report: where and how it was run")
         if name == "push":
             cmd.add_argument("--dataset", required=True)
     return parser
@@ -114,16 +126,26 @@ async def _graph_run(
             )
             data, corpus = await cur.fetchone() or (None, None)
         llm = llm_from_env(get_settings().writer_model)
-        deps = GraphDeps(
-            llm=llm,
-            escalations=InMemoryEscalationRepository(),
-            pool=pool,
-            retriever=LazyRetriever(pool),
-        )
+        tickets = InMemoryEscalationRepository()  # an evaluation never writes a real ticket
+        deps = GraphDeps(llm=llm, escalations=tickets, pool=pool, retriever=LazyRetriever(pool))
         system = GraphSystem(
-            build_graph(deps), f"graph:{llm.model}:{code_fingerprint(REPO_ROOT)}:{data}:{corpus}"
+            build_graph(deps),
+            f"graph:{llm.model}:{code_fingerprint(REPO_ROOT)}:{data}:{corpus}",
+            tickets,
+            deps,
         )
-        return system, await run(items, system, cache, concurrency=args.concurrency)
+        # Build the search index before the first item, as the API does at startup, so
+        # no question is timed while the corpus is being embedded. Without it every
+        # document question would escalate, so the run stops here, before any spend.
+        if await deps.get_retriever() is None:
+            raise NoSearchIndex(
+                "no search index: the database holds no chunks (python -m friis.retrieval"
+                " ingest), or the embedding service did not answer. Nothing was run."
+            )
+        results = await run(
+            items, system, cache, concurrency=args.concurrency, budget_usd=args.budget_usd
+        )
+        return system, results
     finally:
         await pool.close()
 
@@ -168,7 +190,9 @@ async def _run(args: argparse.Namespace, items: list[EvalItem]) -> tuple[Path, l
                 system = ApiSystem(client, version)
             else:
                 system = RulesSystem()
-            results = await run(items, system, cache, concurrency=args.concurrency)
+            results = await run(
+                items, system, cache, concurrency=args.concurrency, budget_usd=args.budget_usd
+            )
     header = {
         "run": datetime.now(UTC).strftime("%Y-%m-%d %H%M%S") + f" {args.system}",
         "System": system.fingerprint,
@@ -180,6 +204,8 @@ async def _run(args: argparse.Namespace, items: list[EvalItem]) -> tuple[Path, l
     }
     if args.report_name:
         header["run"] = args.report_name
+    if args.note:
+        header["Note"] = args.note
     if args.write_baseline:
         _write_baseline(results, args.write_baseline, header)
     return write_report(results, header, args.out), results
@@ -207,8 +233,15 @@ def main(argv: list[str]) -> int:
         if unknown:  # a typo must not quietly run fewer items
             print(f"unknown item IDs: {', '.join(unknown)}", file=sys.stderr)
             return 2
-    path, results = asyncio.run(_run(args, items))
+    try:
+        path, results = asyncio.run(_run(args, items))
+    except NoSearchIndex as exc:
+        print(exc, file=sys.stderr)
+        return 2
     print(f"report: {path}")
+    unpaid = sum(r.observation.error == BUDGET_REACHED for r in results)
+    if unpaid:
+        print(f"budget of ${args.budget_usd} reached: {unpaid} items not run", file=sys.stderr)
     if args.gate:
         failures = _gate(results, args.gate)
         for failure in failures:

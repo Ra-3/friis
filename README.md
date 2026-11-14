@@ -33,6 +33,11 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | 23 Prototype 1 | The [agent graph](src/friis/orchestration/graph.py) in LangGraph: sequential routes for RAG, SQL, hybrid, multi-agent and escalation; A8 checks every number and claim, A7 opens the ticket with its context packet; gpt-5-mini, or an [offline stand-in](src/friis/llm/client.py) that drafts extractively and says so | Done offline |
 | 24 RAG + SQL + hybrid routing stable | Routing rules refined (requests vs questions about the rules, named procedures vs scenarios); 13 allow-listed templates added; [entities](src/friis/orchestration/entities.py) and [template rules](src/friis/orchestration/analytics.py) per use case; 120/120 routes offline, an upper bound (CR-18) | Done |
 | 25 Tool invocation & error handling | Every tool call through [`call_tool`](src/friis/tools/guarded.py): time limit, one retry for transient errors only, an outcome recorded in metrics; a failed tool is missing data, so the question escalates (E9) | Done |
+| 26 High-risk detection & escalation logic | Every ticket carries a [six-part context packet](src/friis/escalation/packet.py): the conversation, the clauses quoted, the rows read, the risk tier, the confidence and the reasoning trace, with the reason each trigger fired. SLO 19 (packet complete) is measured on every ticket a run opens: 1.000 on 60 tickets offline and 67 live | Done |
+| 27 Guardrails / refusal behaviour | Three guards in [`friis.guardrails`](src/friis/guardrails): the input guard refuses a prompt injection or a buy/sell-advice request before any agent runs; text from a document or a database field that gives orders is withheld and the question goes to a person; an answer may never approve, give a go-ahead or advise a trade. [40 attacks](eval/adversarial_v1.jsonl) across five channels, all blocked on the offline stand-in (SLO 14 at 1.000, SLO 18 at 0); the attacks were written by the guards' author, so this is an upper bound | Done offline; a second author's attacks and a live run are open |
+| 28 Golden dataset retest & TSR | All 120 questions run live on gpt-5-mini, twice ([before](eval/reports/live-2026-11-14-graph-azure-all.md), [after](eval/reports/live-2026-11-14-graph-azure-all-fixed.md)). Task success, judged by code because no judge model is chosen, rose from 0.608 to 0.708 after ten defects the first run exposed were fixed (review-log F21–F30); the offline stand-in scores 0.883. The target is 0.90 | Measured, below target: [what is left](eval/README.md#live-runs-tracker-tasks-28-and-29-nov-14-2026) |
+| 29 Latency optimisation | Fewer model calls (a lookup needs none; the classifier is skipped when the rules settle the route), a shorter writer reply, retrieval that no longer blocks other requests, a search index built at startup, connections kept open. Live P50 for a policy question fell from 7.6 s to 5.3 s; a lookup takes 0.01 s. The 3 s target is not met for answers that need two model calls in a row | Optimised, below target: needs a decision (open item D9) and a measurement from the deployed region |
+| 30 Frontend skeleton & API contract | [React web client](frontend/) (Vite, TypeScript): ask with live progress, the answer sheet with its sources, the sign-off queue with each ticket's packet, service status. Its types are generated from the reviewed contract, [`docs/openapi.json`](docs/openapi.json), and CI fails when they no longer match. It replaced the Streamlit chat | Done |
 
 | Part | State |
 | --- | --- |
@@ -44,10 +49,11 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | Deterministic building blocks: rules-then-model router, rank fusion + MMR + small-to-big + corrective grade, numeric grounding check, confidence formula, glossary query understanding | Done, tested (271 tests: 98.7% branch coverage, 98.0% mutation score, property, model-based, fuzzing, chaos and load tests; see [Testing Framework](docs/testing.md)); wired into the graph in Sprint 5 |
 | Evaluation datasets: 120 golden + 230 evaluation items in Langfuse | Planned ([plan](docs/evaluation-datasets-plan.md)); built on go-ahead |
 | Streams and metrics: `POST /api/v1/queries/stream` (SSE), `GET /api/v1/ops/stream` (live operations feed, SSE), `GET /metrics` (Prometheus), `scripts/load_test.py` | Done, tested under load |
-| LLM: OpenAI gpt-5-mini for every LLM call ([ADR-004](docs/adr/ADR-004-llm-model.md)); only the question endpoints (`/queries`, `/queries/stream`) reach it ([API Reference §1.1](docs/api.md#11-which-endpoints-talk-to-the-llm)) | Client built (Responses API, JSON output); used once `AZURE_OPENAI_*` or `OPENAI_API_KEY` is set, tested with recorded replies until then |
+| LLM: OpenAI gpt-5-mini for every LLM call ([ADR-004](docs/adr/ADR-004-llm-model.md)); only the question endpoints (`/queries`, `/queries/stream`) reach it ([API Reference §1.1](docs/api.md#11-which-endpoints-talk-to-the-llm)) | Client built (Responses API, JSON output); live on Azure OpenAI since Nov 13; tests and CI use recorded replies and never call it |
 | Policy limits with source clauses; 20 SLO targets (SLO 20: repeatability) | Done |
 | Database: versioned migrations (`python -m friis.db migrate`), starter-data seed, async connection pool, 503 when the database is down; Neon (PostgreSQL 18) first, a local PostgreSQL as failover with a warning before the switch; one round trip per operation | Done; load-tested on Neon (50 users: P95 1.8 s, no errors) and tested on PostgreSQL 15 locally; CI uses the PostgreSQL 16 + pgvector image |
-| LangGraph workflow (Prototype 1), retrieval and tracing | Done offline (Tasks 16, 20, 23); guardrail validation is Task 27, the ingestion endpoint Task 43 |
+| LangGraph workflow (Prototype 1), retrieval, tracing and guardrails | Done (Tasks 16, 20, 23, 27); the ingestion endpoint is Task 43 |
+| Deployment: one container image for AWS and Azure, the web client on GitHub Pages, CI on GitHub Actions ([ADR-009](docs/adr/ADR-009-deployment-and-vendor-neutrality.md), [deploy guide](deploy/README.md)) | Written; nothing is deployed yet, and the cloud steps have not been run |
 
 ## What sets FRIIS apart
 
@@ -102,7 +108,7 @@ src/friis/
   retrieval/       ingestion and hybrid search (Sprint 4)
   guardrails/      input and output checks (Sprint 5)
   observability/   tracing, cost, latency (Sprint 4)
-ui/                Streamlit chat
+frontend/          React web client (Vite, TypeScript): ask, sign-off queue, status
 tests/
 ```
 
@@ -121,7 +127,8 @@ For development, requires [uv](https://docs.astral.sh/uv/) and Docker.
 
 ```bash
 cp .env.example .env                         # add AZURE_OPENAI_* or OPENAI_API_KEY for gpt-5-mini
-uv sync --extra ui --extra observability     # install
+uv sync --extra observability                # install the backend
+(cd frontend && npm ci)                      # install the web client
 uv run pre-commit install                    # ruff, mypy, gitleaks on every commit
 uv run pytest                                # run tests
 ```
@@ -129,13 +136,14 @@ uv run pytest                                # run tests
 Run with Docker:
 
 ```bash
-docker compose up --build                            # API :8000 (docs at /docs), UI :8501, Postgres :5432
+docker compose up --build                            # API :8000 (docs at /docs), Postgres :5432
+(cd frontend && npm run dev)                         # the web client at http://localhost:5173
 docker compose --profile observability up --build    # also Langfuse at http://localhost:3000
 ```
 
 The one-shot `migrate` service applies the migrations and loads the starter data before the API starts (untested until Docker is set up). Langfuse signs you in with the `LANGFUSE_INIT_USER_*` values from `.env`.
 
-Run without Docker: `uv run uvicorn friis.api.main:app --reload` (Swagger UI at http://localhost:8000/docs) and `uv run streamlit run ui/app.py`. With `FRIIS_TICKET_STORE=memory` the API runs without a database.
+Run without Docker: `uv run uvicorn friis.api.main:app --reload` (Swagger UI at http://localhost:8000/docs) and `npm run dev` in `frontend/` (the web client; it reads the API's address from `frontend/public/config.json`). With `FRIIS_TICKET_STORE=memory` the API runs without a database.
 
 **Database: Neon first, a local PostgreSQL as the failover.**
 - `FRIIS_DATABASE_URL` in `.env` is the primary: Neon's **direct** URL (`DATABASE_URL_UNPOOLED` from `neon env pull`). Neon's pooled URL rejects the `statement_timeout` FRIIS sets, and migrations need a session.

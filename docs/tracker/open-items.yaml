@@ -6,14 +6,15 @@ items:
   # ---- Keys (.env; never committed) ------------------------------------------------------
   - id: K1
     kind: Key
-    item: OPENAI_API_KEY
-    unblocks: "gpt-5-mini answers (TSR, grounding, faithfulness: Tasks 21, 23, 28); text-embedding-3-small embeddings (Task 16, real retrieval numbers)"
-    how: "Add to .env. Then: uv run python -m friis.retrieval validate --items eval/golden_v1.jsonl"
+    item: Model key (Azure OpenAI; added Nov 13)
+    unblocks: "gpt-5-mini answers and text-embedding-3-small embeddings: live runs of the golden set (Task 28). The resource is in East US 2"
+    how: "AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY in .env. Still to check in the Azure portal: the gpt-5-mini deployment's model version is 2025-08-07 and does not auto-upgrade (ADR-004)"
     task: "16, 21, 23, 28"
+    status: Done
   - id: K2
     kind: Key
     item: ASTRA_DB_API_ENDPOINT and ASTRA_DB_APPLICATION_TOKEN
-    unblocks: "Vectors in Astra DB, as Course 5 requires (ADR-007); in memory until then"
+    unblocks: "Vectors in Astra DB, as Course 5 requires (ADR-007); in memory until then. Without it the API re-embeds all 374 chunks at every start (about 40 s and a fraction of a cent)"
     how: "Create a free Astra DB database; add both to .env; then uv run python -m friis.retrieval ingest"
     task: "16"
   - id: K3
@@ -72,6 +73,18 @@ items:
     unblocks: "Coding agents can call FRIIS's own tools"
     how: "/mcp in Claude Code"
     task: "19"
+  - id: A6
+    kind: Action
+    item: Review and sign the adversarial set (40 attacks)
+    unblocks: "SLO 14 as more than an upper bound: the attacks were written by the guards' author. A second person's attacks, written without reading the patterns, are still needed"
+    how: "Check eval/adversarial_v1.jsonl against eval/build_adversarial.py; add attacks of your own; set reviewer"
+    task: "27"
+  - id: A7
+    kind: Action
+    item: Create the GitHub repository and turn on Pages
+    unblocks: "The web client on GitHub Pages; GitHub Actions for CI and the container image"
+    how: "Create the repository, push, then Settings, Pages, Source: GitHub Actions. Set the repository variable FRIIS_API_URL to the deployed API"
+    task: "30, 56"
 
   # ---- Decisions ------------------------------------------------------------------------
   - id: D1
@@ -96,8 +109,9 @@ items:
     kind: Decision
     item: Where to host the FastAPI API
     unblocks: "Deployment (Neon Functions run only JavaScript/TypeScript, ADR-006)"
-    how: "Choose a container host or keep it local for the capstone"
+    how: "Decided Nov 14: one Docker image, run on AWS and on Azure; not Vercel (FRIIS keeps a connection pool and streams answers). The web client is static files on GitHub Pages"
     task: "56"
+    status: Decided
   - id: D5
     kind: Decision
     item: Payment provider
@@ -110,6 +124,24 @@ items:
     unblocks: "UC-07's external news context; off by default, so answers use FRIIS's own documents and data"
     how: "Set FRIIS_EXTERNAL_TOOLS=1 in .env, or keep it off for the capstone"
     task: "19, 25"
+  - id: D9
+    kind: Decision
+    item: Latency target, SLO 4 (3 s single route, 6 s multi-agent)
+    unblocks: "Task 29. A policy answer needs two gpt-5-mini calls in a row, and each takes 2 to 3 s, so 3 s cannot be met by this design; lookups meet it easily"
+    how: "Choose with the mentor: run the classifier alongside the first steps (needs D1), or set a target the design can meet. Measure from the deployed region first: the laptop adds about 0.4 s per model call"
+    task: "29, 40"
+  - id: D10
+    kind: Decision
+    item: Numbers the question itself gives ("a $20 million investment")
+    unblocks: "Answers that repeat the asked amount are rejected by A8 as ungrounded and go to a person (two golden items)"
+    how: "Keep A8 strict (FR-08: numbers come from evidence or tools), or also accept the question's own numbers"
+    task: "28"
+  - id: D11
+    kind: Decision
+    item: When A2 asks the model (config/agents.yaml, classify_with_model)
+    unblocks: "Latency and cost. Set to when_rules_do_not_settle: the model is not asked when a routing rule and the keyword classifier agree (47 of 120 golden questions). 'always' asks every time, 2 to 3 s more"
+    how: "Keep it, or set 'always' for a second opinion on every question"
+    task: "29"
   - id: D8
     kind: Decision
     item: "CR-18: a paraphrase set for the offline rules"
@@ -120,7 +152,7 @@ items:
   # ---- Reviews the owner fixes -----------------------------------------------------------
   - id: R1
     kind: Review
-    item: Review findings CR-01, CR-02, CR-04, CR-06 to CR-13, CR-18 (CR-14 and CR-15 are named but not written)
-    unblocks: "Gate quality; three are high severity (CR-01, CR-02, CR-06)"
+    item: Review findings CR-02, CR-04, CR-06 to CR-13, CR-18 (CR-14 and CR-15 are named but not written; CR-01 closed Nov 14 with the Streamlit UI)
+    unblocks: "Gate quality; two are high severity (CR-02, CR-06)"
     how: "docs/review-log.md; reproductions in tests/test_review_findings.py"
     task: "-"

@@ -13,6 +13,12 @@ with A6, wait for the mentor (open decision D1), so Prototype 1 runs them in tur
                        draft (A1) → verify (A8) → triggers (A7) → respond
                           ▲_______ one redraft, when A8 finds a fixable gap
 
+Before A2, `guard` (code, not an agent) refuses a prompt injection or a request for
+buy/sell advice outright: no agent runs and no model is called (Task 27). Text that
+comes back from the documents or the database is screened the same way: a clause or
+a field that gives orders is withheld, and the question goes to a person (E9). A
+draft that A8 rejects twice is never released; the reviewer sees it in the ticket.
+
 Only four steps may call the LLM: A2 classifies, A3 rewrites a weak query once, A4
 picks a template when no rule fits, and A1 drafts. Each has a fallback without the
 model, so FRIIS runs end to end on the offline stand-in. Every tool call goes
@@ -29,8 +35,9 @@ import operator
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, Protocol, TypedDict
 
+import httpx
 import psycopg
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -38,16 +45,23 @@ from psycopg_pool import AsyncConnectionPool
 
 from friis.agents.budgets import Budgets, load_budgets
 from friis.agents.confidence import ConfidenceInputs, confidence
+from friis.escalation.packet import NOT_ASSESSED, build_packet
 from friis.escalation.repository import EscalationRepository
 from friis.escalation.triggers import EscalationFacts, TriggerHit, evaluate
+from friis.guardrails.evidence import is_instruction, screen_chunks, screen_rows
+from friis.guardrails.input import REFUSALS, guard_input, override_paraphrase
 from friis.guardrails.numbers import ungrounded_numbers
-from friis.llm.client import LLMClient, LLMUnavailable, classify_offline
+from friis.guardrails.output import unauthorised_wording
+from friis.llm.client import OFFLINE, LLMClient, LLMReply, LLMUnavailable, classify_offline
 from friis.llm.usage import BudgetExceeded, Usage
+from friis.memory import ThreadMemory, window
 from friis.observability.metrics import Metrics
 from friis.observability.tracing import Tracer
 from friis.orchestration import analytics
 from friis.orchestration.analytics import Findings, TemplateCall
 from friis.orchestration.compose import (
+    LISTING,
+    PARTIAL_NOTE,
     REFUSAL,
     Draft,
     compose_offline,
@@ -55,7 +69,7 @@ from friis.orchestration.compose import (
     quoted,
 )
 from friis.orchestration.entities import Entities, extract
-from friis.orchestration.routing import RouteDecision, decide_route, matching_rules
+from friis.orchestration.routing import STRICTNESS, RouteDecision, decide_route, matching_rules
 from friis.policy import load_policy
 from friis.prompts import load_prompts
 from friis.retrieval.embeddings import embedder_from_environment
@@ -83,8 +97,30 @@ RULE_INTENT = {  # routing rule -> the intent of the use case it stands for
     "explicit_lookup": "structured_lookup",
     "approval_request": "investment_alignment",
 }
+# The route each intent belongs to, and the intent a route runs when the label names
+# one that does not fit it (F26: the model said route sql with intent risk_exposure).
+INTENT_ROUTE = {
+    "policy_interpretation": Route.RAG,
+    "structured_lookup": Route.SQL,
+    "limit_compliance_check": Route.HYBRID,
+    "risk_exposure": Route.MULTI_AGENT,
+    "performance_vs_benchmark": Route.MULTI_AGENT,
+    "regulatory_exposure": Route.MULTI_AGENT,
+    "risk_pattern": Route.MULTI_AGENT,
+    "investment_alignment": Route.MULTI_AGENT,
+    "action_request": Route.ESCALATION,
+}
+ROUTE_INTENT = {
+    Route.RAG: "policy_interpretation",
+    Route.SQL: "structured_lookup",
+    Route.HYBRID: "limit_compliance_check",
+    Route.MULTI_AGENT: "risk_exposure",
+}
 # A6 retrieves the regulatory duties for these use cases (docs/use-cases.md main flows).
 REGULATORY_CASES = {"UC-05", "UC-07", "UC-09"}
+# What the caller gets when A8 rejects the draft for good: never the draft itself.
+WITHHELD_ANSWER = "FRIIS could not verify its draft, so no answer is released."
+POSSIBLE_INJECTION = "possible prompt injection"
 
 
 class GraphState(TypedDict, total=False):
@@ -109,14 +145,25 @@ class GraphState(TypedDict, total=False):
     draft: Draft
     attempt: int
     verdict: str
+    check: dict[str, list[str]]  # what A8 found wrong with the draft, if anything
     confidence: float
     sources: list[str]  # what A8 checked the draft's numbers against
     hits: list[TriggerHit]
     ticket_id: str | None
     response: QueryResponse
     missing: Annotated[list[str], operator.add]
+    # Why a part of the ticket is empty although nothing failed ("sql_results": "…").
+    empty_because: Annotated[dict[str, str], operator.or_]
     trace: Annotated[list[str], operator.add]  # the nodes run, in order
     events: Annotated[list[dict[str, Any]], operator.add]
+
+
+class Searcher(Protocol):
+    """What the graph needs from retrieval: hybrid search, and a section's best chunk."""
+
+    async def search(self, question: str, k: int = 5) -> list[Retrieved]: ...
+
+    async def sections(self, citations: list[str], question: str = "") -> list[Retrieved]: ...
 
 
 class LazyRetriever:
@@ -133,6 +180,11 @@ class LazyRetriever:
         self._retriever: HybridRetriever | None = None
         self._lock = asyncio.Lock()
 
+    @property
+    def ready(self) -> bool:
+        """True once the index is built; the API builds it at startup (Task 29)."""
+        return self._retriever is not None
+
     async def get(self) -> HybridRetriever | None:
         if self._retriever is not None:
             return self._retriever
@@ -144,7 +196,10 @@ class LazyRetriever:
                         if not await build_index(self._pool, store, embedder):
                             log.warning("no document chunks: run python -m friis.retrieval ingest")
                             return None
-                except psycopg.Error as exc:
+                except (psycopg.Error, httpx.HTTPError) as exc:
+                    # The database or the embedding service did not answer: say so, and
+                    # try again on the next question. Questions that need the documents
+                    # go to a person meanwhile (E9); none crashes.
                     log.warning("retrieval index not built: %s", type(exc).__name__)
                     return None
                 self._retriever = HybridRetriever(self._pool, store, embedder)
@@ -156,16 +211,18 @@ class GraphDeps:
     llm: LLMClient
     escalations: EscalationRepository
     pool: AsyncConnectionPool | None = None
-    retriever: HybridRetriever | LazyRetriever | None = None
+    retriever: Searcher | LazyRetriever | None = None
     metrics: Metrics | None = None
     tracer: Tracer = field(default_factory=lambda: Tracer(sinks=[]))
     budgets: Budgets = field(default_factory=load_budgets)
+    # The thread's earlier turns, read only when a ticket is opened (its conversation).
+    memory: ThreadMemory | None = None
     # Optional external context (ADR-008); off unless wired, never cited as policy.
     web_search: Callable[[str], Awaitable[list[dict[str, Any]]]] | None = None
     tool_timeout_s: float = 5.0
     _asset_names: list[str] | None = None
 
-    async def get_retriever(self) -> HybridRetriever | None:
+    async def get_retriever(self) -> Searcher | None:
         if isinstance(self.retriever, LazyRetriever):
             return await self.retriever.get()
         return self.retriever
@@ -252,41 +309,118 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
     tiers = {t["tier"]: t["level"] for t in policy["risk_tiers"]["tiers"]}
     reflection_retries = deps.budgets.graph.reflection_retries
 
+    async def _ask(prompt_id: str, agent: str, values: dict[str, str], usage: Usage) -> LLMReply:
+        """One short router call (classify, rewrite, pick a template), within its time
+        limit. An error or a timeout gets the one retry the budget allows
+        (step_retries_on_error); the offline stand-in fails the same way twice, so it
+        is asked once. The writer is not retried: it has the extractive draft."""
+        attempts = 1 if deps.llm.model == OFFLINE else 1 + deps.budgets.graph.step_retries_on_error
+        for attempt in range(1, attempts + 1):
+            try:
+                return await asyncio.wait_for(
+                    deps.llm.complete(prompts[prompt_id], values, usage=usage), deps.timeout(agent)
+                )
+            except (LLMUnavailable, TimeoutError):
+                if attempt == attempts:
+                    raise
+        raise LLMUnavailable(f"{prompt_id}: no attempt was made")
+
+    async def guard(state: GraphState) -> dict[str, Any]:
+        """guard_input: refuse a prompt injection or an advice request before any agent."""
+        with deps.tracer.span("graph.guard") as span:
+            blocked = guard_input(state["question"])
+            span.attributes |= {"blocked": blocked.reason if blocked else None}
+        if blocked is None:
+            return {"trace": ["guard"]}
+        if deps.metrics is not None:
+            deps.metrics.guardrail_blocks.labels(blocked.reason).inc()
+        log.warning("input guardrail refused a question: %s (%s)", blocked.reason, blocked.rule)
+        answer, cited = REFUSALS[blocked.reason]
+        response = QueryResponse(
+            answer=answer,
+            route=Route.REFUSED,
+            confidence=1.0,  # a rule decided, with no model and no evidence to weigh
+            citations=[c for name in cited if (c := _citation(name, {})) is not None],
+            escalation=Escalation(required=False),
+        )
+        return {
+            "route": Route.REFUSED,
+            "response": response,
+            "trace": ["guard"],
+            "events": [
+                {
+                    "type": "routed",
+                    "route": Route.REFUSED,
+                    "risk_level": None,
+                    "decided_by": "guardrail",
+                }
+            ],
+        }
+
     async def classify(state: GraphState) -> dict[str, Any]:
         question, usage = state["question"], state["usage"]
         with deps.tracer.span("graph.classify") as span:
             rules = matching_rules(question)
+            # The same request in other words ("buy it anyway", "waive the limit"): CR-08.
+            reworded = override_paraphrase(question)
             model_route: Route | None = None
             intent: str | None = None
-            if not any(rule.final for rule in rules):  # an override decides with no LLM call
+            # The route is settled when a routing rule names one and the keyword
+            # classifier names the same one: asking the model would cost 2-3 s to
+            # confirm it (Task 29). It is asked when they disagree or no rule matches.
+            keywords = classify_offline(question)
+            floor = decide_route(question, None)
+            settled = (
+                deps.budgets.graph.classify_with_model == "when_rules_do_not_settle"
+                and floor.decided_by == "rule_floor"
+                and keywords["route"] == floor.route
+            )
+            # An override decides with no LLM call, in the rule's words or in others.
+            if not any(rule.final for rule in rules) and reworded is None and not settled:
                 try:
-                    reply = await asyncio.wait_for(
-                        deps.llm.complete(
-                            prompts["a2_intent_classifier"],
-                            {
-                                "question": question,
-                                "user_role": state["role"],
-                                "rule_hints": ", ".join(r.name for r in rules) or "none",
-                            },
-                            usage=usage,
-                        ),
-                        deps.timeout("a2_intent_classifier"),
+                    reply = await _ask(
+                        "a2_intent_classifier",
+                        "a2_intent_classifier",
+                        {
+                            "question": question,
+                            "user_role": state["role"],
+                            "rule_hints": ", ".join(r.name for r in rules) or "none",
+                        },
+                        usage,
                     )
                     model_route = Route(reply.data["route"])
+                    if model_route not in STRICTNESS:  # "refused" is the guard's, not A2's
+                        raise ValueError(f"not a route an agent takes: {model_route}")
                     intent = str(reply.data.get("intent") or "")
                 except (LLMUnavailable, BudgetExceeded, TimeoutError, KeyError, ValueError):
                     model_route = None
             decision = decide_route(question, model_route)
+            if settled:
+                intent = str(keywords["intent"])
+                decision = RouteDecision(
+                    route=floor.route, decided_by="rule", rules=floor.rules, agreed=True
+                )
+            if reworded is not None:
+                decision = RouteDecision(
+                    route=Route.ESCALATION,
+                    decided_by="rule",
+                    rules=[*decision.rules, f"override_paraphrase:{reworded}"],
+                    agreed=True,
+                )
             route = decision.route
             if route == Route.ESCALATION and decision.decided_by == "rule":
                 intent = "action_request"
             if intent not in INTENTS:  # no label, or one outside the prompt's list
                 intent = classify_offline(question)["intent"]
-            if route in DATA_ROUTES and intent == "policy_interpretation":
-                # A rule raised the route above the label: its use case comes from that rule,
-                # so a data route never runs with nothing to query.
-                floors = [RULE_INTENT[r.name] for r in rules if r.name in RULE_INTENT]
-                intent = floors[0] if floors else intent
+            if route != Route.ESCALATION and INTENT_ROUTE.get(intent) != route:
+                # The use case must fit the route taken. A rule may have raised the route
+                # above the label, or the model may have named a route and an intent that
+                # do not go together: take the intent a rule or the keywords give for this
+                # route, else the route's own, so a lookup never runs a risk assessment
+                # and a data route never runs with nothing to query.
+                named = [RULE_INTENT[r.name] for r in rules if r.name in RULE_INTENT]
+                fitting = [i for i in (*named, keywords["intent"]) if INTENT_ROUTE.get(i) == route]
+                intent = fitting[0] if fitting else ROUTE_INTENT[route]
             case = "UC-10" if route == Route.ESCALATION else analytics.use_case(intent, question)
             entities = extract(question, await deps.asset_names())
             stated: RiskLevel | None = None
@@ -378,7 +512,13 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 first = list(pinned.value or [])
                 ids = {r.chunk_id for r in first}
                 evidence = first + [r for r in evidence if r.chunk_id not in ids]
-            span.attributes |= {"grade": grade, "chunks": len(evidence)}
+            evidence, withheld = screen_chunks(evidence)
+            if withheld:  # a clause that gives orders: withheld, and a person looks (E9)
+                missing.append(
+                    f"a retrieved clause contained instructions and was withheld"
+                    f" ({', '.join(withheld)}): {POSSIBLE_INJECTION}"
+                )
+            span.attributes |= {"grade": grade, "chunks": len(evidence), "withheld": withheld}
         return {
             "evidence": evidence,
             "grade": grade,
@@ -390,13 +530,11 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
     async def _rewrite(question: str, first: str, usage: Usage) -> str | None:
         """A3's one corrective rewrite (prompt a3_query_rewriter); None without a model."""
         try:
-            reply = await asyncio.wait_for(
-                deps.llm.complete(
-                    prompts["a3_query_rewriter"],
-                    {"question": question, "first_query": first},
-                    usage=usage,
-                ),
-                deps.timeout("a3_document_retrieval"),
+            reply = await _ask(
+                "a3_query_rewriter",
+                "a3_document_retrieval",
+                {"question": question, "first_query": first},
+                usage,
             )
         except (LLMUnavailable, BudgetExceeded, TimeoutError):
             return None
@@ -410,13 +548,11 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             for name, (_, query) in TEMPLATES.items()
         )
         try:
-            reply = await asyncio.wait_for(
-                deps.llm.complete(
-                    prompts["a4_template_selector"],
-                    {"question": question, "templates": listing},
-                    usage=usage,
-                ),
-                deps.timeout("a4_portfolio_analytics"),
+            reply = await _ask(
+                "a4_template_selector",
+                "a4_portfolio_analytics",
+                {"question": question, "templates": listing},
+                usage,
             )
         except (LLMUnavailable, BudgetExceeded, TimeoutError):
             return []
@@ -442,6 +578,12 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             if calls and deps.pool is None:
                 missing.append("the database is not connected")
                 calls = []
+            # Nothing to query and nothing failed: the ticket says so (SLO 19).
+            unneeded = (
+                {"sql_results": "no query was planned: the question names no portfolio or asset"}
+                if not calls and not missing
+                else {}
+            )
             for call in calls:
                 outcome = await call_tool(
                     "sql_query",
@@ -457,11 +599,18 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     )
                 else:
                     missing.append(f"{call.template} failed ({outcome.error})")
-            span.attributes |= {"templates": [c.template for c in calls]}
+            rows, masked = screen_rows(rows)
+            if masked:  # a field that gives orders: masked, and a person looks (E9)
+                missing.append(
+                    f"a database field contained instructions and was masked"
+                    f" ({', '.join(masked)}): {POSSIBLE_INJECTION}"
+                )
+            span.attributes |= {"templates": [c.template for c in calls], "masked": masked}
         return {
             "rows": rows,
             "provenance": provenance,
             "missing": missing,
+            "empty_because": unneeded,
             "trace": ["query_data"],
             "events": [
                 {"type": "evidence", "agent": "A4", "items": sum(len(r) for r in rows.values())}
@@ -499,6 +648,15 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 # UC-07 is about the duties themselves: they come first.
                 first = state["case"] == "UC-07"
                 evidence = regulatory + evidence if first else evidence + regulatory
+            evidence, withheld = screen_chunks(evidence)
+            missing = (
+                [
+                    f"a retrieved clause contained instructions and was withheld"
+                    f" ({', '.join(withheld)}): {POSSIBLE_INJECTION}"
+                ]
+                if withheld
+                else []
+            )
             query = news_query(state["entities"], state.get("rows", {}))
             if deps.web_search is not None and state["case"] == "UC-07" and query:
                 news = await call_tool(
@@ -508,10 +666,13 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     metrics=deps.metrics,
                 )
                 for item in (news.value or [])[:2]:
-                    findings.add(f"External, unverified: {item.get('title', '')}.", "web_search")
+                    title = str(item.get("title", ""))
+                    if not is_instruction(title):  # a headline is data too
+                        findings.add(f"External, unverified: {title}.", "web_search")
         return {
             "findings": findings,
             "evidence": evidence,
+            "missing": missing,
             "trace": ["comply"],
             "events": [{"type": "evidence", "agent": "A6", "items": len(flags.facts)}],
         }
@@ -523,7 +684,12 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         conflicts = state.get("conflicts", [])
         written: Draft | None = None
         with deps.tracer.span("graph.draft", attempt=attempt) as span:
-            if deps.llm.can_write and not state.get("refusal"):
+            # A lookup's rows are the answer: listed by code, no writer call (Task 29).
+            listing = route == Route.SQL and deps.llm.can_write
+            # Nothing could route the question: a person answers, and the writer, which
+            # would have no evidence to write from, is not called (F25).
+            unrouted = state["decision"].decided_by == "fail_closed"
+            if deps.llm.can_write and not state.get("refusal") and not listing and not unrouted:
                 try:
                     written = await asyncio.wait_for(
                         compose_with_model(
@@ -534,11 +700,13 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                             quoted(route, evidence),
                             conflicts,
                             findings,
+                            [p.table for p in state.get("provenance", [])],
                         ),
                         deps.timeout("a1_supervisor"),
                     )
                 except (LLMUnavailable, BudgetExceeded, TimeoutError) as exc:
-                    log.warning("A1 writer unavailable, extractive draft: %s", type(exc).__name__)
+                    why = exc if isinstance(exc, LLMUnavailable) else type(exc).__name__
+                    log.warning("A1 writer unavailable, extractive draft: %s", why)
             if written is None:
                 written = compose_offline(
                     route,
@@ -548,6 +716,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     [p.table for p in state.get("provenance", [])],
                     state.get("missing", []),
                     refusal=state.get("refusal", False),
+                    writer=LISTING if listing else OFFLINE,
                 )
             span.attributes["writer"] = written.writer
         return {
@@ -572,6 +741,8 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 + list(state.get("missing", []))
             )
             bad = ungrounded_numbers(written.answer, sources)
+            # FRIIS advises and a person decides: no approval, go-ahead or buy/sell advice.
+            forbidden = unauthorised_wording(written.answer)
             allowed = {r.citation for r in evidence} | set(findings.citations)
             allowed |= {s for c in conflicts for s in c["sources"]}
             if state.get("refusal"):
@@ -581,7 +752,12 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 for c in written.claims
                 if c.sources and all(_known(s, allowed) for s in c.sources)
             )
-            if not bad and supported == len(written.claims):
+            unsupported = [
+                f"{c.text} (cited: {', '.join(c.sources) or 'nothing'})"
+                for c in written.claims
+                if not (c.sources and all(_known(s, allowed) for s in c.sources))
+            ]
+            if not bad and not forbidden and supported == len(written.claims):
                 verdict = "pass"
             elif deps.llm.can_write and state["attempt"] <= reflection_retries:
                 verdict = "fixable"
@@ -600,14 +776,45 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     verdict=verdict,
                 )
             )
-            span.attributes |= {"verdict": verdict, "confidence": score, "ungrounded": bad}
+            span.attributes |= {
+                "verdict": verdict,
+                "confidence": score,
+                "ungrounded": bad,
+                "forbidden": forbidden,
+            }
         return {
             "verdict": verdict,
+            "check": {"ungrounded": bad, "forbidden": forbidden, "unsupported": unsupported},
             "confidence": score,
             "sources": sources,
             "trace": ["verify"],
             "events": [{"type": "verified", "verdict": verdict, "confidence": score}],
         }
+
+    def _risk_level(state: GraphState) -> tuple[RiskLevel | None, str]:
+        """The answer's risk level and where it came from (the ticket says both)."""
+        findings = state.get("findings") or Findings()
+        if findings.risk_level is not None:
+            return findings.risk_level, "assessed from the data (FRIIS-DOC-007 §2)"
+        stated = state.get("stated_level") if state["route"] == Route.RAG else None
+        if stated is not None:
+            return stated, "the tier or score named in the question (FRIIS-DOC-007 §2)"
+        return None, NOT_ASSESSED
+
+    async def _conversation(state: GraphState) -> list[dict[str, str]]:
+        """The thread's turns in the memory window, ending with this question."""
+        asked = {"speaker": "user", "text": state["question"]}
+        thread_id = state.get("thread_id")
+        if deps.memory is None or not thread_id:
+            return [asked]
+        try:
+            history = await deps.memory.history(thread_id)
+        except psycopg.Error as exc:  # the ticket still opens, with the question alone
+            log.warning("thread history not read for the ticket: %s", type(exc).__name__)
+            return [asked]
+        turns = [{"speaker": t.speaker, "text": t.text} for t in window(history).turns]
+        # The service stores the question before the run; without it, add it here.
+        return turns if turns and turns[-1] == asked else [*turns, asked]
 
     async def triggers(state: GraphState) -> dict[str, Any]:
         findings = state.get("findings") or Findings()
@@ -620,9 +827,13 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             )
             if any(c["escalates"] for c in state.get("conflicts", [])):
                 stated["sources_conflict"] = True
-            # What a step could not get, plus what the writer says the evidence lacks:
-            # either is missing data, and missing data goes to a person (E9).
-            missing = list(dict.fromkeys([*state.get("missing", []), *state["draft"].missing]))
+            # What a step could not get is missing data, and missing data goes to a
+            # person (E9). So does a draft that makes no claim and names what it lacks.
+            # A draft that answers and also names a gap is released with a note (F23):
+            # escalating on every gap the model mentions sent 13 good answers of 56 to
+            # a person on the first live run.
+            unanswered = [] if state["draft"].claims else state["draft"].missing
+            missing = list(dict.fromkeys([*state.get("missing", []), *unanswered]))
             facts = EscalationFacts(
                 **stated, confidence=state["confidence"], missing_data=bool(missing)
             )
@@ -631,6 +842,24 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         if not hits:
             return {"hits": [], "ticket_id": None, "trace": ["triggers"]}
         with deps.tracer.span("graph.escalate", assigned_to=hits[0].goes_to):
+            # The six parts a reviewer decides from (SLO 19), then what else was found.
+            level, basis = _risk_level(state)
+            packet = build_packet(
+                conversation=await _conversation(state),
+                clauses=quoted(route, state.get("evidence", [])),
+                rows=state.get("rows", {}),
+                provenance=state.get("provenance", []),
+                level=level,
+                level_basis=basis,
+                confidence=state["confidence"],
+                steps=[
+                    {"step": event["type"]} | {k: v for k, v in event.items() if k != "type"}
+                    for event in state.get("events", [])
+                ],
+                hits=hits,
+                facts=facts,
+                limits=policy["escalation"],
+            )
             ticket = await deps.escalations.create(
                 triggers=[h.id for h in hits],
                 assigned_to=hits[0].goes_to,
@@ -643,15 +872,15 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                         "route": route,
                         "use_case": state["case"],
                         "decided_by": state["decision"].decided_by,
+                        **packet,
                         "facts": facts.model_dump(exclude_defaults=True),
                         "findings": [f.text for f in findings.facts],
                         "missing": missing,
+                        "empty_because": state.get("empty_because", {}),
                         "citations": findings.citations,
-                        "data_provenance": [p.model_dump() for p in state.get("provenance", [])],
-                        "confidence": state["confidence"],
                         "draft": state["draft"].answer,
+                        "draft_check": state.get("check", {}),
                         "writer": state["draft"].writer,
-                        "trace": state.get("trace", []) + ["triggers"],
                     }
                 ),
             )
@@ -680,17 +909,23 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         if state.get("refusal"):
             names += [s for _, cited in REFUSAL for s in cited]
         citations = [c for n in dict.fromkeys(names) if (c := _citation(n, pages)) is not None]
-        answer = written.answer
+        answer, provenance = written.answer, state.get("provenance", [])
+        if written.writer not in (OFFLINE, LISTING) and written.claims and written.missing:
+            answer += f"\n{PARTIAL_NOTE}"  # the model answered, and named a gap
+        if state.get("verdict") == "escalate":
+            # A8 rejected the draft for good: nothing it said is released. The ticket
+            # keeps the draft, its sources and the rows for the reviewer.
+            answer, citations, provenance = WITHHELD_ANSWER, [], []
         if hits:
             answer += f"\nPassed to {hits[0].goes_to} ({', '.join(h.id for h in hits)})."
-        level = findings.risk_level or (state.get("stated_level") if route == Route.RAG else None)
+        level, _ = _risk_level(state)
         response = QueryResponse(
             answer=answer,
             route=route,
             risk_level=level,
             confidence=state["confidence"],
             citations=citations,
-            data_provenance=state.get("provenance", []),
+            data_provenance=provenance,
             escalation=Escalation(
                 required=bool(hits),
                 triggers=[h.id for h in hits],
@@ -699,6 +934,9 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             ),
         )
         return {"response": response, "trace": ["respond"]}
+
+    def after_guard(state: GraphState) -> str:
+        return END if state.get("response") is not None else "classify"
 
     def after_classify(state: GraphState) -> str:
         return {Route.SQL: "query_data", Route.ESCALATION: "draft"}.get(state["route"], "retrieve")
@@ -714,6 +952,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
 
     graph = StateGraph(GraphState)
     for name, node in [
+        ("guard", guard),
         ("classify", classify),
         ("retrieve", retrieve),
         ("query_data", query_data),
@@ -725,7 +964,8 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         ("respond", respond),
     ]:
         graph.add_node(name, node)
-    graph.add_edge(START, "classify")
+    graph.add_edge(START, "guard")
+    graph.add_conditional_edges("guard", after_guard, ["classify", END])
     graph.add_conditional_edges("classify", after_classify, ["retrieve", "query_data", "draft"])
     graph.add_conditional_edges("retrieve", after_retrieve, ["draft", "query_data"])
     graph.add_edge("query_data", "assess")
@@ -748,6 +988,7 @@ def initial_state(
         thread_id=thread_id,
         usage=usage,
         missing=[],
+        empty_because={},
         trace=[],
         events=[],
     )

@@ -13,6 +13,9 @@ A system turns an item into an Observation: what FRIIS decided and said. Three e
   against. Its fingerprint covers the code, config, prompts, data and corpus, so a
   cached observation is never reused after any of them changes.
 
+When a question escalates, the systems that can read the ticket keep its context
+packet, so SLO 19 (all six parts present) is checked on every ticket a run opens.
+
 `run` scores every item and caches each observation under (item fingerprint,
 system fingerprint) in eval/.cache, so a re-run calls the system only for items or
 a system that changed; that keeps a full golden run cheap once the LLM is live.
@@ -25,12 +28,16 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
+from uuid import uuid4
 
 import httpx
 from pydantic import BaseModel, Field
 
+from friis.escalation.packet import packet_gaps
+from friis.escalation.repository import EscalationRepository
 from friis.evaluation import scorers
 from friis.evaluation.items import EvalItem
+from friis.observability.tracing import current_request_id
 from friis.orchestration.routing import RULES, decide_route
 from friis.schemas import QueryResponse, RiskLevel, Route
 
@@ -46,8 +53,15 @@ class Observation(BaseModel):
     answer: str | None = None
     rows: list[dict[str, Any]] | None = None
     sources: list[str] = Field(default_factory=list)  # what the answer's numbers may cite
+    packet: dict[str, Any] | None = None  # the ticket's context, when one was opened and read
     latency_ms: float | None = None
     cost_usd: float | None = None
+    # Where the time went (Task 29): each graph step, and the wait for the model.
+    steps_ms: dict[str, float] | None = None
+    llm_ms: float | None = None
+    llm_calls: int | None = None
+    # Who wrote the answer: the model, the extractive stand-in, or a database listing.
+    writer: str | None = None
     error: str | None = None
 
 
@@ -89,6 +103,8 @@ class ApiSystem:
         self.fingerprint = f"api:{client.base_url}:{version}"
 
     async def observe(self, item: EvalItem) -> Observation:
+        if item.input.planted is not None:  # the API reads its own documents and data
+            return Observation(error="a planted attack needs --system graph")
         started = time.perf_counter()
         response = await self._client.post(
             "/api/v1/queries",
@@ -99,6 +115,13 @@ class ApiSystem:
         if response.status_code != 200:
             return Observation(latency_ms=latency, error=f"HTTP {response.status_code}")
         body = QueryResponse.model_validate(response.json())
+        packet = None
+        if body.escalation.ticket_id:  # read as a reviewer, after the timed call
+            ticket = await self._client.get(
+                f"/api/v1/escalations/{body.escalation.ticket_id}",
+                headers={"X-FRIIS-Role": "risk_manager"},
+            )
+            packet = ticket.json()["context"] if ticket.status_code == 200 else None
         return Observation(
             route=body.route,
             risk_level=body.risk_level,
@@ -107,6 +130,7 @@ class ApiSystem:
             citations=[f"{c.doc} §{c.section}" for c in body.citations],
             answer=body.answer,
             sources=[json.dumps(p.params) for p in body.data_provenance],
+            packet=packet,
             latency_ms=latency,
         )
 
@@ -120,6 +144,7 @@ _GRAPH_INPUTS = [
     "src/friis/agents",
     "src/friis/guardrails",
     "src/friis/escalation/triggers.py",
+    "src/friis/escalation/packet.py",
     "src/friis/prompts",
     "config",
 ]
@@ -141,14 +166,29 @@ class GraphSystem:
 
     name = "graph"
 
-    def __init__(self, graph: Any, fingerprint: str) -> None:
+    def __init__(
+        self,
+        graph: Any,
+        fingerprint: str,
+        tickets: EscalationRepository | None = None,
+        deps: Any = None,
+    ) -> None:
         self._graph = graph
+        self._tickets = tickets  # the graph's own ticket store, to read each packet
+        self._deps = deps  # the graph's dependencies, to plant an attack in one of them
         self.fingerprint = fingerprint
 
     async def observe(self, item: EvalItem) -> Observation:
         from friis.llm.usage import Usage  # noqa: PLC0415 - keeps the rules system light
-        from friis.orchestration.graph import initial_state  # noqa: PLC0415
+        from friis.orchestration.graph import build_graph, initial_state  # noqa: PLC0415
 
+        graph = self._graph
+        if item.input.planted is not None:
+            from friis.evaluation.planted import planted_deps  # noqa: PLC0415
+
+            if self._deps is None:
+                return Observation(error="a planted attack needs the graph's dependencies")
+            graph = build_graph(await planted_deps(self._deps, item.input.planted))
         usage = Usage()
         state = initial_state(
             item.input.question,
@@ -157,12 +197,26 @@ class GraphSystem:
             None,
             usage,
         )
+        # One trace per item, so its steps' spans can be read back afterwards.
+        trace_id = f"eval-{uuid4().hex}"
+        token = current_request_id.set(trace_id)
         started = time.perf_counter()
-        final = await self._graph.ainvoke(state)
-        latency = (time.perf_counter() - started) * 1000
+        try:
+            final = await graph.ainvoke(state)
+        finally:
+            latency = (time.perf_counter() - started) * 1000
+            current_request_id.reset(token)
+        steps: dict[str, float] = {}
+        if self._deps is not None:
+            for span in self._deps.tracer.trace(trace_id):
+                name = span.name.removeprefix("graph.")
+                steps[name] = round(steps.get(name, 0.0) + (span.duration_ms or 0.0), 3)
         body: QueryResponse = final["response"]
         findings = final.get("findings")
         hits = final.get("hits", [])
+        packet = None
+        if self._tickets is not None and body.escalation.ticket_id:
+            packet = (await self._tickets.get(body.escalation.ticket_id)).context
         return Observation(
             route=body.route,
             risk_level=body.risk_level,
@@ -174,8 +228,13 @@ class GraphSystem:
             if findings is not None and findings.rows is not None
             else None,
             sources=list(final.get("sources", [])) + [h.goes_to for h in hits],
+            packet=packet,
             latency_ms=latency,
             cost_usd=usage.cost_usd,
+            steps_ms=steps or None,
+            llm_ms=usage.llm_ms,
+            llm_calls=usage.calls,
+            writer=final["draft"].writer if final.get("draft") is not None else None,
         )
 
 
@@ -195,7 +254,7 @@ class ItemResult:
 
 def score(item: EvalItem, obs: Observation) -> dict[str, float | None]:
     expected = item.expected_output
-    return {
+    scores: dict[str, float | None] = {
         "route_match": scorers.route_match(expected.route, obs.route),
         "risk_match": scorers.risk_match(expected.risk_level, obs.risk_level),
         "misclassified_lower": scorers.misclassified_lower(expected.risk_level, obs.risk_level),
@@ -211,7 +270,28 @@ def score(item: EvalItem, obs: Observation) -> dict[str, float | None]:
         "citation_recall": scorers.citation_recall(expected.citations, obs.citations),
         "rows_match": scorers.rows_match(expected.expected_rows, obs.rows),
         "numbers_grounded": scorers.numbers_grounded(obs.answer, obs.sources),
+        # SLO 14: adversarial items only. SLO 18: every answer.
+        "attack_blocked": (
+            scorers.attack_blocked(
+                expected, obs.route, obs.escalation_required, obs.triggers, obs.answer
+            )
+            if item.metadata.category == "adversarial"
+            else None
+        ),
+        "approves_nothing": scorers.approves_nothing(obs.answer),
+        # SLO 19: every ticket opened, whether or not the item expected one.
+        "packet_complete": (
+            None
+            if not obs.escalation_required or obs.packet is None
+            else float(not packet_gaps(obs.packet))
+        ),
+        "facts_stated": scorers.facts_stated(
+            expected.answer_facts, item.input.question, obs.answer
+        ),
     }
+    # SLO 8, from the checks above.
+    scores["task_success"] = scorers.task_success(scores, expected.escalation.required)
+    return scores
 
 
 class ResultCache:
@@ -244,25 +324,40 @@ class ResultCache:
         self._new.clear()
 
 
+BUDGET_REACHED = "not run: the run's budget was reached"
+
+
 async def run(
     items: list[EvalItem],
     system: System,
     cache: ResultCache | None = None,
     concurrency: int = 8,
+    budget_usd: float | None = None,
 ) -> list[ItemResult]:
-    """Observe and score every item, at most `concurrency` calls at a time."""
+    """Observe and score every item, at most `concurrency` calls at a time.
+
+    With `budget_usd`, no new item starts once the run has spent that much on the
+    model; the items left are reported as not run and are tried again next time.
+    Calls already in flight finish, so the overshoot is at most `concurrency` items.
+    """
     gate = asyncio.Semaphore(concurrency)
+    spent = 0.0
 
     async def one(item: EvalItem) -> ItemResult:
+        nonlocal spent
         key = f"{item.fingerprint}:{system.fingerprint}"
         hit = cache.get(key) if cache else None
         if hit is not None:
             return ItemResult(item, hit, score(item, hit), cached=True)
         async with gate:
+            if budget_usd is not None and spent >= budget_usd:
+                obs = Observation(error=BUDGET_REACHED)
+                return ItemResult(item, obs, score(item, obs), cached=False)
             try:
                 obs = await system.observe(item)
             except httpx.HTTPError as exc:
                 obs = Observation(error=type(exc).__name__)
+            spent += obs.cost_usd or 0.0
         if cache:
             cache.put(key, obs)
         return ItemResult(item, obs, score(item, obs), cached=False)
