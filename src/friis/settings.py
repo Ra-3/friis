@@ -46,8 +46,9 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
     cors_origins: list[str] = ["http://localhost:8501"]
 
-    # LLM (ADR-004): every LLM call goes to OpenAI gpt-5-mini, pinned to its snapshot.
-    # Both tiers use it. The embedding model is not chosen yet.
+    # LLM (ADR-004): every LLM call goes to gpt-5-mini, pinned to its snapshot, on Azure
+    # OpenAI or OpenAI (llm.endpoint reads their keys). Both tiers use it. These are
+    # FRIIS's names for prices and reports; Azure deployment names are set apart.
     llm_provider: str = "openai"
     classifier_model: str = "gpt-5-mini-2025-08-07"
     writer_model: str = "gpt-5-mini-2025-08-07"

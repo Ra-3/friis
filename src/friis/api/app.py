@@ -145,7 +145,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         store = InMemoryEscalationRepository()
         app.state.memory = InMemoryThreadMemory()
     app.state.escalations = ObservedEscalations(store, feed, metrics)
-    # Prototype 1 (Task 23): gpt-5-mini with OPENAI_API_KEY, else the offline stand-in.
+    # Prototype 1 (Task 23): gpt-5-mini on Azure OpenAI or OpenAI, else the offline
+    # stand-in. Half an Azure configuration stops startup here (llm.endpoint).
     pool = app.state.db_pool
     app.state.graph = build_graph(
         GraphDeps(

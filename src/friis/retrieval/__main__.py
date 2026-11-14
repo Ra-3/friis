@@ -5,8 +5,9 @@
     validate --items eval/golden_v1.jsonl    # recall and precision of hybrid search
 
 Without Astra keys the vectors live in memory and are built from the stored chunks
-when needed, so `ingest` stores chunks only. Without OPENAI_API_KEY the offline
-hashing embedder stands in for text-embedding-3-small, and the report says so.
+when needed, so `ingest` stores chunks only. Without an Azure OpenAI or OpenAI key
+(llm.endpoint) the offline hashing embedder stands in for text-embedding-3-small, and
+the report says so.
 """
 
 import argparse
@@ -94,7 +95,7 @@ def _write(
     if embedder != "text-embedding-3-small":
         lines.append(
             "- **Stand-in embeddings:** the dense half used the offline hashing embedder, so these"
-            " numbers are a floor; rerun with OPENAI_API_KEY for the real model."
+            " numbers are a floor; rerun with an Azure OpenAI or OpenAI key for the real model."
         )
     lines += ["", "| Category | Items | Recall@k | Precision@k |", "| --- | --- | --- | --- |"]
     for category in sorted({r[1] for r in rows}):

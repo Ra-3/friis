@@ -11,7 +11,6 @@ a model: every result it shapes is labelled "offline-stand-in".
 """
 
 import json
-import os
 import re
 import time
 from dataclasses import dataclass
@@ -19,6 +18,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from friis.llm.endpoint import OPENAI_URL, endpoint_from_environment
 from friis.llm.usage import Usage, current_usage
 from friis.prompts import PromptTemplate
 
@@ -122,15 +122,21 @@ class OfflineLLM:
         )
 
 
-class OpenAIClient:  # pragma: no cover - needs a key; external tests
-    """gpt-5-mini through the Responses API, JSON output, minimal reasoning effort."""
+class OpenAIClient:
+    """gpt-5-mini through the Responses API, JSON output, minimal reasoning effort.
+
+    The same requests go to OpenAI or to Azure OpenAI (llm.endpoint). `model` is
+    FRIIS's name for the model, which usage and prices use; on Azure the request
+    names the deployment instead.
+    """
 
     can_write = True
 
     def __init__(
-        self, api_key: str, model: str, base_url: str = "https://api.openai.com/v1"
+        self, api_key: str, model: str, base_url: str = OPENAI_URL, deployment: str | None = None
     ) -> None:
         self.model = model
+        self._send_as = deployment or model
         self._client = httpx.AsyncClient(
             base_url=base_url, headers={"Authorization": f"Bearer {api_key}"}, timeout=30
         )
@@ -146,7 +152,7 @@ class OpenAIClient:  # pragma: no cover - needs a key; external tests
             response = await self._client.post(
                 "/responses",
                 json={
-                    "model": self.model,
+                    "model": self._send_as,
                     "instructions": f"{prompt.system}\nAnswer with JSON matching: {schema_hint}",
                     "input": prompt.render(**values),
                     "max_output_tokens": prompt.max_output_tokens,
@@ -179,8 +185,8 @@ class OpenAIClient:  # pragma: no cover - needs a key; external tests
 
 
 def client_from_environment(model: str) -> LLMClient:
-    """gpt-5-mini when OPENAI_API_KEY is set, otherwise the offline stand-in."""
-    key = os.environ.get("OPENAI_API_KEY")
-    if key:  # pragma: no cover - needs a key
-        return OpenAIClient(key, model)
-    return OfflineLLM()
+    """gpt-5-mini on Azure OpenAI or OpenAI (llm.endpoint), else the offline stand-in."""
+    endpoint = endpoint_from_environment()
+    if endpoint is None:
+        return OfflineLLM()
+    return OpenAIClient(endpoint.api_key, model, endpoint.base_url, endpoint.chat_deployment)

@@ -131,7 +131,13 @@ async def compose_with_model(
     findings: Findings,
 ) -> Draft:
     prompt = load_prompts()["a1_answer_writer"]
-    blocks = [f"[{r.citation}] {r.section_title}\n{r.parent_text or r.text}" for r in evidence]
+    # Small-to-big: the matched clause or table row, under its section's text for context.
+    # A table section's own text is only its title, so the row must always be shown.
+    blocks = [
+        f"[{r.citation}] {r.section_title}\n"
+        + "\n".join(t for t in dict.fromkeys([r.parent_text, r.text]) if t)
+        for r in evidence
+    ]
     blocks += [f"[conflict {c['id']}] {c['name']}: {', '.join(c['sources'])}" for c in conflicts]
     results = [f"- {f.text} (sources: {', '.join(f.sources)})" for f in findings.facts]
     if findings.rows:

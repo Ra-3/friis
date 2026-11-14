@@ -10,6 +10,7 @@
 `run` writes a Markdown report to eval/reports/ and caches observations in
 eval/.cache/, so the next run only calls the system for what changed (--no-cache to
 force). --split dev runs the dev split only: the quick check on every merge request.
+--ids GQ-001,GQ-024 runs only those items: a live run costs money for every item.
 
 `--system graph` runs the agent graph in process against the database named by
 --database-url (or FRIIS_EVAL_DATABASE_URL); there is no default, so an evaluation
@@ -63,12 +64,17 @@ def _parser() -> argparse.ArgumentParser:
             cmd.add_argument("--write-baseline", type=Path, help="record this run as a baseline")
             cmd.add_argument("--report-name", help="file name for the report, without .md")
             cmd.add_argument("--split", choices=["all", "dev", "test"], default="all")
+            cmd.add_argument("--ids", help="run only these items, e.g. GQ-001,GQ-024")
             cmd.add_argument("--out", type=Path, default=REPORTS_DIR)
             cmd.add_argument("--no-cache", action="store_true")
             cmd.add_argument("--concurrency", type=int, default=8)
         if name == "push":
             cmd.add_argument("--dataset", required=True)
     return parser
+
+
+def _ids(text: str) -> set[str]:
+    return {part.strip() for part in text.split(",") if part.strip()}
 
 
 def _summary(items: list[EvalItem]) -> str:
@@ -149,6 +155,8 @@ def _write_baseline(results: list[ItemResult], path: Path, header: dict[str, str
 async def _run(args: argparse.Namespace, items: list[EvalItem]) -> tuple[Path, list[ItemResult]]:
     if args.split != "all":
         items = [i for i in items if i.metadata.split == args.split]
+    if args.ids:
+        items = [i for i in items if i.metadata.id in _ids(args.ids)]
     cache = None if args.no_cache else ResultCache(CACHE_DIR / f"{args.system}.jsonl")
     system: System
     if args.system == "graph":
@@ -166,6 +174,7 @@ async def _run(args: argparse.Namespace, items: list[EvalItem]) -> tuple[Path, l
         "System": system.fingerprint,
         "Items file": str(args.items),
         "Split": args.split,
+        **({"Item IDs": ", ".join(i.metadata.id for i in items)} if args.ids else {}),
         "Data versions": ", ".join(sorted({i.metadata.data_version for i in items})),
         "Commit": os.environ.get("CI_COMMIT_SHORT_SHA", "local"),
     }
@@ -193,6 +202,11 @@ def main(argv: list[str]) -> int:
     if args.system == "graph" and not args.database_url:
         print("--system graph needs --database-url or FRIIS_EVAL_DATABASE_URL", file=sys.stderr)
         return 2
+    if args.ids:
+        unknown = sorted(_ids(args.ids) - {i.metadata.id for i in items})
+        if unknown:  # a typo must not quietly run fewer items
+            print(f"unknown item IDs: {', '.join(unknown)}", file=sys.stderr)
+            return 2
     path, results = asyncio.run(_run(args, items))
     print(f"report: {path}")
     if args.gate:

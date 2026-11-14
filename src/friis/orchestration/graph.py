@@ -620,8 +620,11 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             )
             if any(c["escalates"] for c in state.get("conflicts", [])):
                 stated["sources_conflict"] = True
+            # What a step could not get, plus what the writer says the evidence lacks:
+            # either is missing data, and missing data goes to a person (E9).
+            missing = list(dict.fromkeys([*state.get("missing", []), *state["draft"].missing]))
             facts = EscalationFacts(
-                **stated, confidence=state["confidence"], missing_data=bool(state.get("missing"))
+                **stated, confidence=state["confidence"], missing_data=bool(missing)
             )
             hits = evaluate(facts)
             span.attributes["triggers"] = [h.id for h in hits]
@@ -642,7 +645,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                         "decided_by": state["decision"].decided_by,
                         "facts": facts.model_dump(exclude_defaults=True),
                         "findings": [f.text for f in findings.facts],
-                        "missing": state.get("missing", []),
+                        "missing": missing,
                         "citations": findings.citations,
                         "data_provenance": [p.model_dump() for p in state.get("provenance", [])],
                         "confidence": state["confidence"],

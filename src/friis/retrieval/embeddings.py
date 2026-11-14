@@ -1,7 +1,7 @@
 """Embedding models behind one small interface (ADR-007).
 
-- `OpenAIEmbedder`: text-embedding-3-small, 1536 dimensions. It needs OPENAI_API_KEY
-  and is used only when the key is set.
+- `OpenAIEmbedder`: text-embedding-3-small, 1536 dimensions, on Azure OpenAI or
+  OpenAI. It is used only when one of them is configured (llm.endpoint).
 - `HashingEmbedder`: the offline stand-in. It hashes words and word pairs into 1536
   signed buckets (feature hashing) and normalises the vector. It has no semantics
   beyond shared words, so retrieval numbers measured with it are labelled
@@ -13,11 +13,12 @@ re-embedding unchanged chunks costs nothing.
 
 import hashlib
 import math
-import os
 import re
 from typing import Protocol
 
 import httpx
+
+from friis.llm.endpoint import OPENAI_URL, endpoint_from_environment
 
 DIMENSIONS = 1536
 _WORD = re.compile(r"[a-z0-9]+(?:[.%][0-9]+)?")
@@ -61,13 +62,19 @@ class HashingEmbedder:
         return self._cache[key]
 
 
-class OpenAIEmbedder:  # pragma: no cover - needs a key; tested under the external marker
-    """text-embedding-3-small through the OpenAI API, batched, cached by text hash."""
+class OpenAIEmbedder:
+    """text-embedding-3-small on OpenAI or Azure OpenAI, batched, cached by text hash.
+
+    `name` is FRIIS's label for the model; on Azure the request names the deployment.
+    """
 
     name = "text-embedding-3-small"
     dimensions = DIMENSIONS
 
-    def __init__(self, api_key: str, base_url: str = "https://api.openai.com/v1") -> None:
+    def __init__(
+        self, api_key: str, base_url: str = OPENAI_URL, deployment: str | None = None
+    ) -> None:
+        self._send_as = deployment or self.name
         self._client = httpx.Client(
             base_url=base_url, headers={"Authorization": f"Bearer {api_key}"}, timeout=30
         )
@@ -77,7 +84,9 @@ class OpenAIEmbedder:  # pragma: no cover - needs a key; tested under the extern
         missing = [t for t in dict.fromkeys(texts) if _key(t) not in self._cache]
         for start in range(0, len(missing), 100):
             batch = missing[start : start + 100]
-            response = self._client.post("/embeddings", json={"model": self.name, "input": batch})
+            response = self._client.post(
+                "/embeddings", json={"model": self._send_as, "input": batch}
+            )
             response.raise_for_status()
             for text, item in zip(batch, response.json()["data"], strict=True):
                 self._cache[_key(text)] = item["embedding"]
@@ -85,11 +94,11 @@ class OpenAIEmbedder:  # pragma: no cover - needs a key; tested under the extern
 
 
 def embedder_from_environment() -> Embedder:
-    """The real model when OPENAI_API_KEY is set, otherwise the offline stand-in."""
-    key = os.environ.get("OPENAI_API_KEY")
-    if key:  # pragma: no cover - needs a key
-        return OpenAIEmbedder(key)
-    return HashingEmbedder()
+    """The real model on Azure OpenAI or OpenAI (llm.endpoint), else the stand-in."""
+    endpoint = endpoint_from_environment()
+    if endpoint is None:
+        return HashingEmbedder()
+    return OpenAIEmbedder(endpoint.api_key, endpoint.base_url, endpoint.embedding_deployment)
 
 
 def cosine(a: list[float], b: list[float]) -> float:

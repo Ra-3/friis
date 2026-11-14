@@ -23,6 +23,11 @@ graph:
     multi_agent: 6.0           # P95 target, SLO 4
     hard_stop: 15.0            # wall-clock kill switch for any run
 
+# timeout_s of an agent that calls the LLM is a ceiling on one call, not a target.
+# Measured Nov 13 on Azure OpenAI from a laptop: gpt-5-mini took 2.1-2.9 s to
+# classify and 2.9-3.6 s to write, so the earlier values (0.5-1.8 s, set before the
+# model was chosen) timed out every call and every question escalated (E9). The SLO 4
+# targets above are unchanged and still to be re-measured (ADR-004, risk R6).
 agents:
   a1_supervisor:
     tools: []                    # writes from the state; calls no tools
@@ -33,7 +38,7 @@ agents:
     max_tool_calls: 0
     max_input_tokens: 6000
     max_output_tokens: 600
-    timeout_s: 1.8
+    timeout_s: 5.0
   a2_intent_classifier:
     tools: []                    # classifies; calls no tools
     nodes: [classify_intent]
@@ -43,7 +48,7 @@ agents:
     max_tool_calls: 0
     max_input_tokens: 1500
     max_output_tokens: 150
-    timeout_s: 0.5
+    timeout_s: 5.0
   a3_document_retrieval:
     tools: [hybrid_search, rewrite_query]
     nodes: [retrieve_policy]
@@ -53,7 +58,7 @@ agents:
     max_tool_calls: 2
     max_input_tokens: 800
     max_output_tokens: 120
-    timeout_s: 0.6
+    timeout_s: 5.0
   a4_portfolio_analytics:
     tools: [sql_query, benchmark_returns]
     nodes: [query_portfolio]
@@ -63,7 +68,7 @@ agents:
     max_tool_calls: 3
     max_input_tokens: 1500
     max_output_tokens: 200
-    timeout_s: 0.8
+    timeout_s: 5.0
   a5_risk_assessment:
     tools: [risk_tier, limit_check, approval_route]
     nodes: [assess_risk]
@@ -83,7 +88,7 @@ agents:
     max_tool_calls: 2
     max_input_tokens: 3000
     max_output_tokens: 300
-    timeout_s: 1.2
+    timeout_s: 5.0
   a7_escalation_manager:
     tools: [evaluate_triggers, open_ticket]
     nodes: [escalate, await_signoff]
@@ -103,4 +108,4 @@ agents:
     max_tool_calls: 4          # ungrounded_numbers and confidence, per verification
     max_input_tokens: 6000
     max_output_tokens: 250
-    timeout_s: 1.2
+    timeout_s: 5.0

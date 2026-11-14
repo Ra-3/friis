@@ -44,7 +44,7 @@ Sprint 1 delivered. Sprint 2: architecture diagrams done, ADRs in progress, proj
 | Deterministic building blocks: rules-then-model router, rank fusion + MMR + small-to-big + corrective grade, numeric grounding check, confidence formula, glossary query understanding | Done, tested (271 tests: 98.7% branch coverage, 98.0% mutation score, property, model-based, fuzzing, chaos and load tests; see [Testing Framework](docs/testing.md)); wired into the graph in Sprint 5 |
 | Evaluation datasets: 120 golden + 230 evaluation items in Langfuse | Planned ([plan](docs/evaluation-datasets-plan.md)); built on go-ahead |
 | Streams and metrics: `POST /api/v1/queries/stream` (SSE), `GET /api/v1/ops/stream` (live operations feed, SSE), `GET /metrics` (Prometheus), `scripts/load_test.py` | Done, tested under load |
-| LLM: OpenAI gpt-5-mini for every LLM call ([ADR-004](docs/adr/ADR-004-llm-model.md)); only the question endpoints (`/queries`, `/queries/stream`) reach it ([API Reference §1.1](docs/api.md#11-which-endpoints-talk-to-the-llm)) | Client built (Responses API, JSON output); used once `OPENAI_API_KEY` is set, tested with recorded replies until then |
+| LLM: OpenAI gpt-5-mini for every LLM call ([ADR-004](docs/adr/ADR-004-llm-model.md)); only the question endpoints (`/queries`, `/queries/stream`) reach it ([API Reference §1.1](docs/api.md#11-which-endpoints-talk-to-the-llm)) | Client built (Responses API, JSON output); used once `AZURE_OPENAI_*` or `OPENAI_API_KEY` is set, tested with recorded replies until then |
 | Policy limits with source clauses; 20 SLO targets (SLO 20: repeatability) | Done |
 | Database: versioned migrations (`python -m friis.db migrate`), starter-data seed, async connection pool, 503 when the database is down; Neon (PostgreSQL 18) first, a local PostgreSQL as failover with a warning before the switch; one round trip per operation | Done; load-tested on Neon (50 users: P95 1.8 s, no errors) and tested on PostgreSQL 15 locally; CI uses the PostgreSQL 16 + pgvector image |
 | LangGraph workflow (Prototype 1), retrieval and tracing | Done offline (Tasks 16, 20, 23); guardrail validation is Task 27, the ingestion endpoint Task 43 |
@@ -120,7 +120,7 @@ Swagger marks what is still to be completed: those endpoints answer 501 Not Impl
 For development, requires [uv](https://docs.astral.sh/uv/) and Docker.
 
 ```bash
-cp .env.example .env                         # add OPENAI_API_KEY for gpt-5-mini (used from Sprint 5)
+cp .env.example .env                         # add AZURE_OPENAI_* or OPENAI_API_KEY for gpt-5-mini
 uv sync --extra ui --extra observability     # install
 uv run pre-commit install                    # ruff, mypy, gitleaks on every commit
 uv run pytest                                # run tests

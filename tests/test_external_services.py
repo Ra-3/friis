@@ -4,8 +4,9 @@ The gpt-5-mini client and the agent graph exist (Tracker Task 23); Langfuse trac
 does not yet. The first part runs on every push, with every connection and every
 name lookup off this machine refused and recorded:
 - with no keys, FRIIS answers through the offline stand-in and calls nothing outside;
-- with dummy keys, the only host it tries is the OpenAI API (never Langfuse or the
-  Neon gateway), and when that call fails the question still fails closed (E9).
+- with dummy keys, the only host it tries is the model's: the OpenAI API, or the Azure
+  OpenAI resource when one is configured (never Langfuse or the Neon gateway), and
+  when that call fails the question still fails closed (E9).
 
 The second part holds the live tests. They are marked `external`, so they run only
 with FRIIS_RUN_EXTERNAL=1 and real keys, never in CI by default. Tests of the graph's
@@ -26,9 +27,14 @@ from friis.api.app import create_app
 from friis.settings import Settings
 
 LLM_HOST = "api.openai.com"
+AZURE_HOST = "friis-dummy.openai.azure.com"
 
 KEYS = (
     "OPENAI_API_KEY",
+    "AZURE_OPENAI_ENDPOINT",
+    "AZURE_OPENAI_API_KEY",
+    "AZURE_OPENAI_CHAT_DEPLOYMENT",
+    "AZURE_OPENAI_EMBEDDING_DEPLOYMENT",
     "LANGFUSE_PUBLIC_KEY",
     "LANGFUSE_SECRET_KEY",
     "LANGFUSE_BASE_URL",
@@ -43,6 +49,7 @@ DUMMY = {
     "NEON_AI_GATEWAY_TOKEN": "dummy",
     "NEON_AI_GATEWAY_BASE_URL": "https://gateway.invalid/v1",
 }
+AZURE = {"AZURE_OPENAI_ENDPOINT": f"https://{AZURE_HOST}/", "AZURE_OPENAI_API_KEY": "dummy"}
 
 
 def _is_local(address: Any) -> bool:
@@ -103,14 +110,20 @@ def test_the_guard_refuses_a_call_off_the_machine(outbound):
     assert _is_local("/tmp/.s.PGSQL.5432") and not _is_local(("api.openai.com", 443))
 
 
-@pytest.mark.parametrize("keys", ["missing", "dummy values"])
+@pytest.mark.parametrize(
+    ("keys", "llm_host"),
+    [("missing", None), ("dummy values", LLM_HOST), ("dummy values and Azure", AZURE_HOST)],
+)
 def test_friis_needs_no_llm_or_langfuse_key_and_calls_nothing_outside(
-    keys: str, outbound: list[Any], monkeypatch: pytest.MonkeyPatch
+    keys: str, llm_host: str | None, outbound: list[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for key in KEYS:
         monkeypatch.delenv(key, raising=False)
-    if keys == "dummy values":
+    if keys != "missing":
         for key, value in DUMMY.items():
+            monkeypatch.setenv(key, value)
+    if keys == "dummy values and Azure":
+        for key, value in AZURE.items():
             monkeypatch.setenv(key, value)
     with TestClient(create_app(Settings(_env_file=None))) as client:
         ready = client.get("/ready")
@@ -122,11 +135,12 @@ def test_friis_needs_no_llm_or_langfuse_key_and_calls_nothing_outside(
     assert ready.status_code == 200 and ready.json()["status"] == "ready"
     assert asked.status_code == 200
     assert asked.json()["escalation"]["triggers"] == ["E9"]  # fails closed to a person
-    if keys == "missing":
+    if llm_host is None:
         assert outbound == []  # the offline stand-in: nothing off this machine
     else:
         # A key means gpt-5-mini is tried, and nothing else: no trace upload, no gateway.
-        assert outbound and set(outbound) == {LLM_HOST}
+        # With Azure configured too, Azure is the one tried.
+        assert outbound and set(outbound) == {llm_host}
 
 
 def test_the_llm_settings_name_gpt_5_mini_without_needing_a_key() -> None:
@@ -142,17 +156,19 @@ def test_the_llm_settings_name_gpt_5_mini_without_needing_a_key() -> None:
 @pytest.mark.external
 @pytest.mark.anyio
 async def test_gpt_5_mini_returns_schema_valid_json_within_its_caps() -> None:
-    """Needs OPENAI_API_KEY. One real classification call through the FRIIS client:
-    the reply parses into the prompt's schema, stays within max_output_tokens
-    (reasoning included), and its tokens and cost are recorded for the budget."""
-    from friis.llm.client import OpenAIClient  # noqa: PLC0415
+    """Needs OPENAI_API_KEY or AZURE_OPENAI_*. One real classification call through the
+    FRIIS client: the reply parses into the prompt's schema, stays within
+    max_output_tokens (reasoning included), and its tokens and cost are recorded."""
+    from friis.llm.client import OfflineLLM, client_from_environment  # noqa: PLC0415
     from friis.llm.usage import Usage  # noqa: PLC0415
     from friis.prompts import load_prompts  # noqa: PLC0415
     from friis.schemas import Route  # noqa: PLC0415
 
-    key = os.environ.get("OPENAI_API_KEY") or pytest.skip("needs OPENAI_API_KEY")
+    llm = client_from_environment(Settings().classifier_model)
+    if isinstance(llm, OfflineLLM):
+        pytest.skip("needs OPENAI_API_KEY or AZURE_OPENAI_*")
     prompt, usage = load_prompts()["a2_intent_classifier"], Usage()
-    reply = await OpenAIClient(key, Settings().classifier_model).complete(
+    reply = await llm.complete(
         prompt,
         {
             "question": "Show assets with risk_score above 70.",
@@ -169,7 +185,8 @@ async def test_gpt_5_mini_returns_schema_valid_json_within_its_caps() -> None:
 @pytest.mark.external
 @pytest.mark.anyio
 async def test_a_real_question_is_answered_with_citations_or_escalated() -> None:
-    """Needs OPENAI_API_KEY and FRIIS_EVAL_DATABASE_URL (finance-v2 and the chunks).
+    """Needs OPENAI_API_KEY or AZURE_OPENAI_*, and FRIIS_EVAL_DATABASE_URL (finance-v2
+    and the chunks).
 
     One golden question end to end through the graph with gpt-5-mini: a cited answer
     whose numbers all come from sources, or an escalation with a trigger; never an
@@ -178,7 +195,7 @@ async def test_a_real_question_is_answered_with_citations_or_escalated() -> None
 
     from friis.escalation.repository import InMemoryEscalationRepository  # noqa: PLC0415
     from friis.guardrails.numbers import ungrounded_numbers  # noqa: PLC0415
-    from friis.llm.client import OpenAIClient  # noqa: PLC0415
+    from friis.llm.client import OfflineLLM, client_from_environment  # noqa: PLC0415
     from friis.llm.usage import Usage  # noqa: PLC0415
     from friis.orchestration.graph import (  # noqa: PLC0415
         GraphDeps,
@@ -187,12 +204,14 @@ async def test_a_real_question_is_answered_with_citations_or_escalated() -> None
         initial_state,
     )
 
-    key = os.environ.get("OPENAI_API_KEY") or pytest.skip("needs OPENAI_API_KEY")
+    llm = client_from_environment(Settings().writer_model)
+    if isinstance(llm, OfflineLLM):
+        pytest.skip("needs OPENAI_API_KEY or AZURE_OPENAI_*")
     url = os.environ.get("FRIIS_EVAL_DATABASE_URL") or pytest.skip("needs a database")
     async with AsyncConnectionPool(url, open=False, kwargs={"autocommit": True}) as pool:
         graph = build_graph(
             GraphDeps(
-                llm=OpenAIClient(key, Settings().writer_model),
+                llm=llm,
                 escalations=InMemoryEscalationRepository(),
                 pool=pool,
                 retriever=LazyRetriever(pool),

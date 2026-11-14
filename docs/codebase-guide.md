@@ -155,7 +155,7 @@ The graph changed only steps 5–8; no route or schema changed. Step 6 is the on
 
 | File | Read by | Holds |
 | --- | --- | --- |
-| `.env` (from `.env.example`) | `settings.py`; the OpenAI SDK (Sprint 4) | `FRIIS_*` settings including the model IDs (`gpt-5-mini-2025-08-07`), `OPENAI_API_KEY`, Langfuse keys; never committed |
+| `.env` (from `.env.example`) | `settings.py`; the OpenAI SDK (Sprint 4) | `FRIIS_*` settings including the model IDs (`gpt-5-mini-2025-08-07`), `AZURE_OPENAI_*` or `OPENAI_API_KEY`, Langfuse keys; never committed |
 | `config/policy_limits.yaml` | `policy.py` → tools, triggers, `/policy` | Limits, tiers, approval bands, triggers, each with its source clause |
 | `config/agents.yaml` | `agents/budgets.py` | Per-agent caps on steps, LLM calls, tool calls, tokens, timeouts (A1–A8) |
 | `config/glossary.yaml` | `retrieval/query.py` | 15 synonym groups, 4 portfolio aliases, 9 document hints |

@@ -12,7 +12,7 @@ Six of the eight agents call an LLM: A2 labels the route, A3 rewrites a weak sea
 - **Reasoning effort `minimal`** on every call to start with. The writer tier (A1, A8) moves to `low` only if the Sprint 4 baseline shows a quality gap, and its output caps rise with it.
 - **Structured Outputs:** every prompt already declares an `output_schema`; the client sends it as a strict JSON schema, and the node still validates the reply with Pydantic.
 - **One way in:** an LLM client adapter (Sprint 4) wraps the official `openai` Python SDK and the Responses API. Only agent nodes call it. Routers, `QueryService`, tools, guardrails and retrieval steps never do, so an endpoint reaches the model only through `QueryService` and the graph.
-- **Configuration:** `FRIIS_LLM_PROVIDER=openai`; `FRIIS_CLASSIFIER_MODEL` and `FRIIS_WRITER_MODEL` hold the snapshot ID. The key is `OPENAI_API_KEY` in `.env`, which Docker Compose passes to the API container and gitleaks keeps out of commits.
+- **Configuration:** `FRIIS_LLM_PROVIDER=openai`; `FRIIS_CLASSIFIER_MODEL` and `FRIIS_WRITER_MODEL` hold the snapshot ID. The key is `OPENAI_API_KEY` in `.env`, which Docker Compose passes to the API container and gitleaks keeps out of commits. Since Nov 13 the same model is reached through Azure OpenAI ([update below](#update-nov-13-2026-served-through-azure-openai)).
 - **Tracing:** each call's Langfuse span records the model ID, prompt key, tokens, cost and latency.
 
 ## What gpt-5-mini gives FRIIS
@@ -39,3 +39,15 @@ Six of the eight agents call an LLM: A2 labels the route, A3 rewrites a weak sea
 - Questions and retrieved evidence are sent to OpenAI. All FRIIS data is synthetic; a real deployment would need the bank's approval for that data flow.
 - Embedding model, decided Nov 12, 2026 (Course 5): OpenAI `text-embedding-3-small`, with 1536 dimensions, stored in Astra DB ([ADR-007](ADR-007-astra-db-vectors.md)).
 - Still open: the judge model. It must not be gpt-5-mini.
+
+## Update, Nov 13, 2026: served through Azure OpenAI
+
+The owner's key is for Azure OpenAI, so FRIIS reaches the same models there. The model, prompts, caps and request do not change; only the address and the name a request gives the model do.
+
+- **What FRIIS calls:** the resource's v1 API, `<endpoint>/openai/v1`. It takes the same Responses API and `/embeddings` requests as OpenAI, with the key as a Bearer token and no `api-version`. One live call to each deployment on Nov 13 returned valid JSON from `gpt-5-mini` and 1536-dimension vectors from `text-embedding-3-small`.
+- **Configuration:** `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_API_KEY`, both or neither; half a configuration stops the API at startup instead of falling back quietly. A request names the deployment: `AZURE_OPENAI_CHAT_DEPLOYMENT` (default `gpt-5-mini`) and `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` (default `text-embedding-3-small`). With both Azure and `OPENAI_API_KEY` set, Azure wins. [`llm/endpoint.py`](../../src/friis/llm/endpoint.py) decides.
+- **Model names:** `FRIIS_CLASSIFIER_MODEL` and `FRIIS_WRITER_MODEL` keep the snapshot ID. Prices, usage, budgets and reports use it, whatever the deployment is called.
+- **The version is pinned by the deployment, not the request.** Azure's reply names the deployment (`gpt-5-mini`), not the snapshot, so FRIIS cannot check the version itself. To check in the Azure portal: the deployment's model version is `2025-08-07`, and its upgrade policy does not move it during the evaluation. · **Verified by:** ____
+- **Data flow:** questions and retrieved evidence go to the owner's Azure resource instead of OpenAI. All FRIIS data is still synthetic.
+- **Latency, measured Nov 13 from a laptop:** 2.1–2.9 s to classify and 2.9–3.6 s to write, so a document question took about 5–6 s end to end. The per-agent timeouts in `config/agents.yaml` (0.5–1.8 s) timed out every call; each LLM call now has a 5 s ceiling, under the 6 s multi-agent target. SLO 4 (3 s for a single route) is not met at this latency and is still to be re-measured on a real run (risk R6).
+- **Price and lifetime:** the table above gives OpenAI's. Azure sets its own price and retirement date for each deployment type, so check both in the portal before the go-live; the per-question budget ($0.05) still caps the spend.

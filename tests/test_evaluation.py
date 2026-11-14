@@ -287,6 +287,23 @@ def test_push_sends_every_item_with_a_stable_id():
     assert fake.items[0]["expected_output"]["route"] == "rag"
 
 
+def test_ids_run_only_the_named_items_and_an_unknown_id_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    """A live run costs money per item, so a few chosen items must be runnable alone."""
+    path = tmp_path / "items.jsonl"
+    path.write_text("".join(item(n).model_dump_json() + "\n" for n in (1, 2, 3)))
+    monkeypatch.setattr("friis.evaluation.__main__.CACHE_DIR", tmp_path / "cache")
+    out = tmp_path / "reports"
+    common = ["run", "--items", str(path), "--out", str(out)]
+    assert cli([*common, "--ids", "GQ-003,GQ-001"]) == 0
+    [report] = out.glob("*.md")
+    text = report.read_text()
+    assert "- **Items:** 2 (" in text and "- **Item IDs:** GQ-001, GQ-003" in text
+    assert cli([*common, "--ids", "GQ-002,GQ-999"]) == 2  # a typo never runs fewer, silently
+    assert "unknown item IDs: GQ-999" in capsys.readouterr().err
+
+
 def test_the_command_line_validates_runs_and_refuses_to_push_without_keys(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):

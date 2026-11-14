@@ -287,14 +287,14 @@ Budgets are configuration ([`config/agents.yaml`](../config/agents.yaml)), valid
 
 | Agent | Nodes | Reads → writes | Model tier | Max steps | Max LLM calls | Max tool calls | Max tokens in / out | Timeout |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A1 Supervisor (maker) | `draft_answer` | evidence, `plan` → `draft`, `citations` | writer | 2 | 2 | 0 | 6,000 / 600 | 1.8 s |
-| A2 Intent Classifier | `classify_intent` | `question` → `intent`, `route`, `risk_level` | router | 1 | 1 | 0 | 1,500 / 150 | 0.5 s |
-| A3 Document Retrieval | `retrieve_policy` | `question` → `clauses` | router | 2 | 1 (rewrite) | 2 | 800 / 120 | 0.6 s |
-| A4 Portfolio Analytics | `query_portfolio` | `question` → `sql_results` | router | 3 | 1 | 3 | 1,500 / 200 | 0.8 s |
+| A1 Supervisor (maker) | `draft_answer` | evidence, `plan` → `draft`, `citations` | writer | 2 | 2 | 0 | 6,000 / 600 | 5.0 s |
+| A2 Intent Classifier | `classify_intent` | `question` → `intent`, `route`, `risk_level` | router | 1 | 1 | 0 | 1,500 / 150 | 5.0 s |
+| A3 Document Retrieval | `retrieve_policy` | `question` → `clauses` | router | 2 | 1 (rewrite) | 2 | 800 / 120 | 5.0 s |
+| A4 Portfolio Analytics | `query_portfolio` | `question` → `sql_results` | router | 3 | 1 | 3 | 1,500 / 200 | 5.0 s |
 | A5 Risk Assessment | `assess_risk` | `sql_results` → `tool_calls` | none | 4 | 0 | 4 | 0 / 0 | 0.5 s |
-| A6 Compliance Validator | `validate_compliance` | `clauses` → `compliance_findings` | router | 2 | 1 | 2 | 3,000 / 300 | 1.2 s |
+| A6 Compliance Validator | `validate_compliance` | `clauses` → `compliance_findings` | router | 2 | 1 | 2 | 3,000 / 300 | 5.0 s |
 | A7 Escalation Manager | `escalate`, `await_signoff` | state → `triggers`, `ticket_id` | none | 3 | 0 | 2 | 0 / 0 | 0.3 s |
-| A8 Answer Verifier (checker) | `verify_answer` | `draft`, evidence → `code_checks`, `verdict`, `confidence` | writer | 2 | 2 | 4 | 6,000 / 250 | 1.2 s |
+| A8 Answer Verifier (checker) | `verify_answer` | `draft`, evidence → `code_checks`, `verdict`, `confidence` | writer | 2 | 2 | 4 | 6,000 / 250 | 5.0 s |
 | **Per query (graph)** | | | | `recursion_limit` 12 | **8** | | | 3 s / 6 s P95 · 15 s hard stop |
 
 Run-level caps: one redraft after A8's verdict, one retry per failed step, $0.05 cost cap (SLO 17), 15 s wall-clock `hard_stop`. Agent LLM calls add up to exactly the per-query cap of 8 (a test fails if they ever exceed it); an override request decided by rule uses none. Both LLM tiers call gpt-5-mini ([ADR-004](adr/ADR-004-llm-model.md)): the tier sets caps and timeouts, not the model. On gpt-5-mini the output caps also count its reasoning tokens.

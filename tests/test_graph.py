@@ -27,7 +27,7 @@ from friis.guardrails.numbers import ungrounded_numbers
 from friis.llm.client import OFFLINE, LLMReply, LLMUnavailable, OfflineLLM, classify_offline
 from friis.llm.usage import Usage
 from friis.observability.metrics import Metrics
-from friis.orchestration.compose import OFFLINE_LABEL
+from friis.orchestration.compose import OFFLINE_LABEL, quoted
 from friis.orchestration.graph import GraphDeps, LazyRetriever, build_graph, initial_state
 from friis.prompts import PromptTemplate
 from friis.schemas import QueryRequest, RiskLevel, Role, Route
@@ -271,6 +271,7 @@ class Recorded:
     def __init__(self, replies: dict[str, list[dict[str, Any]]]) -> None:
         self.replies = replies
         self.asked: list[str] = []
+        self.sent: dict[str, dict[str, str]] = {}  # the last values each prompt was given
 
     async def complete(
         self, prompt: PromptTemplate, values: dict[str, str], usage: Usage | None = None
@@ -278,6 +279,7 @@ class Recorded:
         usage = usage or Usage()
         usage.reserve()
         self.asked.append(prompt.id)
+        self.sent[prompt.id] = values
         queue = self.replies.get(prompt.id)
         if not queue:
             raise LLMUnavailable(f"no recorded reply for {prompt.id}")
@@ -314,6 +316,40 @@ async def test_the_models_draft_is_checked_like_any_other(pool):
     assert final["draft"].writer == llm.model and final["verdict"] == "pass"
     assert llm.asked == ["a2_intent_classifier", "a1_answer_writer"]
     assert final["usage"].calls == 2 and final["usage"].cost_usd > 0
+
+
+async def test_the_writer_is_given_each_matched_clause_not_only_its_section(pool):
+    """A table row's parent is only the section title; the row holds the limit (F18)."""
+    question = "What is the maximum drawdown allowed for a Medium-risk portfolio?"
+    reply = {"answer": "See the policy.", "claims": [], "conflict": False, "missing": []}
+    llm = Recorded({"a2_intent_classifier": [CLASSIFY_RAG], "a1_answer_writer": [reply]})
+    final = await ask(make_graph(pool, llm), question)
+    shown = llm.sent["a1_answer_writer"]["evidence"]
+    clauses = quoted(final["route"], final["evidence"])
+    assert any(r.kind == "table_row" for r in clauses)  # the case that was lost
+    for r in clauses:
+        assert r.text in shown
+        assert not r.parent_text or r.parent_text in shown  # with its section for context
+
+
+async def test_a_draft_that_names_a_missing_fact_goes_to_a_person(pool):
+    """The model may say the evidence does not answer; that is missing data (E9, F19)."""
+    question = "What is the maximum drawdown allowed for a Medium-risk portfolio?"
+    clause = (await ask(make_graph(pool), question))["evidence"][0]
+
+    async def answered(missing: list[str]) -> Any:
+        reply = {
+            "answer": f"See {clause.citation}.",
+            "claims": [{"claim": f"See {clause.citation}.", "sources": [clause.citation]}],
+            "conflict": False,
+            "missing": missing,
+        }
+        llm = Recorded({"a2_intent_classifier": [CLASSIFY_RAG], "a1_answer_writer": [reply]})
+        return (await ask(make_graph(pool, llm), question))["response"]
+
+    assert not (await answered([])).escalation.required  # the same draft, nothing missing
+    response = await answered(["the maximum drawdown for a Medium-risk portfolio"])
+    assert response.escalation.required and response.escalation.triggers == ["E9"]
 
 
 async def test_an_invented_number_gets_one_redraft_then_a_person(pool):

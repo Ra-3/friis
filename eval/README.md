@@ -16,6 +16,9 @@ uv run python -m friis.retrieval validate --items eval/golden_v1.jsonl     # rec
 FRIIS_EVAL_DATABASE_URL=postgresql://localhost:5432/friis_eval \
   uv run python -m friis.evaluation run --items eval/golden_v1.jsonl --system graph \
   --split dev --gate eval/baseline-dev.json                                # the merge-request gate
+# A live run (gpt-5-mini) costs money per item: run a few chosen items first.
+uv run --env-file .env python -m friis.evaluation run --items eval/golden_v1.jsonl --system graph \
+  --database-url postgresql://localhost:5432/friis_eval --ids GQ-012,GQ-002
 ```
 
 `--system graph` runs the agent graph in process on the database you name (finance-v2 loaded with `python -m friis.db load-data`, the corpus with `python -m friis.retrieval ingest`). There is no default database, so an evaluation never reaches Neon `production` by accident, and its tickets stay in memory. Runs are cached by a fingerprint of the code, config, prompts, data version and corpus version, so any change re-runs every item.

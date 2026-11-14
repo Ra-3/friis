@@ -44,7 +44,7 @@ Never stored: card numbers or any card details (not even brand or last four digi
 7. Logs go to stdout as JSON, metrics to `GET /metrics` in Prometheus format, traces to Langfuse.
 8. One image runs both the gateway and the agent service, as a non-root user; the start command picks the role.
 9. Behind a gateway that serves FRIIS under a sub-path, `UVICORN_ROOT_PATH` keeps Swagger and its "Try it out" calls working.
-10. Only the agent service receives `OPENAI_API_KEY`; only the gateway receives the payment secrets.
+10. Only the agent service receives the model's key (`AZURE_OPENAI_*` or `OPENAI_API_KEY`); only the gateway receives the payment secrets.
 
 **Order of work** (each step reviewed before it is committed):
 
