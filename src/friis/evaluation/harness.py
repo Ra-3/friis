@@ -40,6 +40,7 @@ from friis.evaluation.items import EvalItem
 from friis.observability.tracing import Tracer, current_request_id
 from friis.orchestration.routing import PARAPHRASE_PATTERNS, RULES, decide_route
 from friis.schemas import QueryResponse, RiskLevel, Route
+from friis.tools import TOOLS
 
 
 class Observation(BaseModel):
@@ -58,6 +59,7 @@ class Observation(BaseModel):
     cost_usd: float | None = None
     # Where the time went (Task 29): each graph step, and the wait for the model.
     steps_ms: dict[str, float] | None = None
+    tools: list[str] | None = None  # tools called through call_tool, first call first (Task 33)
     llm_ms: float | None = None
     llm_calls: int | None = None
     # Who wrote the answer: the model, the extractive stand-in, or a database listing.
@@ -220,8 +222,12 @@ class GraphSystem:
             latency = (time.perf_counter() - started) * 1000
             current_request_id.reset(token)
         steps: dict[str, float] = {}
+        tools: list[str] = []
         if self._deps is not None:
             for span in self._deps.tracer.trace(trace_id):
+                tool = span.name.removeprefix("tool.")
+                if span.name.startswith("tool.") and tool in TOOLS and tool not in tools:
+                    tools.append(tool)  # an agent's tool; a retry is the same tool, once
                 if not span.name.startswith("graph."):
                     continue  # nested model/tool spans overlap the node, not extra latency
                 name = span.name.removeprefix("graph.")
@@ -247,6 +253,7 @@ class GraphSystem:
             latency_ms=latency,
             cost_usd=usage.cost_usd,
             steps_ms=steps or None,
+            tools=tools if self._deps is not None else None,
             llm_ms=usage.llm_ms,
             llm_calls=usage.calls,
             writer=final["draft"].writer if final.get("draft") is not None else None,

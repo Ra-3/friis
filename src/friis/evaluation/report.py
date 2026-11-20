@@ -229,18 +229,30 @@ def render_markdown(
     by_case: dict[str, list[ItemResult]] = {}
     for r in results:
         by_case.setdefault(r.item.metadata.use_case, []).append(r)
-    columns = ["route_match", "escalation_match", "triggers_match", "rows_match", "citation_recall"]
+    columns = [
+        "route_match",
+        "escalation_match",
+        "triggers_match",
+        "rows_match",
+        "citation_recall",
+        "task_success",
+    ]
     out += [
         "",
-        "| Use case | Items | Route | Escalation | Triggers | Rows | Citations |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| Use case | Items | Route | Escalation | Triggers | Rows | Citations | Task success"
+        " | Agents that ran | Tools every item called |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for case, group in sorted(by_case.items()):
         cells = []
         for scorer in columns:
             values = [v for r in group if r.item.scored and (v := r.scores[scorer]) is not None]
             cells.append(f"{sum(values) / len(values):.2f} ({len(values)})" if values else "—")
-        out.append(f"| {case} | {len(group)} | " + " | ".join(cells) + " |")
+        out.append(
+            f"| {case} | {len(group)} | "
+            + " | ".join(cells)
+            + f" | {_agents(group)} | {_tools(group)} |"
+        )
     by_category: dict[str, list[ItemResult]] = {}
     for r in results:
         by_category.setdefault(r.item.metadata.category, []).append(r)
@@ -250,6 +262,36 @@ def render_markdown(
         correct = sum(v for v in decided if v is not None)
         out.append(f"| {category} | {len(group)} | {len(decided)} | {correct:.0f} |")
     return "\n".join(out) + "\n"
+
+
+# The graph's steps and the agent that owns each (ADR-001); guard is code, not an agent.
+STEP_AGENT = {
+    "classify": "A2",
+    "retrieve": "A3",
+    "query_data": "A4",
+    "assess": "A5",
+    "comply": "A6",
+    "draft": "A1",
+    "verify": "A8",
+    "triggers": "A7",
+}
+
+
+def _agents(group: list[ItemResult]) -> str:
+    """The agents every item of the group ran, in graph order (from the step timings)."""
+    ran = [set((r.observation.steps_ms or {}).keys()) for r in group]
+    common = set.intersection(*ran) if ran else set()
+    agents = [agent for step, agent in STEP_AGENT.items() if step in common]
+    return " → ".join(agents) if agents else "—"
+
+
+def _tools(group: list[ItemResult]) -> str:
+    """The tools every item of the group called, in the order the first item called them."""
+    called = [r.observation.tools for r in group]
+    if not called or any(c is None for c in called):
+        return "—"  # not recorded (the API system, or an older cached observation)
+    common = set.intersection(*(set(c or []) for c in called))
+    return ", ".join(t for t in (called[0] or []) if t in common) or "none"
 
 
 def _latency(results: list[ItemResult]) -> list[str]:

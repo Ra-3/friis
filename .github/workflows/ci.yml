@@ -48,6 +48,7 @@ jobs:
       - name: Security (our code, then every Python dependency)
         run: |
           uv run bandit -q -r src
+          uvx --from semgrep==1.183.0 semgrep scan --config p/python --error --metrics=off --quiet src
           uv run pip-audit --skip-editable --progress-spinner off
       - uses: actions/upload-artifact@v4
         if: always()
@@ -119,6 +120,13 @@ jobs:
           tags: friis-api:ci
           cache-from: type=gha,scope=api
           cache-to: type=gha,scope=api,mode=max
+      - name: Known HIGH/CRITICAL vulnerabilities with a fix, in the API image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: friis-api:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
       - name: The API image starts, answers /health, and does not run as root
         run: |
           docker run -d --name friis-api -p 8000:8000 -e FRIIS_TICKET_STORE=memory friis-api:ci

@@ -10,7 +10,7 @@ EVAL_DB ?= $(FRIIS_EVAL_DATABASE_URL)
 IMAGE_TAG ?= local
 PROMTOOL ?= promtool
 
-.PHONY: help install lint test security eval frontend check monitoring-check image web-image up
+.PHONY: help install lint test security eval frontend check monitoring-check image image-scan web-image up
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -29,6 +29,7 @@ test: ## Every backend test in random order, with the 95% branch-coverage gate
 
 security: ## Static analysis of our code, and known vulnerabilities in every dependency
 	uv run bandit -q -r src
+	uvx --from semgrep==1.183.0 semgrep scan --config p/python --error --metrics=off --quiet src
 	uv run pip-audit --skip-editable --progress-spinner off
 	cd frontend && npm audit --omit=dev --audit-level=high
 
@@ -52,6 +53,9 @@ monitoring-check: ## Validate Prometheus configuration and firing/healthy rule f
 
 image: ## Build the API image (the one image every host runs)
 	docker build -t friis-api:$(IMAGE_TAG) .
+
+image-scan: ## Known HIGH/CRITICAL vulnerabilities with a fix, in the built API image (needs trivy)
+	trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed friis-api:$(IMAGE_TAG)
 
 web-image: ## Build the web client image (nginx, static files)
 	docker build -f frontend/Dockerfile -t friis-web:$(IMAGE_TAG) .

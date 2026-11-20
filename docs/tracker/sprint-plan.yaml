@@ -85,12 +85,16 @@ rows:
     evidence: "A5 and A6 run in sequence on the multi-agent route; running them in parallel waits for the mentor (D1)"
   - row: 60
     starts: "Reflection loop"
-    status: In Progress
-    evidence: "A8 checks numbers and sources, one redraft, then withholds; conflicts give E8. Open: the Task 31 step-by-step evaluation"
+    status: Done
+    evidence: "A8 checks every draft's numbers and sources: one redraft, then withheld and sent to a person (test_graph.py, test_guardrails.py); conflicts give E8 (F38). Live, A8 ran on all 24 scenario items (eval/reports/sprint6-2026-11-20/live-mandatory-scenarios.md)"
   - row: 61
     starts: "Security scans in CI"
     status: In Progress
-    evidence: "Done: Bandit, pip-audit, npm audit, gitleaks; prompt versions on every model call in traces. Open: Semgrep, Trivy, tag v0.2"
+    evidence: "Done: Bandit, Semgrep (151 rules, 0 findings), pip-audit, npm audit, gitleaks; Trivy on the API image in GitHub CI (first run pending); prompt versions on every model call. Open: tag v0.2 (owner)"
+  - row: 64
+    starts: "Run the 5 mandatory high-risk scenarios"
+    status: Done
+    evidence: "UC-05 to UC-09, 24 golden items, live Nov 20: task success 24/24, escalation recall 1.000, each ran A2-A3-A4-A5-A6-A1-A8-A7; P95 4.753 s (eval/reports/sprint6-2026-11-20/live-mandatory-scenarios.md)"
   - row: 69
     starts: "UI ↔ API integration"
     status: In Progress

@@ -110,6 +110,7 @@ security:
   script:
     - uv sync --frozen
     - uv run bandit -q -r src
+    - uvx --from semgrep==1.183.0 semgrep scan --config p/python --error --metrics=off --quiet src
     - uv run pip-audit --skip-editable --progress-spinner off
 
 # The long hunt: 3,000 generated cases per property, 500 generated requests per

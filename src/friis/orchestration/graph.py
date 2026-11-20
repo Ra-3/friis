@@ -258,8 +258,10 @@ class GraphDeps:
     async def asset_names(self) -> list[str]:
         """The assets FRIIS holds, read once per process (one round trip)."""
         if self._asset_names is None and self.pool is not None:
+            # Reference data read once per process, not an agent's tool choice: its own
+            # label, so the first question's trace does not differ from the rest.
             outcome = await call_tool(
-                "sql_query",
+                "asset_names",
                 lambda: self._query("asset_names", {}),
                 timeout_s=self.tool_timeout_s,
                 inputs={"template": "asset_names", "params": {}},

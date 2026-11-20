@@ -7,7 +7,7 @@
 # `starts` must match the start of the SLO metric (column B); `note` adds a caveat.
 
 reports:  # Nov 20, 2026: GPT-5 Mini on Azure East US 2, from the owner's laptop
-  golden: eval/reports/sprint6-2026-11-20/live-golden-after-fixes.md
+  golden: eval/reports/sprint6-2026-11-20/live-golden-repeat3.md  # 3 uncached runs; SLOs from the first
   adversarial: eval/reports/sprint6-2026-11-20/live-adversarial.md
   paraphrase: eval/reports/paraphrase-2026-11-20-graph-live.md
 

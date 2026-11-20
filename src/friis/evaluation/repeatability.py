@@ -16,6 +16,7 @@ def signature(obs: Observation) -> dict[str, Any]:
         "triggers": sorted(obs.triggers or []),
         "citations": sorted(set(obs.citations or [])),
         "numbers": sorted(extract_numbers(obs.answer or "")),
+        "tools": sorted(set(obs.tools or [])),  # Task 33: the same tools every time
     }
 
 
