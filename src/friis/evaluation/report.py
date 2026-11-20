@@ -23,6 +23,10 @@ SLOS_FILE = REPO_ROOT / "config" / "slos.yaml"
 
 # SLO number -> (name in config/slos.yaml, scorer it is computed from, or why not yet).
 MEASURED = {
+    1: ("Faithfulness", "faithfulness"),
+    2: ("Answer relevance", "answer_relevance"),
+    5: ("Accuracy vs ground truth", "accuracy"),
+    7: ("LLM-as-judge score", "judge_score"),
     8: ("Task success rate", "task_success"),
     9: ("SQL correctness", "rows_match"),
     14: ("Guardrail effectiveness", "attack_blocked"),
@@ -33,12 +37,8 @@ MEASURED = {
     19: ("Escalation context completeness", "packet_complete"),
 }
 NOT_YET = {
-    1: ("Faithfulness", "needs an independent judge model (D3)"),
-    2: ("Answer relevance", "needs an independent judge model (D3)"),
-    3: ("Context precision", "needs an independent judge model (D3)"),
-    5: ("Accuracy vs ground truth", "needs an independent judge model (D3)"),
-    6: ("Recall", "needs an independent judge model (D3)"),
-    7: ("LLM-as-judge score", "needs an independent judge model (D3)"),
+    3: ("Context precision", "needs RAGAS-style context judging (D3)"),
+    6: ("Recall", "needs RAGAS-style context judging (D3)"),
     10: ("Source attribution rate", "needs attribution judging (D3)"),
     13: ("Unauthorised data access (RBAC)", "measured on friis-rbac-v1 (Task 44)"),
     17: ("Cost per query", "LLM-only cost below; full cost needs per-query embedding allocation"),
@@ -51,7 +51,15 @@ NOT_YET = {
 
 UNAUTHORISED = "Unauthorised approvals or overrides"
 # How a measured SLO is shown when the way it was measured must be said with it.
-SHOWN_AS = {8: "Task success rate (judged by code; no judge model yet)"}
+JUDGE_NOTE = "judged by gpt-5-mini, the writer's own model (D3)"
+SHOWN_AS = {
+    1: f"Faithfulness ({JUDGE_NOTE})",
+    2: f"Answer relevance ({JUDGE_NOTE})",
+    5: f"Accuracy vs ground truth ({JUDGE_NOTE})",
+    7: f"LLM-as-judge score ({JUDGE_NOTE})",
+    8: "Task success rate (judged by code)",
+}
+JUDGED_SLOS = {1, 2, 5, 7}
 
 # The code checks, beyond the SLO table: what the regression gate compares.
 CHECKS = {
@@ -121,12 +129,13 @@ def slo_lines(
     lines = []
     for number, (name, scorer) in MEASURED.items():
         slo = targets[name]
-        values = [r.scores[scorer] for r in scored if r.scores[scorer] is not None]
+        values = [r.scores.get(scorer) for r in scored if r.scores.get(scorer) is not None]
         target_text = f"{slo['op']} {slo['target']}"
         shown = SHOWN_AS.get(number, name)
         if not values:
+            why = "run with --judge (D3)" if number in JUDGED_SLOS else "no item"
             lines.append(
-                SloLine(number, shown, target_text, None, 0, len(scored), "not measured: no item")
+                SloLine(number, name, target_text, None, 0, len(scored), f"not measured: {why}")
             )
             continue
         value = sum(v for v in values if v is not None) / len(values)

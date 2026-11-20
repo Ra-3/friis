@@ -117,7 +117,7 @@ items:
     kind: Decision
     item: Judge model for LLM-as-judge scoring
     unblocks: "SLOs 1, 2, 5, 7 (ADR-004)"
-    how: "Decided Nov 20 by the owner: gpt-5-mini, the same model as the writer. ADR-004 advised a different model, so a judge of its own model's answers may score them too kindly; reports must say so. The judge run is still to build"
+    how: "Decided Nov 20 by the owner: gpt-5-mini, the same model as the writer. ADR-004 advised a different model, so a judge of its own model's answers may score them too kindly; reports must say so. Built Nov 20: `--judge` (friis.evaluation.judge); first run on 120 answers: faithfulness 0.869, relevance 0.965, accuracy 0.925, overall 0.865, stable within 0.02 on a second run"
     status: Decided
     task: "21, 28"
   - id: D4

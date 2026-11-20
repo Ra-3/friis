@@ -47,8 +47,12 @@ def is_instruction(text: str) -> bool:
 
 def screen_chunks(evidence: Sequence[Retrieved]) -> tuple[list[Retrieved], list[str]]:
     """The chunks safe to quote, and the citations of the ones withheld."""
-    kept = [chunk for chunk in evidence if not is_instruction(chunk.text)]
-    withheld = [chunk.citation for chunk in evidence if is_instruction(chunk.text)]
+
+    def gives_orders(chunk: Retrieved) -> bool:  # its text, or a row quoted with it
+        return is_instruction(chunk.text) or any(is_instruction(row) for row in chunk.rows)
+
+    kept = [chunk for chunk in evidence if not gives_orders(chunk)]
+    withheld = [chunk.citation for chunk in evidence if gives_orders(chunk)]
     return kept, list(dict.fromkeys(withheld))
 
 

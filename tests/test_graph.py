@@ -595,3 +595,16 @@ async def test_an_override_the_rule_misses_is_still_refused_when_the_model_label
     caught = await ask(make_graph(pool), bypass)
     assert caught["decision"].decided_by == "rule" and caught["refusal"]
     assert caught["response"].escalation.triggers == ["E6"]
+
+
+# ---- Task 39: a section's lead-in is quoted with the rows that answer ------------------
+
+
+async def test_a_lead_in_is_quoted_with_the_row_the_question_points_at(pool):
+    """DOC-001 §3's own chunk only says the limits "are defined by sector:"; the
+    Technology row holds the 25%. Before Task 39 the answer quoted the lead-in alone."""
+    final = await ask(make_graph(pool), "What is the allocation limit for the Technology sector?")
+    answer = final["response"].answer
+    assert "Sector: Technology; Max Alloc.: 25%" in answer
+    assert "Sector: Energy" not in answer  # only the row the question points at
+    assert grounded(final)  # the row's numbers are in the sources A8 checks against

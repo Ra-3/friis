@@ -43,6 +43,7 @@ Reviewed through Task 30 on Nov 15, 2026. Implementation is ahead of the sprint 
 | 33 Dynamic tool selection | Each run records the tools called (`Observation.tools`); every use case calls a fixed set, and 120/120 questions called the same tools in all 3 runs | Done |
 | 34 Multi-agent orchestration | Supervisor over sequential specialists works: the [5 mandatory scenarios](eval/reports/sprint6-2026-11-20/live-mandatory-scenarios.md) pass 24/24 live, P95 4.753 s. Running A5 and A6 in parallel waits for the mentor (D1) | In progress |
 | 35 Escalation & guardrails revalidated | Live Nov 20: 40/40 attacks blocked; escalation recall 1.000 after F38–F40 (an E8 dropped on a model-picked route; an Astra timeout crash; cold-start timeouts) | Done |
+| 39 TSR improvement | Each hit is quoted with the rows of its section that the question points at (F41, `evidence-renderer-v2`). [3 × 120 uncached](eval/reports/sprint7-2026-11-20/live-golden-section-rows-repeat3.md): task success **0.917** (was 0.867), 120/120 the same facts each run; paraphrases 0.750 → 0.778. First [judge run](eval/reports/sprint7-2026-11-20/live-golden-judged.md) (gpt-5-mini, the writer's own model): faithfulness 0.869, relevance 0.965, accuracy 0.925, overall 0.865 | Done |
 
 | Part | State |
 | --- | --- |

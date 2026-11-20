@@ -1,11 +1,13 @@
 """Deterministic ranking: fusion, diversity, small-to-big and the retrieval grade."""
 
 from friis.retrieval.ranking import (
+    best_rows,
     expand_to_parents,
     grade_retrieval,
     mmr_select,
     reciprocal_rank_fusion,
 )
+from friis.retrieval.search import Retrieved, attach_rows
 
 
 def test_rrf_rewards_chunks_found_by_both_searches():
@@ -69,3 +71,62 @@ def test_mmr_breaks_ties_by_chunk_id_whatever_the_input_order():
 
     assert mmr_select([("b", 0.5), ("a", 0.5), ("c", 0.5)], no_similarity, k=2) == ["a", "b"]
     assert mmr_select([("c", 0.5), ("b", 0.5), ("a", 0.5)], no_similarity, k=3) == ["a", "b", "c"]
+
+
+# ---- best_rows: the rows a lead-in introduces that the question points at (Task 39) ---
+
+SECTORS = [
+    "Sector: Technology; Max Alloc.: 25%; Risk Flag Score: Risk Score > 65; Monitoring: Monthly",
+    "Sector: Energy; Max Alloc.: 15%; Risk Flag Score: Risk Score > 55; Monitoring: Monthly",
+]
+APPROVERS = [
+    "Risk Score: 26–45; Investment Size: < $5M; Required Approver: Portfolio Manager",
+    "Risk Score: 46–65; Investment Size: Any amount; Required Approver: Investment Committee",
+]
+
+
+def test_a_word_only_one_row_has_picks_that_row():
+    assert best_rows("What is the allocation limit for the Technology sector?", SECTORS) == [
+        SECTORS[0]
+    ]
+
+
+def test_a_number_inside_a_rows_range_picks_that_row():
+    assert best_rows("Which approver does a score of 50 require?", APPROVERS) == [APPROVERS[1]]
+
+
+def test_words_every_row_shares_pick_nothing():
+    # "Sector" and "Monthly" are in every row: they cannot say which row is meant.
+    assert best_rows("Which sector is monitored monthly?", SECTORS) == []
+
+
+def test_ties_are_kept_in_document_order_up_to_the_limit():
+    rows = [f"Scenario: S{i}; Freq.: Monthly" for i in range(7)] + ["Scenario: X; Freq.: Weekly"]
+    assert best_rows("Which run monthly?", rows, limit=5) == rows[:5]
+
+
+def _hit(text: str, kind: str = "table_row") -> Retrieved:
+    return Retrieved(
+        chunk_id=text[:20],
+        doc_id="FRIIS-DOC-007",
+        section="3",
+        section_title="Approvals",
+        page=1,
+        kind=kind,
+        text=text,
+        parent_text=None,
+        score=1.0,
+        section_rows=tuple(APPROVERS),
+    )
+
+
+def test_the_wrong_row_of_the_right_table_brings_the_right_one():
+    wrong = _hit("Risk Score: 81–100; Investment Size: Any amount; Required Approver: Board")
+    [attached] = attach_rows([wrong], "Which approver does a score of 50 require?")
+    assert attached.rows == (APPROVERS[1],)
+
+
+def test_a_hit_that_is_already_the_best_row_brings_nothing_and_no_row_is_quoted_twice():
+    right, title = _hit(APPROVERS[1]), _hit("Investment Approval Thresholds.", kind="section")
+    attached = attach_rows([right, title], "Which approver does a score of 50 require?")
+    assert [a.rows for a in attached] == [(), ()]

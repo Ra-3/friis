@@ -6,8 +6,8 @@ FRIIS is an NIIT capstone (Finance Risk & Investment Intelligence System). The r
 
 This section and the README's Status table are the shared record of progress; update both when a task changes state. Claude's own memory is private to one machine.
 
-- **Implemented:** Tracker Tasks 1–27, 30, 31–33 and 35 (Task 34 waits for D1). Acceptance gaps remain for golden/adversarial review (15/27), Astra DB (16) and judge metrics (21). The workbook marks all 1–30 Done; see [the evidence audit](docs/task-30-audit-2026-11-15.md).
-- **Measured, not at target:** Task 28 task success is 0.867 against 0.90 (code judged; independent judge pending). The Nov 15 [acceptance run](eval/reports/audit-2026-11-15/live-repeatability-acceptance-all.md) produced identical text and factual fields for all 120 questions across three uncached repetitions.
+- **Implemented:** Tracker Tasks 1–27, 30, 31–33, 35 and 39 (Task 34 waits for D1). Acceptance gaps remain for golden/adversarial review (15/27), Astra DB (16) and judge metrics (21). The workbook marks all 1–30 Done; see [the evidence audit](docs/task-30-audit-2026-11-15.md).
+- **Task success meets its target since Task 39 (Nov 20):** 0.917 against 0.90 over 3 × 120 uncached runs, 120/120 the same facts each run ([report](eval/reports/sprint7-2026-11-20/live-golden-section-rows-repeat3.md)); judged by code. The judge model (`--judge`, gpt-5-mini, the writer's own model) gives faithfulness 0.869, relevance 0.965, accuracy 0.925, overall 0.865.
 - **Task 29 met the warm local-run target with vectors in memory** (Nov 15: P95 2.103 s single route / 1.496 s multi-agent). With Astra DB live, the Nov 20 run after F38–F40 gives 3.644 s single route (fail) / 4.973 s multi-agent: each search makes two round trips from the laptop to Astra in us-east-2. Re-measure from the deployed region (D9). See [eval/README.md](eval/README.md) and review-log F31–F40.
 - **Next: deployment** (Task 56). The image, the workflows and the guide are written and nothing is deployed: [ADR-009](docs/adr/ADR-009-deployment-and-vendor-neutrality.md), [deploy/README.md](deploy/README.md).
 - **Nov 20:** review findings CR-02, 04, 07, 08, 09, 10, 13 fixed; decisions D6, D10, D11 taken; prompt versions are pinned in `config/agents.yaml` (`prompts:`), so a new prompt file needs its pin moved.
@@ -51,7 +51,7 @@ These are binding. The verbatim list is in [README.md § Course 5 project requir
 **The model key is live since Nov 13: Azure OpenAI, East US 2.**
 - **A live run costs money.** Cap it with `--budget-usd`, try a few items first with `--ids`, and reuse the cache: 120 questions cost about $0.06.
 - **Report a number only from a run, and say which.** Name the report, the model, and where it ran from: the owner's laptop is about 420 ms from the model's region, and that distance is in every live latency figure so far.
-- **SLOs 1, 2, 3, 5, 6, 7 and 10 stay *not measured*:** they need a judge model, and none is chosen (open item D3). Task success (SLO 8) is judged by code and labelled so. Never estimate a score.
+- **SLOs 1, 2, 5 and 7 are measured only by a run with `--judge`** (`friis.evaluation.judge`, prompt `eval/prompts/eval_judge.v1.yaml`, outside the app's prompts). The judge is gpt-5-mini, the writer's own model (D3): reports name it, and may score kindly. SLOs 3, 6 and 10 stay *not measured* (context judging). Task success (SLO 8) is judged by code and labelled so. Never estimate a score.
 - Tests and CI never call the model: build and test the LLM path with recorded replies.
 
 ### Already met by the design
@@ -118,7 +118,7 @@ Check tool docstrings as each tool is built.
       - `output.py` lists the wording an answer may never contain: an approval, a go-ahead, buy/sell advice.
       - Keep each pattern narrow: tests hold that no golden question, policy clause or seeded value trips one.
     - **A2 asks the model only when the rules do not settle the route** (`classify_with_model` in `config/agents.yaml`, open item D11): a routing rule and the keyword classifier naming the same route settle it.
-    - **A1 defaults to evidence rendering** (`answer_writer: evidence` in `config/agents.yaml`, F31): fixed cited clauses and calculated findings, labelled `evidence-renderer-v1` with a live client. SQL rows are listed by code. GPT-5 Mini still interprets unsettled routes and handles configured corrective steps. The optional `answer_writer: model` retains prompt `a1_answer_writer.v2` for explicit experiments; its summaries are not deterministic. Repeat with `--no-cache --repeat 3`; distinguish factual signatures from exact text and semantic judging.
+    - **A1 defaults to evidence rendering** (`answer_writer: evidence` in `config/agents.yaml`, F31): fixed cited clauses and calculated findings, labelled `evidence-renderer-v2` with a live client. SQL rows are listed by code. GPT-5 Mini still interprets unsettled routes and handles configured corrective steps. The optional `answer_writer: model` retains prompt `a1_answer_writer.v2` for explicit experiments; its summaries are not deterministic. Repeat with `--no-cache --repeat 3`; distinguish factual signatures from exact text and semantic judging.
     - **A draft A8 rejects twice is never released:** the caller gets a fixed line, and the ticket keeps the draft and what was wrong with it.
     - **Every ticket carries six parts** (`friis.escalation.packet`, SLO 19): add a part's reason to `empty_because` when a step legitimately has nothing to show.
     - The model key is Azure OpenAI (`AZURE_OPENAI_*`, used since Nov 13) or `OPENAI_API_KEY`; `friis.llm.endpoint` picks one, and Azure wins. Requests name the Azure deployment; prices and reports keep the snapshot ID (ADR-004).

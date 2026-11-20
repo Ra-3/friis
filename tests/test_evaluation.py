@@ -271,7 +271,7 @@ def test_the_report_measures_what_it_can_and_names_what_it_cannot():
     assert lines[12].value == 1.0 and lines[12].status == "pass"
     assert lines[4].value == pytest.approx(1.1) and lines[4].status == "pass"
     assert lines[9].status == "not measured: no item"
-    assert lines[1].status == "not measured: needs an independent judge model (D3)"
+    assert lines[1].status == "not measured: run with --judge (D3)"
     assert sorted(lines) == list(range(1, 21))
 
 
@@ -374,7 +374,7 @@ def test_the_report_gives_slo_8_and_says_code_judged_it():
     lines = {
         line.number: line for line in slo_lines([result(answered, good), result(answered, bad)])
     }
-    assert lines[8].name == "Task success rate (judged by code; no judge model yet)"
+    assert lines[8].name == "Task success rate (judged by code)"
     assert (lines[8].value, lines[8].measured, lines[8].status) == (0.5, 2, "fail")
 
 

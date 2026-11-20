@@ -76,7 +76,7 @@ from friis.prompts import load_prompts
 from friis.retrieval.embeddings import embedder_from_environment
 from friis.retrieval.query import understand_query
 from friis.retrieval.ranking import grade_retrieval
-from friis.retrieval.search import HybridRetriever, Retrieved, build_index
+from friis.retrieval.search import HybridRetriever, Retrieved, attach_rows, build_index
 from friis.retrieval.vector_store import (
     InMemoryVectorStore,
     VectorStoreUnavailable,
@@ -571,6 +571,10 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 first = list(pinned.value or [])
                 ids = {r.chunk_id for r in first}
                 evidence = first + [r for r in evidence if r.chunk_id not in ids]
+            # A section's title or lead-in states no limit itself, and a row the search
+            # found may be the wrong row of the right table: the rows of each section the
+            # question points at are quoted with it (Task 39). They came with the hits.
+            evidence = attach_rows(evidence, question)
             evidence, withheld = screen_chunks(evidence)
             if withheld:  # a clause that gives orders: withheld, and a person looks (E9)
                 missing.append(
@@ -585,7 +589,8 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 "citations": [r.citation for r in evidence],
             }
             span.content["output"] = [
-                {"citation": r.citation, "chunk": r.chunk_id, "text": r.text} for r in evidence
+                {"citation": r.citation, "chunk": r.chunk_id, "text": r.text, "rows": list(r.rows)}
+                for r in evidence
             ]
         return {
             "evidence": evidence,
@@ -865,6 +870,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             sources = (
                 [r.text for r in evidence]
                 + [r.parent_text for r in evidence if r.parent_text]
+                + [row for r in evidence for row in r.rows]
                 + findings.numbers
                 + [json.dumps(p.params) for p in state.get("provenance", [])]
                 + [json.dumps(c) for c in conflicts]

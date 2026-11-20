@@ -29,6 +29,7 @@ import sys
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import httpx
 
@@ -49,6 +50,9 @@ from friis.evaluation.report import CHECKS, summary, write_report
 from friis.observability.langfuse_trace import observer_from_environment
 from friis.observability.tracing import Tracer
 from friis.settings import REPO_ROOT, get_settings
+
+if TYPE_CHECKING:
+    from friis.evaluation.judge import Judge
 
 CACHE_DIR = REPO_ROOT / "eval" / ".cache"
 
@@ -87,6 +91,11 @@ def _parser() -> argparse.ArgumentParser:
             cmd.add_argument("--note", help="a line for the report: where and how it was run")
             cmd.add_argument(
                 "--langfuse-dataset", help="publish a fresh graph experiment to this dataset"
+            )
+            cmd.add_argument(
+                "--judge",
+                action="store_true",
+                help="score answers with the judge model too (SLOs 1, 2, 5, 7; costs money)",
             )
         if name == "push":
             cmd.add_argument("--dataset", required=True)
@@ -181,7 +190,12 @@ async def _graph_run(
                 args.experiment_ids = [*getattr(args, "experiment_ids", []), experiment_id]
             else:
                 results = await run(
-                    items, system, cache, concurrency=args.concurrency, budget_usd=remaining
+                    items,
+                    system,
+                    cache,
+                    concurrency=args.concurrency,
+                    budget_usd=remaining,
+                    judge=args.judge_model,
                 )
             runs.append(results)
             spent += sum(r.observation.cost_usd or 0.0 for r in results if not r.cached)
@@ -230,12 +244,24 @@ def _write_baseline(results: list[ItemResult], path: Path, header: dict[str, str
     path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 
 
+def _judge() -> "Judge":
+    """The judge model; it needs a model key (the offline stand-in cannot judge)."""
+    from friis.evaluation.judge import Judge  # noqa: PLC0415
+    from friis.llm.client import client_from_environment  # noqa: PLC0415
+
+    llm = client_from_environment(get_settings().writer_model)
+    if not llm.can_write:
+        raise SystemExit("--judge needs a model key (AZURE_OPENAI_* or OPENAI_API_KEY)")
+    return Judge(llm)
+
+
 async def _run(args: argparse.Namespace, items: list[EvalItem]) -> tuple[Path, list[ItemResult]]:
     if args.split != "all":
         items = [i for i in items if i.metadata.split == args.split]
     if args.ids:
         items = [i for i in items if i.metadata.id in _ids(args.ids)]
     cache = None if args.no_cache else ResultCache(CACHE_DIR / f"{args.system}.jsonl")
+    args.judge_model = _judge() if args.judge else None
     system: System
     if args.system == "graph":
         system, results = await _graph_run(args, items, cache)
@@ -247,7 +273,12 @@ async def _run(args: argparse.Namespace, items: list[EvalItem]) -> tuple[Path, l
             else:
                 system = RulesSystem()
             results = await run(
-                items, system, cache, concurrency=args.concurrency, budget_usd=args.budget_usd
+                items,
+                system,
+                cache,
+                concurrency=args.concurrency,
+                budget_usd=args.budget_usd,
+                judge=args.judge_model,
             )
     header = {
         "run": datetime.now(UTC).strftime("%Y-%m-%d %H%M%S") + f" {args.system}",
@@ -262,6 +293,13 @@ async def _run(args: argparse.Namespace, items: list[EvalItem]) -> tuple[Path, l
         header["run"] = args.report_name
     if args.note:
         header["Note"] = args.note
+    if args.judge_model is not None:
+        header["Judge"] = (
+            f"{args.judge_model.model}, prompt eval_judge.v1, the writer's own model (D3);"
+            f" judging cost ${args.judge_model.spent:.4f};"
+            f" {len(args.judge_model.unusable)} unusable replies"
+            + (f" ({'; '.join(args.judge_model.unusable)})" if args.judge_model.unusable else "")
+        )
     for index, url in enumerate(getattr(args, "experiment_urls", []), 1):
         header[f"Langfuse experiment {index}"] = url
     if args.write_baseline:
@@ -308,6 +346,9 @@ def main(argv: list[str]) -> int:
         return 2
     if args.langfuse_dataset and (args.system != "graph" or not args.no_cache):
         print("--langfuse-dataset requires --system graph --no-cache", file=sys.stderr)
+        return 2
+    if args.judge and args.langfuse_dataset:
+        print("--judge does not run inside a Langfuse experiment yet", file=sys.stderr)
         return 2
     if args.repeat != 1 and (args.repeat < 3 or args.system != "graph" or not args.no_cache):
         print("--repeat needs at least 3 runs and --system graph --no-cache", file=sys.stderr)

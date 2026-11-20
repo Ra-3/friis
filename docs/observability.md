@@ -37,7 +37,7 @@ http (or experiment-item-task → evaluation.item)
   graph.retrieve → tool attempt → embedding.batch [EMBEDDING, on cache miss]
   graph.query_data → tool attempts
   graph.assess / graph.comply
-  graph.draft [answer_mode=evidence, writer=evidence-renderer-v1]
+  graph.draft [answer_mode=evidence, writer=evidence-renderer-v2]
   graph.verify [verdict, confidence]
   graph.triggers / graph.escalate [trigger IDs]
 ```

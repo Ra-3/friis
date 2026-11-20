@@ -350,14 +350,27 @@ class ResultCache:
 BUDGET_REACHED = "not run: the run's budget was reached"
 
 
+class ItemJudge(Protocol):
+    """Scores one answer with a judge model (friis.evaluation.judge.Judge)."""
+
+    spent: float
+
+    async def __call__(self, item: EvalItem, obs: Observation) -> dict[str, float | None]: ...
+
+
 async def run(
     items: list[EvalItem],
     system: System,
     cache: ResultCache | None = None,
     concurrency: int = 8,
     budget_usd: float | None = None,
+    judge: "ItemJudge | None" = None,
 ) -> list[ItemResult]:
     """Observe and score every item, at most `concurrency` calls at a time.
+
+    With `judge`, the judge model also scores each answer, cached or not (its scores
+    are not cached: a change of judge prompt must not reuse old grades), and what it
+    costs counts towards `budget_usd`.
 
     With `budget_usd`, no new item starts once the run has spent that much on the
     model; the items left are reported as not run and are tried again next time.
@@ -366,14 +379,25 @@ async def run(
     gate = asyncio.Semaphore(concurrency)
     spent = 0.0
 
+    def over_budget() -> bool:
+        judged = judge.spent if judge is not None else 0.0
+        return budget_usd is not None and spent + judged >= budget_usd
+
+    async def graded(item: EvalItem, obs: Observation, cached: bool) -> ItemResult:
+        scores = score(item, obs)
+        if judge is not None and not obs.error:
+            async with gate:
+                scores |= await judge(item, obs)
+        return ItemResult(item, obs, scores, cached=cached)
+
     async def one(item: EvalItem) -> ItemResult:
         nonlocal spent
         key = f"{item.fingerprint}:{system.fingerprint}"
         hit = cache.get(key) if cache else None
         if hit is not None:
-            return ItemResult(item, hit, score(item, hit), cached=True)
+            return await graded(item, hit, cached=True)
         async with gate:
-            if budget_usd is not None and spent >= budget_usd:
+            if over_budget():
                 obs = Observation(error=BUDGET_REACHED)
                 return ItemResult(item, obs, score(item, obs), cached=False)
             try:
@@ -383,7 +407,7 @@ async def run(
             spent += obs.cost_usd or 0.0
         if cache:
             cache.put(key, obs)
-        return ItemResult(item, obs, score(item, obs), cached=False)
+        return await graded(item, obs, cached=False)
 
     results = await asyncio.gather(*(one(item) for item in items))
     if cache:

@@ -37,7 +37,7 @@ OFFLINE_LABEL = (
     " clause or a tool result."
 )
 LISTING = "database-listing"  # a lookup's answer: its rows, listed by code
-EVIDENCE = "evidence-renderer-v1"  # live answer: fixed clauses and computed facts
+EVIDENCE = "evidence-renderer-v2"  # live answer: fixed clauses and computed facts
 EVIDENCE_LABEL = "Compiled from cited policy clauses and calculated findings."
 # Shown when the model answered but named a gap. The model's own description of the gap
 # is unchecked text, so the answer carries this fixed line and the trace keeps the rest.
@@ -116,6 +116,10 @@ def compose_offline(
         )
     for r in quoted(route, evidence):
         claims.append(Claim(f"{r.citation} ({r.section_title}): {_snippet(r.text)}", [r.citation]))
+        claims += [  # a lead-in's rows, each line citing its section like every other
+            Claim(f"{r.citation} ({r.section_title}): {_snippet(row)}", [r.citation])
+            for row in r.rows
+        ]
 
     facts = findings.facts
     claims += [Claim(f.text, f.sources) for f in facts[:MAX_FACTS]]
@@ -161,7 +165,7 @@ async def compose_with_model(
     # A table section's own text is only its title, so the row must always be shown.
     blocks = [
         f"[{r.citation}] {r.section_title}\n"
-        + "\n".join(t for t in dict.fromkeys([r.parent_text, r.text]) if t)
+        + "\n".join(t for t in dict.fromkeys([r.parent_text, r.text, *r.rows]) if t)
         for r in evidence
     ]
     blocks += [f"[conflict {c['id']}] {c['name']}: {', '.join(c['sources'])}" for c in conflicts]

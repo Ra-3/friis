@@ -18,7 +18,7 @@ free for other questions, and the vector and keyword searches run at the same ti
 """
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import psycopg
@@ -27,7 +27,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from friis.retrieval.embeddings import Embedder, cosine
 from friis.retrieval.ingest import Chunk
-from friis.retrieval.ranking import mmr_select, reciprocal_rank_fusion
+from friis.retrieval.ranking import best_rows, mmr_select, reciprocal_rank_fusion
 from friis.retrieval.vector_store import VectorRecord, VectorStore
 
 CANDIDATES = 20
@@ -47,6 +47,8 @@ _KEYWORD = (
 _BEST_IN_SECTION = (
     "SELECT DISTINCT ON (c.doc_id, c.section) c.chunk_id, c.doc_id, c.section, c.section_title,"
     " c.page, c.kind, c.text, p.text AS parent_text,"
+    " ARRAY(SELECT s.text FROM document_chunks s WHERE s.parent_id = c.doc_id || ':' || c.section"
+    " ORDER BY length(s.chunk_id), s.chunk_id) AS section_rows,"
     " CASE WHEN t.terms = '' THEN 0 ELSE ts_rank_cd(c.search, t.terms::tsquery) END AS rank"
     " FROM document_chunks c LEFT JOIN document_chunks p ON p.chunk_id = c.parent_id,"
     " (SELECT replace(plainto_tsquery('english', %(q)s)::text, ' & ', ' | ') AS terms) t"
@@ -55,7 +57,12 @@ _BEST_IN_SECTION = (
 )
 _ROWS = (
     "SELECT c.chunk_id, c.doc_id, c.section, c.section_title, c.page, c.kind, c.text,"
-    " p.text AS parent_text FROM document_chunks c"
+    " p.text AS parent_text,"
+    # Every row and clause of the hit's section, in document order, in the same query:
+    # the answer may need a row the search did not return (Task 39).
+    " ARRAY(SELECT s.text FROM document_chunks s WHERE s.parent_id = c.doc_id || ':' || c.section"
+    " ORDER BY length(s.chunk_id), s.chunk_id) AS section_rows"
+    " FROM document_chunks c"
     " LEFT JOIN document_chunks p ON p.chunk_id = c.parent_id WHERE c.chunk_id = ANY(%s)"
 )
 
@@ -72,6 +79,8 @@ class Retrieved:
     parent_text: str | None
     score: float
     found_by: tuple[str, ...] = ()  # "dense", "keyword": which searches returned it
+    section_rows: tuple[str, ...] = ()  # every row and clause of its section, as fetched
+    rows: tuple[str, ...] = ()  # the ones the question points at, quoted with it (attach_rows)
 
     @property
     def citation(self) -> str:
@@ -181,7 +190,7 @@ class HybridRetriever:
             cur = await conn.cursor(row_factory=dict_row).execute(
                 _BEST_IN_SECTION, {"sections": wanted, "q": question}
             )
-            best = {f"{r['doc_id']}:{r['section']}": r for r in await cur.fetchall()}
+            best = {f"{r['doc_id']}:{r['section']}": _with_tuple(r) for r in await cur.fetchall()}
         return [
             Retrieved(
                 **{k: v for k, v in best[c].items() if k != "rank"}, score=0.0, found_by=("cited",)
@@ -193,4 +202,27 @@ class HybridRetriever:
     async def _rows(self, chunk_ids: list[str]) -> dict[str, dict[str, Any]]:
         async with self._pool.connection() as conn:
             cur = await conn.cursor(row_factory=dict_row).execute(_ROWS, (chunk_ids,))
-            return {r["chunk_id"]: r for r in await cur.fetchall()}
+            return {r["chunk_id"]: _with_tuple(r) for r in await cur.fetchall()}
+
+
+def _with_tuple(row: dict[str, Any]) -> dict[str, Any]:
+    return row | {"section_rows": tuple(row.get("section_rows") or ())}
+
+
+def attach_rows(evidence: list[Retrieved], question: str) -> list[Retrieved]:
+    """Each hit with the rows of its section that the question points at (Task 39).
+
+    A section's own chunk is often only its title or a lead-in ("limits are defined by
+    sector:"): the numbers are in its rows. And a row the search returned may be the
+    wrong row of the right table (an 81-100 band for "a score of 50"). So each hit gets
+    the rows `best_rows` picks from its section, unless the hit is itself one of them;
+    a row already quoted is not quoted twice. No query: the rows came with the hit.
+    """
+    quoted = {r.text for r in evidence}
+    attached = []
+    for hit in evidence:
+        best = best_rows(question, list(hit.section_rows))
+        fresh = [] if hit.text in best else [row for row in best if row not in quoted]
+        quoted.update(fresh)
+        attached.append(replace(hit, rows=tuple(fresh)))
+    return attached

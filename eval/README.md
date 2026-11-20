@@ -111,3 +111,15 @@ The final [acceptance report](reports/audit-2026-11-15/live-repeatability-accept
 Initial writer variation and intermediate full-run routing failures are retained in this directory and regression fixtures (F31–F35). They drove the evidence renderer and rules for compliance holdings, regulatory investigations/red flags and concrete approval-authority cases. The original five-question sample matched only 3/5; the intermediate full runs matched 119/120, 118/120 and 119/120. The final result is evidence for this fixed corpus and known set, not a guarantee for arbitrary questions or outages. Rules were refined with the golden questions visible; independent paraphrases and review remain necessary (CR-18).
 
 The [cloud readback](reports/audit-2026-11-15/langfuse-final-readback.json) verified all 360 experiment items, 3,903 item scores and both run-level repeatability scores per experiment. Trace nesting, model tokens/cost and request-derived HTTP trace IDs were checked. Cloud copies of the 120 golden and 40 adversarial items match local generated data, but none has an independent reviewer yet. SLOs needing an independent judge remain unmeasured. Scores prefixed `code.` are code checks, not semantic quality judgments. Prometheus scrape/rules have local evidence; monitoring deployment and notifications remain open.
+
+## The judge model (SLOs 1, 2, 5, 7; Task 39, Nov 20, 2026)
+
+`--judge` scores each answer with the judge model after the code checks: faithfulness to the quoted evidence, relevance to the question, accuracy against the labelled reference facts, and an overall grade, each in steps of 0.25 ([prompt](prompts/eval_judge.v1.yaml), [code](../src/friis/evaluation/judge.py)). Judge scores are never cached, and the judge's cost counts towards `--budget-usd`. The report header names the judge, its cost and any reply it could not read. It needs a model key; CI never runs it.
+
+The judge is gpt-5-mini, the writer's own model (owner decision D3), so it may grade kindly; the reports say so. Over the same 120 cached answers ([run 1](reports/sprint7-2026-11-20/live-golden-judged.md), [run 2](reports/sprint7-2026-11-20/live-golden-judged-2.md), $0.07 each): faithfulness 0.869 / 0.881, relevance 0.965 / 0.963, accuracy 0.925 / 0.942 (113 items with facts), overall 0.865 / 0.881. All pass their targets in both runs.
+
+```bash
+uv run --env-file .env python -m friis.evaluation run --items eval/golden_v1.jsonl \
+  --system graph --database-url "$FRIIS_EVAL_DATABASE_URL" --judge --budget-usd 0.30
+```
+

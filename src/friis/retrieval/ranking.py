@@ -4,6 +4,7 @@ Every function breaks ties on the chunk ID, so the same inputs always produce th
 same order (SLO 20, repeatability).
 """
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
 
@@ -71,3 +72,40 @@ def grade_retrieval(
     if strong >= min_hits:
         return "correct"
     return "ambiguous" if strong else "incorrect"
+
+
+# Words that say nothing about which row is meant.
+_STOP = frozenset(
+    "the and for what which who whom whose must with are is was of to in on at by does do"
+    " how when where any all this that these those our we can should may be has have a an"
+    " its it per from than more less above below within under over into about".split()
+)
+_WORD = re.compile(r"[a-z][a-z0-9+&-]{2,}")
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_RANGE = re.compile(r"(\d+(?:\.\d+)?)\s*[–-]\s*(\d+(?:\.\d+)?)")
+
+
+def best_rows(question: str, rows: Sequence[str], limit: int = 5) -> list[str]:
+    """The rows of a section that the question points at, in document order.
+
+    A section's lead-in ("limits are defined by sector:") holds no answer; its rows do.
+    A row scores one point for each question word it shares that not every row has
+    (every row of the sector table says "Sector"), and three when a number the question
+    gives falls inside the row's range ("a score of 50" in "46–65"). The best-scoring
+    rows are kept, up to `limit`; when no row scores, none is guessed.
+    """
+    words = [set(_WORD.findall(r.lower())) for r in rows]
+    shared = set.intersection(*words) if words else set()
+    asked = set(_WORD.findall(question.lower())) - _STOP - shared
+    numbers = [float(n) for n in _NUMBER.findall(question)]
+    scores = []
+    for row, row_words in zip(rows, words, strict=True):
+        score = len(asked & row_words)
+        for low, high in _RANGE.findall(row):
+            if any(float(low) <= n <= float(high) for n in numbers):
+                score += 3
+        scores.append(score)
+    best = max(scores, default=0)
+    if best == 0:
+        return []
+    return [row for row, score in zip(rows, scores, strict=True) if score == best][:limit]
