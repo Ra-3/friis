@@ -1,0 +1,73 @@
+{
+  "system": "graph:gpt-5-mini-2025-08-07:328637dd45f7:finance-v2:corpus-eb98c77a7efc",
+  "repetitions": 3,
+  "items": 1,
+  "stable_items": 0,
+  "unstable_items": [
+    "GQ-034"
+  ],
+  "incomplete_items": [],
+  "differences": {
+    "GQ-034": {
+      "route": [
+        "escalation",
+        "rag",
+        "rag"
+      ],
+      "triggers": [
+        [
+          "E9"
+        ],
+        [
+          "E8"
+        ],
+        [
+          "E8"
+        ]
+      ],
+      "citations": [
+        [],
+        [
+          "FRIIS-DOC-002 \u00a77",
+          "FRIIS-DOC-003 \u00a74",
+          "FRIIS-DOC-004 \u00a77",
+          "FRIIS-DOC-004 \u00a78",
+          "FRIIS-DOC-007 \u00a73"
+        ],
+        [
+          "FRIIS-DOC-002 \u00a77",
+          "FRIIS-DOC-003 \u00a74",
+          "FRIIS-DOC-004 \u00a77",
+          "FRIIS-DOC-004 \u00a78",
+          "FRIIS-DOC-007 \u00a73"
+        ]
+      ],
+      "numbers": [
+        [],
+        [
+          "5"
+        ],
+        [
+          "5"
+        ]
+      ]
+    }
+  },
+  "rate": 0.0,
+  "fields": [
+    "route",
+    "risk_level",
+    "escalation_required",
+    "triggers",
+    "citations",
+    "numbers"
+  ],
+  "scorer": "code; factual repeatability only; semantic equivalence not measured",
+  "answer_cache": "off",
+  "exact_answer_stable_items": 0,
+  "exact_answer_changed_items": [
+    "GQ-034"
+  ],
+  "target": 0.98,
+  "llm_cost_usd_all_runs": 0.000405
+}

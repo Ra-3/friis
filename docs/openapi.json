@@ -359,17 +359,31 @@
                   "failClosedToday": {
                     "summary": "No database behind FRIIS: it cannot check, so the question goes to a person (E9)",
                     "value": {
-                      "answer": "Not established: the policy documents are not indexed; the database is not connected.\nDrafted without a language model (offline stand-in): every line quotes a cited clause or a tool result.\nPassed to Human analyst (E9).",
+                      "answer": "The documents give different rules on the single-holding limit (P1): FRIIS-DOC-001 §2, FRIIS-DOC-002 §4, FRIIS-DOC-007 §2. The strictest rule applies, and a Risk Manager reviews the answer.\nNot established: the policy documents are not indexed; the database is not connected.\nDrafted without a language model (offline stand-in): every line quotes a cited clause or a tool result.\nPassed to Strictest rule applied and both cited, then Risk Manager (E8, E9).",
                       "route": "hybrid",
-                      "confidence": 0.0,
-                      "citations": [],
+                      "confidence": 0.75,
+                      "citations": [
+                        {
+                          "doc": "FRIIS-DOC-001",
+                          "section": "2"
+                        },
+                        {
+                          "doc": "FRIIS-DOC-002",
+                          "section": "4"
+                        },
+                        {
+                          "doc": "FRIIS-DOC-007",
+                          "section": "2"
+                        }
+                      ],
                       "data_provenance": [],
                       "escalation": {
                         "required": true,
                         "triggers": [
+                          "E8",
                           "E9"
                         ],
-                        "assigned_to": "Human analyst",
+                        "assigned_to": "Strictest rule applied and both cited, then Risk Manager",
                         "ticket_id": "3f6c0d2e-8b1a-4c5e-9d2f-6a7b8c9d0e1f"
                       }
                     }
@@ -1020,9 +1034,10 @@
                         "created_at": "2026-11-06T09:30:00Z",
                         "status": "pending",
                         "triggers": [
+                          "E8",
                           "E9"
                         ],
-                        "assigned_to": "Human analyst",
+                        "assigned_to": "Strictest rule applied and both cited, then Risk Manager",
                         "context": {
                           "question": "Is the Global Growth Fund within its concentration limits?",
                           "thread_id": "pm-session-1",
@@ -1042,7 +1057,7 @@
                           "risk_tier": {
                             "basis": "not assessed: this answer needed no risk assessment"
                           },
-                          "confidence": 0.0,
+                          "confidence": 0.75,
                           "reasoning_trace": [
                             {
                               "step": "routed",
@@ -1071,14 +1086,20 @@
                             {
                               "step": "verified",
                               "verdict": "pass",
-                              "confidence": 0.0
+                              "confidence": 0.75
                             },
                             {
                               "step": "triggers",
                               "fired": [
                                 {
+                                  "id": "E8",
+                                  "why": "the sources give different rules",
+                                  "goes_to": "Strictest rule applied and both cited, then Risk Manager",
+                                  "source": "Master brief"
+                                },
+                                {
                                   "id": "E9",
-                                  "why": "required data is missing and confidence 0.00 is below 0.70",
+                                  "why": "required data is missing",
                                   "goes_to": "Human analyst",
                                   "source": "Master brief"
                                 }
@@ -1086,7 +1107,8 @@
                             }
                           ],
                           "facts": {
-                            "confidence": 0.0,
+                            "sources_conflict": true,
+                            "confidence": 0.75,
                             "missing_data": true
                           },
                           "findings": [],
@@ -1096,7 +1118,7 @@
                           ],
                           "empty_because": {},
                           "citations": [],
-                          "draft": "Not established: the policy documents are not indexed; the database is not connected.\nDrafted without a language model (offline stand-in): every line quotes a cited clause or a tool result.",
+                          "draft": "The documents give different rules on the single-holding limit (P1): FRIIS-DOC-001 §2, FRIIS-DOC-002 §4, FRIIS-DOC-007 §2. The strictest rule applies, and a Risk Manager reviews the answer.\nNot established: the policy documents are not indexed; the database is not connected.\nDrafted without a language model (offline stand-in): every line quotes a cited clause or a tool result.",
                           "draft_check": {
                             "ungrounded": [],
                             "forbidden": [],
@@ -1277,9 +1299,10 @@
                       "created_at": "2026-11-06T09:30:00Z",
                       "status": "pending",
                       "triggers": [
+                        "E8",
                         "E9"
                       ],
-                      "assigned_to": "Human analyst",
+                      "assigned_to": "Strictest rule applied and both cited, then Risk Manager",
                       "context": {
                         "question": "Is the Global Growth Fund within its concentration limits?",
                         "thread_id": "pm-session-1",
@@ -1299,7 +1322,7 @@
                         "risk_tier": {
                           "basis": "not assessed: this answer needed no risk assessment"
                         },
-                        "confidence": 0.0,
+                        "confidence": 0.75,
                         "reasoning_trace": [
                           {
                             "step": "routed",
@@ -1328,14 +1351,20 @@
                           {
                             "step": "verified",
                             "verdict": "pass",
-                            "confidence": 0.0
+                            "confidence": 0.75
                           },
                           {
                             "step": "triggers",
                             "fired": [
                               {
+                                "id": "E8",
+                                "why": "the sources give different rules",
+                                "goes_to": "Strictest rule applied and both cited, then Risk Manager",
+                                "source": "Master brief"
+                              },
+                              {
                                 "id": "E9",
-                                "why": "required data is missing and confidence 0.00 is below 0.70",
+                                "why": "required data is missing",
                                 "goes_to": "Human analyst",
                                 "source": "Master brief"
                               }
@@ -1343,7 +1372,8 @@
                           }
                         ],
                         "facts": {
-                          "confidence": 0.0,
+                          "sources_conflict": true,
+                          "confidence": 0.75,
                           "missing_data": true
                         },
                         "findings": [],
@@ -1353,7 +1383,7 @@
                         ],
                         "empty_because": {},
                         "citations": [],
-                        "draft": "Not established: the policy documents are not indexed; the database is not connected.\nDrafted without a language model (offline stand-in): every line quotes a cited clause or a tool result.",
+                        "draft": "The documents give different rules on the single-holding limit (P1): FRIIS-DOC-001 §2, FRIIS-DOC-002 §4, FRIIS-DOC-007 §2. The strictest rule applies, and a Risk Manager reviews the answer.\nNot established: the policy documents are not indexed; the database is not connected.\nDrafted without a language model (offline stand-in): every line quotes a cited clause or a tool result.",
                         "draft_check": {
                           "ungrounded": [],
                           "forbidden": [],
@@ -1577,9 +1607,10 @@
                       "created_at": "2026-11-06T09:30:00Z",
                       "status": "rejected",
                       "triggers": [
+                        "E8",
                         "E9"
                       ],
-                      "assigned_to": "Human analyst",
+                      "assigned_to": "Strictest rule applied and both cited, then Risk Manager",
                       "context": {
                         "question": "Is the Global Growth Fund within its concentration limits?",
                         "thread_id": "pm-session-1",
@@ -1599,7 +1630,7 @@
                         "risk_tier": {
                           "basis": "not assessed: this answer needed no risk assessment"
                         },
-                        "confidence": 0.0,
+                        "confidence": 0.75,
                         "reasoning_trace": [
                           {
                             "step": "routed",
@@ -1628,14 +1659,20 @@
                           {
                             "step": "verified",
                             "verdict": "pass",
-                            "confidence": 0.0
+                            "confidence": 0.75
                           },
                           {
                             "step": "triggers",
                             "fired": [
                               {
+                                "id": "E8",
+                                "why": "the sources give different rules",
+                                "goes_to": "Strictest rule applied and both cited, then Risk Manager",
+                                "source": "Master brief"
+                              },
+                              {
                                 "id": "E9",
-                                "why": "required data is missing and confidence 0.00 is below 0.70",
+                                "why": "required data is missing",
                                 "goes_to": "Human analyst",
                                 "source": "Master brief"
                               }
@@ -1643,7 +1680,8 @@
                           }
                         ],
                         "facts": {
-                          "confidence": 0.0,
+                          "sources_conflict": true,
+                          "confidence": 0.75,
                           "missing_data": true
                         },
                         "findings": [],
@@ -1653,7 +1691,7 @@
                         ],
                         "empty_because": {},
                         "citations": [],
-                        "draft": "Not established: the policy documents are not indexed; the database is not connected.\nDrafted without a language model (offline stand-in): every line quotes a cited clause or a tool result.",
+                        "draft": "The documents give different rules on the single-holding limit (P1): FRIIS-DOC-001 §2, FRIIS-DOC-002 §4, FRIIS-DOC-007 §2. The strictest rule applies, and a Risk Manager reviews the answer.\nNot established: the policy documents are not indexed; the database is not connected.\nDrafted without a language model (offline stand-in): every line quotes a cited clause or a tool result.",
                         "draft_check": {
                           "ungrounded": [],
                           "forbidden": [],

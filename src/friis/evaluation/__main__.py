@@ -141,24 +141,25 @@ async def _graph_run(
         llm = llm_from_env(get_settings().writer_model)
         tickets = InMemoryEscalationRepository()  # an evaluation never writes a real ticket
         tracer = Tracer(sinks=[], observers=[observer] if observer else None)
-        deps = GraphDeps(
-            llm=llm, escalations=tickets, pool=pool, retriever=LazyRetriever(pool), tracer=tracer
-        )
+        lazy = LazyRetriever(pool)
+        deps = GraphDeps(llm=llm, escalations=tickets, pool=pool, retriever=lazy, tracer=tracer)
         system = GraphSystem(
             build_graph(deps),
             f"graph:{llm.model}:{code_fingerprint(REPO_ROOT)}:{data}:{corpus}",
             tickets,
             deps,
         )
-        # Build the search index before the first item, as the API does at startup, so
-        # no question is timed while the corpus is being embedded. Without it every
-        # document question would escalate, so the run stops here, before any spend.
+        # Build the search index and run one search before the first item, as the API
+        # does at startup, so no question is timed while the corpus is embedded or the
+        # first connections open (F40). Without it every document question would
+        # escalate, so the run stops here, before any spend.
         with tracer.span("retrieval.warmup", scope="evaluation_startup"):
-            retriever = await deps.get_retriever()
+            retriever = await lazy.warm()
         if retriever is None:
             raise NoSearchIndex(
                 "no search index: the database holds no chunks (python -m friis.retrieval"
-                " ingest), or the embedding service did not answer. Nothing was run."
+                " ingest), or the vector store or the embedding service did not answer."
+                " Nothing was run."
             )
         runs, spent = [], 0.0
         run_name = args.report_name or datetime.now(UTC).strftime("friis-%Y%m%d-%H%M%S")

@@ -8,11 +8,12 @@ This section and the README's Status table are the shared record of progress; up
 
 - **Implemented:** Tracker Tasks 1–27 and 30. Acceptance gaps remain for golden/adversarial review (15/27), Astra DB (16) and judge metrics (21). The workbook marks all 1–30 Done; see [the evidence audit](docs/task-30-audit-2026-11-15.md).
 - **Measured, not at target:** Task 28 task success is 0.867 against 0.90 (code judged; independent judge pending). The Nov 15 [acceptance run](eval/reports/audit-2026-11-15/live-repeatability-acceptance-all.md) produced identical text and factual fields for all 120 questions across three uncached repetitions.
-- **Task 29 meets the warm local-run target:** P95 2.103 s single route / 1.496 s multi-agent, four concurrent questions, GPT-5 Mini on Azure East US 2 from the owner's laptop and local PostgreSQL. Deployment/cold-start latency remains unverified. See [eval/README.md](eval/README.md) and review-log F31–F36.
+- **Task 29 met the warm local-run target with vectors in memory** (Nov 15: P95 2.103 s single route / 1.496 s multi-agent). With Astra DB live, the Nov 20 run after F38–F40 gives 3.644 s single route (fail) / 4.973 s multi-agent: each search makes two round trips from the laptop to Astra in us-east-2. Re-measure from the deployed region (D9). See [eval/README.md](eval/README.md) and review-log F31–F40.
 - **Next: deployment** (Task 56). The image, the workflows and the guide are written and nothing is deployed: [ADR-009](docs/adr/ADR-009-deployment-and-vendor-neutrality.md), [deploy/README.md](deploy/README.md).
 - **Nov 20:** review findings CR-02, 04, 07, 08, 09, 10, 13 fixed; decisions D6, D10, D11 taken; prompt versions are pinned in `config/agents.yaml` (`prompts:`), so a new prompt file needs its pin moved.
 - **Nov 20, Astra DB live:** collection `friis_chunks` holds the 374 vectors; with `ASTRA_DB_*` set the API searches Astra (one request per search, MMR's vectors fetched in one more). Tavily key works; web search stays off (D6).
 - **Paraphrase set** (`eval/paraphrase_v1.jsonl`, CR-18): 36 rewordings from `eval/build_paraphrase.py`, rebuilt from the recorded generation; report routing on it, not only on the golden wording.
+- **Sprint 6 (Tasks 31–35) started Nov 20:** Task 35's live revalidation found F38 (an E8 dropped when the model picked the route), F39 (an Astra timeout crashed a run) and F40 (cold-start search timeouts); all three are fixed. After the fixes: adversarial 40/40 blocked, golden escalation recall 1.000, routing 1.000, task success 0.867 ([reports](eval/reports/sprint6-2026-11-20/)).
 - **Waiting for the owner:** [docs/tracker/open-items.yaml](docs/tracker/open-items.yaml) (keys, actions, decisions D1–D11).
 
 ## Course 5 requirements

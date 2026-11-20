@@ -52,7 +52,8 @@ describe("QueueView", () => {
     ]) {
       expect(packet.getByRole("heading", { name: part })).toBeInTheDocument();
     }
-    expect(packet.getByText(/required data is missing and confidence 0\.00 is below 0\.70/)).toBeInTheDocument();
+    expect(packet.getByText(/the sources give different rules/)).toBeInTheDocument();
+    expect(packet.getByText(/required data is missing/)).toBeInTheDocument();
     expect(packet.getByText(/Could not be established: the policy documents are not indexed/)).toBeInTheDocument();
 
     const approve = packet.getByRole("button", { name: "Approve" });

@@ -110,6 +110,10 @@ def _unit(rows: "np.ndarray[Any, np.dtype[np.float64]]") -> "np.ndarray[Any, np.
     return unit
 
 
+class VectorStoreUnavailable(RuntimeError):
+    """The vector database could not be reached; the caller treats it as missing data."""
+
+
 class AstraVectorStore:
     """Astra DB through its Data API (astrapy), one collection for the corpus.
 
@@ -128,7 +132,12 @@ class AstraVectorStore:
         if database is None:  # pragma: no cover - needs an Astra token; external marker
             astrapy: Any = importlib.import_module("astrapy")
             database = astrapy.DataAPIClient(token).get_database(endpoint)
-        if COLLECTION in database.list_collection_names():
+        try:
+            names = database.list_collection_names()  # the first request to Astra
+        except Exception as exc:  # astrapy raises its own timeout and HTTP errors
+            # Review log F39: a TLS handshake that timed out here crashed a whole run.
+            raise VectorStoreUnavailable(f"Astra DB did not answer: {type(exc).__name__}") from exc
+        if COLLECTION in names:
             self._collection = database.get_collection(COLLECTION)
         else:
             info: Any = importlib.import_module("astrapy.info")

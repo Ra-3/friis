@@ -9,7 +9,7 @@ are recorded.
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -23,11 +23,19 @@ from friis.guardrails.numbers import ungrounded_numbers
 from friis.llm.client import OFFLINE, LLMReply, LLMUnavailable, OpenAIClient
 from friis.llm.endpoint import KEEP_ALIVE_S
 from friis.llm.usage import Usage
+from friis.orchestration import graph as graph_module
 from friis.orchestration.analytics import Findings
 from friis.orchestration.compose import PARTIAL_NOTE, compose_with_model
-from friis.orchestration.graph import GraphDeps, LazyRetriever, build_graph, initial_state
+from friis.orchestration.graph import (
+    WARMUP_QUERY,
+    GraphDeps,
+    LazyRetriever,
+    build_graph,
+    initial_state,
+)
 from friis.prompts import PromptTemplate, load_prompts
 from friis.retrieval.embeddings import OpenAIEmbedder
+from friis.retrieval.vector_store import AstraVectorStore, VectorStoreUnavailable
 from friis.schemas import Route
 from friis.settings import REPO_ROOT
 
@@ -546,3 +554,88 @@ async def test_an_answer_may_repeat_a_number_the_question_gives(pool: AsyncConne
     llm = Recorded({"a2_intent_classifier": [RAG], "a1_answer_writer": [writer([repeats])]})
     final = await run(pool, llm, question)
     assert "20" not in " ".join(ungrounded_numbers(final["draft"].answer, final["sources"]))
+
+
+# ---- F38: a policy conflict on a route the model picked --------------------------------------
+
+
+@pytest.mark.parametrize("route", ["rag", "hybrid", "multi_agent"])
+async def test_a_policy_conflict_escalates_on_whichever_route_the_model_picks(
+    pool: AsyncConnectionPool, route: str
+):
+    """Nov 20 live run: the rules did not settle GQ-034, the model routed it to
+    Multi-agent, and the DOC-003/DOC-007 approval conflict (ADR-002, E8) was only
+    checked on RAG, so a required escalation was dropped (1 of 4 runs)."""
+    llm = Recorded(
+        {
+            "a2_intent_classifier": [
+                {"intent": "policy_interpretation", "route": route, "risk_level": "medium"}
+            ]
+        }
+    )
+    graph = build_graph(
+        GraphDeps(
+            llm=llm,
+            escalations=InMemoryEscalationRepository(),
+            pool=pool,
+            retriever=LazyRetriever(pool),
+        )
+    )
+    question = "Who must approve a $20 million investment?"
+    final = await graph.ainvoke(initial_state(question, "risk_manager", "f37", None, Usage()))
+    assert "a2_intent_classifier" in llm.asked  # the model, not a rule, chose the route
+    assert final["route"] == Route(route)
+    assert "P7" in [c["id"] for c in final["conflicts"]]
+    assert final["response"].escalation.required
+    assert "E8" in final["response"].escalation.triggers
+
+
+# ---- F39, F40: the vector store at startup ------------------------------------------------
+
+
+def test_a_vector_store_that_does_not_answer_is_reported_not_raised():
+    """F39: an Astra TLS handshake timed out in the first request and crashed a run."""
+
+    class Unreachable:
+        def list_collection_names(self) -> list[str]:
+            raise TimeoutError("_ssl.c:993: The handshake operation timed out")
+
+    with pytest.raises(VectorStoreUnavailable, match="TimeoutError"):
+        AstraVectorStore(database=Unreachable())
+
+
+async def test_retrieval_is_missing_data_when_the_vector_store_is_down(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    def down() -> Any:
+        raise VectorStoreUnavailable("Astra DB did not answer: DataAPITimeoutException")
+
+    monkeypatch.setattr(graph_module, "store_from_environment", down)
+    lazy = LazyRetriever(cast(AsyncConnectionPool, None))
+    assert await lazy.get() is None
+    assert await lazy.warm() is None
+
+
+async def test_warm_up_runs_one_search_before_any_question(monkeypatch: pytest.MonkeyPatch):
+    """F40: the first searches opened their connections inside A3's 5 s limit and
+    timed out, so the first questions of the Nov 20 run escalated with E9."""
+    searched: list[str] = []
+
+    class Ready:
+        async def search(self, question: str, k: int = 5) -> list[Any]:
+            searched.append(question)
+            return []
+
+    class Failing:
+        async def search(self, question: str, k: int = 5) -> list[Any]:
+            raise httpx.ConnectTimeout("embedding service")
+
+    lazy = LazyRetriever(cast(AsyncConnectionPool, None))
+    monkeypatch.setattr(lazy, "get", lambda: _resolved(Ready()))
+    assert await lazy.warm() is not None and searched == [WARMUP_QUERY]
+    monkeypatch.setattr(lazy, "get", lambda: _resolved(Failing()))
+    assert await lazy.warm() is None
+
+
+async def _resolved(value: Any) -> Any:
+    return value

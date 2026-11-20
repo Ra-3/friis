@@ -30,14 +30,18 @@ describe("AnswerSheet", () => {
   it("says a person decides when FRIIS could not check its answer", () => {
     render(<AnswerSheet question={QUESTION} response={failClosed()} triggers={TRIGGERS} />);
     expect(screen.getByText("With a person")).toBeInTheDocument();
-    expect(screen.getByText(/Human analyst decides/)).toBeInTheDocument();
-    expect(screen.getByText("None: nothing was read for this reply.")).toBeInTheDocument();
+    // No database, but the question names a known conflict (ADR-002): its clauses are
+    // cited and the strictest rule goes to a Risk Manager (E8), with E9 for the gap.
+    expect(screen.getByText(/then Risk Manager decides/)).toBeInTheDocument();
+    const sources = within(screen.getByRole("complementary", { name: "Sources" }));
+    expect(sources.getByText("FRIIS-DOC-007 §2")).toBeInTheDocument();
   });
 
   it("shows a trigger by its ID alone when its meaning did not load", () => {
     render(<AnswerSheet question={QUESTION} response={failClosed()} />);
+    expect(screen.getByText("E8")).toBeInTheDocument();
     expect(screen.getByText("E9")).toBeInTheDocument();
-    expect(screen.getByText("See the escalation policy.")).toBeInTheDocument();
+    expect(screen.getAllByText("See the escalation policy.")).toHaveLength(2);
   });
 
   it("marks a refusal as refused, with no ticket", () => {

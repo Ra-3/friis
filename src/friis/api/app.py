@@ -132,7 +132,7 @@ async def _warm(retriever: LazyRetriever, tracer: Tracer) -> None:
     try:
         with tracer.span("retrieval.warmup", scope="startup") as span:
             span.content["input"] = {"scope": "startup"}
-            built = await retriever.get()
+            built = await retriever.warm()
             span.content["output"] = {"index_ready": built is not None}
     except Exception as exc:  # startup never fails on this; the first question retries
         log.warning("search index not built at startup: %s", type(exc).__name__)

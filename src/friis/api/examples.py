@@ -37,18 +37,30 @@ QUERY_REQUEST = {
 }
 
 NOT_ESTABLISHED = "the policy documents are not indexed; the database is not connected"
-NO_DATABASE_DRAFT = f"Not established: {NOT_ESTABLISHED}.\n{OFFLINE_LABEL}"
+# ADR-002: the question names a known conflict (P1), so its clauses are cited even with
+# no database, and the strictest rule goes to a Risk Manager (E8) as well as E9.
+CONFLICT_P1 = (
+    "The documents give different rules on the single-holding limit (P1): FRIIS-DOC-001 §2,"
+    " FRIIS-DOC-002 §4, FRIIS-DOC-007 §2. The strictest rule applies, and a Risk Manager"
+    " reviews the answer."
+)
+CONFLICT_GOES_TO = "Strictest rule applied and both cited, then Risk Manager"
+NO_DATABASE_DRAFT = f"{CONFLICT_P1}\nNot established: {NOT_ESTABLISHED}.\n{OFFLINE_LABEL}"
 FAIL_CLOSED_RESPONSE: Example = {
-    "answer": f"{NO_DATABASE_DRAFT}\nPassed to Human analyst (E9).",
+    "answer": f"{NO_DATABASE_DRAFT}\nPassed to {CONFLICT_GOES_TO} (E8, E9).",
     "route": "hybrid",
     "risk_level": None,
-    "confidence": 0.0,
-    "citations": [],
+    "confidence": 0.75,
+    "citations": [
+        {"doc": "FRIIS-DOC-001", "section": "2", "page": None},
+        {"doc": "FRIIS-DOC-002", "section": "4", "page": None},
+        {"doc": "FRIIS-DOC-007", "section": "2", "page": None},
+    ],
     "data_provenance": [],
     "escalation": {
         "required": True,
-        "triggers": ["E9"],
-        "assigned_to": "Human analyst",
+        "triggers": ["E8", "E9"],
+        "assigned_to": CONFLICT_GOES_TO,
         "ticket_id": TICKET_ID,
     },
 }
@@ -138,8 +150,8 @@ PENDING_TICKET: Example = {
     "ticket_id": TICKET_ID,
     "created_at": "2026-11-06T09:30:00Z",
     "status": "pending",
-    "triggers": ["E9"],
-    "assigned_to": "Human analyst",
+    "triggers": ["E8", "E9"],
+    "assigned_to": CONFLICT_GOES_TO,
     "context": {
         "question": QUESTION,
         "thread_id": "pm-session-1",
@@ -157,27 +169,33 @@ PENDING_TICKET: Example = {
             "level": None,
             "basis": "not assessed: this answer needed no risk assessment",
         },
-        "confidence": 0.0,
+        "confidence": 0.75,
         "reasoning_trace": [
             {"step": "routed", "route": "hybrid", "risk_level": None, "decided_by": "rule"},
             {"step": "evidence", "agent": "A3", "items": 0},
             {"step": "evidence", "agent": "A4", "items": 0},
             {"step": "evidence", "agent": "A5", "items": 0},
             {"step": "drafted", "attempt": 1},
-            {"step": "verified", "verdict": "pass", "confidence": 0.0},
+            {"step": "verified", "verdict": "pass", "confidence": 0.75},
             {
                 "step": "triggers",
                 "fired": [
                     {
+                        "id": "E8",
+                        "why": "the sources give different rules",
+                        "goes_to": CONFLICT_GOES_TO,
+                        "source": "Master brief",
+                    },
+                    {
                         "id": "E9",
-                        "why": "required data is missing and confidence 0.00 is below 0.70",
+                        "why": "required data is missing",
                         "goes_to": "Human analyst",
                         "source": "Master brief",
-                    }
+                    },
                 ],
             },
         ],
-        "facts": {"confidence": 0.0, "missing_data": True},
+        "facts": {"sources_conflict": True, "confidence": 0.75, "missing_data": True},
         "findings": [],
         "missing": NOT_ESTABLISHED.split("; "),
         "empty_because": {},

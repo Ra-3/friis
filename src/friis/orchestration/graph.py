@@ -77,7 +77,11 @@ from friis.retrieval.embeddings import embedder_from_environment
 from friis.retrieval.query import understand_query
 from friis.retrieval.ranking import grade_retrieval
 from friis.retrieval.search import HybridRetriever, Retrieved, build_index
-from friis.retrieval.vector_store import InMemoryVectorStore, store_from_environment
+from friis.retrieval.vector_store import (
+    InMemoryVectorStore,
+    VectorStoreUnavailable,
+    store_from_environment,
+)
 from friis.schemas import Citation, DataProvenance, Escalation, QueryResponse, RiskLevel, Route
 from friis.tools import TOOLS
 from friis.tools.guarded import call_tool
@@ -93,6 +97,8 @@ _RESTRICTED = re.compile(r"\b(restricted jurisdiction|sanction\w*|aml|kyc|invest
 _REGULATORY_TERMS = "regulatory compliance disclosure sanctions AML investigation reporting"
 INTENTS = {*analytics.INTENT_USE_CASE, "limit_compliance_check"}
 DATA_ROUTES = {Route.SQL, Route.HYBRID, Route.MULTI_AGENT}
+DOCUMENT_ROUTES = {Route.RAG, Route.HYBRID, Route.MULTI_AGENT}
+WARMUP_QUERY = "investment approval thresholds"  # any policy text; its result is unused
 RULE_INTENT = {  # routing rule -> the intent of the use case it stands for
     "limit_check": "limit_compliance_check",
     "explicit_lookup": "structured_lookup",
@@ -193,20 +199,39 @@ class LazyRetriever:
             return self._retriever
         async with self._lock:
             if self._retriever is None:
-                store, embedder = store_from_environment(), embedder_from_environment()
                 try:
+                    # The vector store's first request is made here, off the event loop.
+                    store = await asyncio.to_thread(store_from_environment)
+                    embedder = embedder_from_environment()
                     if isinstance(store, InMemoryVectorStore):
                         if not await build_index(self._pool, store, embedder):
                             log.warning("no document chunks: run python -m friis.retrieval ingest")
                             return None
-                except (psycopg.Error, httpx.HTTPError) as exc:
-                    # The database or the embedding service did not answer: say so, and
-                    # try again on the next question. Questions that need the documents
-                    # go to a person meanwhile (E9); none crashes.
+                except (psycopg.Error, httpx.HTTPError, VectorStoreUnavailable) as exc:
+                    # The database, the vector store or the embedding service did not
+                    # answer: say so, and try again on the next question. Questions that
+                    # need the documents go to a person meanwhile (E9); none crashes.
                     log.warning("retrieval index not built: %s", type(exc).__name__)
                     return None
                 self._retriever = HybridRetriever(self._pool, store, embedder)
         return self._retriever
+
+    async def warm(self, timeout_s: float = 30.0) -> HybridRetriever | None:
+        """Build the index, then run one search before any question is timed.
+
+        The first search opens the connections to the vector store and the embedding
+        service. On the Nov 20 live run that took longer than A3's 5 s limit, so the
+        first questions escalated with E9 (review log F40). None if either fails.
+        """
+        retriever = await self.get()
+        if retriever is None:
+            return None
+        try:
+            await asyncio.wait_for(retriever.search(WARMUP_QUERY, 1), timeout_s)
+        except Exception as exc:  # a startup step: the first question tries again
+            log.warning("warm-up search failed: %s", type(exc).__name__)
+            return None
+        return retriever
 
 
 @dataclass
@@ -437,9 +462,12 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 stated = RiskLevel(tiers[entities.tier].lower())
             elif entities.score is not None and 0 <= entities.score <= 100:
                 stated = analytics.risk_level_of(entities.score)
+            # ADR-002 conflicts apply on every route that answers from the documents.
+            # When the model picks the route, a policy question can arrive on Hybrid or
+            # Multi-agent; checking RAG alone dropped GQ-034's E8 (review log F38).
             conflicts = (
                 [c for c in policy["conflicts"] if re.search(c["topic"], question, re.I)]
-                if route == Route.RAG
+                if route in DOCUMENT_ROUTES
                 else []
             )
             span.attributes |= {
