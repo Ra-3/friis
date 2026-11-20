@@ -7,7 +7,6 @@ technique: >-
   results and every citation against the evidence; the model then judges support,
   completeness and wording claim by claim. Supersedes a1_reflection_critic.
 model_tier: writer
-temperature: 0
 max_output_tokens: 250
 variables: [question, draft, evidence, tool_results, code_checks]
 system: |

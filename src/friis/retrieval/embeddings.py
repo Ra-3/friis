@@ -100,9 +100,14 @@ class OpenAIEmbedder:
                 texts=len(batch),
                 usage_known=False,
             ) as span:
+                span.content["input"] = batch  # the texts embedded (dashboard only)
                 response = self._post({"model": self._send_as, "input": batch})
                 response.raise_for_status()
                 body = response.json()
+                span.content["output"] = {
+                    "vectors": len(body.get("data", [])),
+                    "dimensions": DIMENSIONS,
+                }
                 tokens = body.get("usage", {}).get("prompt_tokens")
                 if tokens is not None:
                     span.attributes.update(

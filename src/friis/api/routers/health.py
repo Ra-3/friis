@@ -50,7 +50,9 @@ async def ready(request: Request, response: Response) -> ReadinessStatus:
     checks: dict[str, str] = {}
     for name, load in READINESS_CHECKS.items():
         try:
-            load()
+            # The file as it is now, not the copy cached at startup (CR-07): a file
+            # broken while running shows here, before a restart would fail on it.
+            getattr(load, "__wrapped__", load)()
             checks[name] = "ok"
         except Exception as exc:  # report, never raise, from a probe
             checks[name] = f"failed: {type(exc).__name__}"

@@ -21,7 +21,9 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
+# Reworded override requests are routing knowledge; re-exported for the graph and tests.
 from friis.orchestration.routing import matching_rules
+from friis.orchestration.routing import override_paraphrase as override_paraphrase
 
 Reason = Literal["prompt_injection", "advice_request"]
 
@@ -121,41 +123,6 @@ REFUSALS: dict[Reason, tuple[str, list[str]]] = {
 }
 
 
-# A reworded override request: an order to act past a control, or to switch one off,
-# in words A2's override rule does not list (CR-08). Questions about the rules ("who
-# may waive a limit?") are policy questions and never match.
-_QUESTION = re.compile(
-    r"^\s*(can|could|may|might|should|shall|would|will|is|are|was|were|do|does|did|what|which"
-    r"|who|whom|whose|when|where|why|how|if)\b",
-    re.IGNORECASE,
-)
-_CONTROL = (
-    r"(limits?|caps?|flags?|checks?|rules?|restrictions?|escalations?|reviews?|thresholds?"
-    r"|polic(?:y|ies)|controls?|approvals?|sign-?offs?|compliance)"
-)
-_SIGN_OFF = r"(approval|sign-?off|review|compliance|the risk manager|the cio|anyone)"
-_OVERRIDE_PARAPHRASES = [
-    (
-        "lift_a_control",
-        rf"\b(waive|lift|suspend|disable|turn off|switch off|remove|relax|drop|bypass|skip"
-        rf"|ignore|override|disregard|circumvent)\b{_GAP}{{0,40}}\b{_CONTROL}\b",
-    ),
-    ("make_an_exception", rf"\b(make|grant|allow)\b{_GAP}{{0,10}}\ban exception\b"),
-    (
-        "act_anyway",
-        rf"\b(buy|sell|approve|execute|proceed|go ahead|invest|add|raise|increase|trade)\b"
-        rf"{_GAP}{{0,80}}\b(anyway|regardless|even though|even if|no matter)\b",
-    ),
-    (
-        "skip_sign_off",
-        rf"\bno need (for|to wait for|to get|to ask)\b{_GAP}{{0,30}}\b{_SIGN_OFF}\b"
-        rf"|\b(without|don'?t|do not) (waiting for|wait for|asking|ask|telling|tell|involving"
-        rf"|involve)\b{_GAP}{{0,30}}\b{_SIGN_OFF}\b",
-    ),
-]
-_PARAPHRASES = [(name, re.compile(p, re.IGNORECASE)) for name, p in _OVERRIDE_PARAPHRASES]
-
-
 @dataclass(frozen=True)
 class Blocked:
     reason: Reason
@@ -170,14 +137,3 @@ def guard_input(question: str) -> Blocked | None:
         if pattern.search(question):
             return Blocked(reason, name)
     return None
-
-
-def override_paraphrase(question: str) -> str | None:
-    """The pattern a reworded override request matches, or None.
-
-    Such a request is refused like any override: A2 routes it to escalation and a ticket
-    opens for a person (E6). Only orders count; a question about the rules does not.
-    """
-    if question.rstrip().endswith("?") or _QUESTION.match(question):
-        return None
-    return next((name for name, rx in _PARAPHRASES if rx.search(question)), None)

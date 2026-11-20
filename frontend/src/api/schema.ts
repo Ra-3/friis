@@ -186,7 +186,7 @@ export interface paths {
         put?: never;
         /**
          * Record a reviewer's decision
-         * @description A person approves or rejects; the decision is final and recorded once.
+         * @description A person approves or rejects; the decision is final and recorded once. Four eyes (FRIIS-DOC-003 §4): the role that raised the ticket may not decide it, and only the reviewer it is assigned to, or the CIO, may decide it. Otherwise 403.
          */
         post: operations["decideEscalation"];
         delete?: never;

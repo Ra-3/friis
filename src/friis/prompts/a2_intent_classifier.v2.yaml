@@ -7,7 +7,6 @@ technique: >-
   can fill its plan template without another call. Rules set a floor: the final
   route is the stricter of the rule and this label.
 model_tier: router
-temperature: 0
 max_output_tokens: 150
 variables: [question, user_role, rule_hints]
 system: |

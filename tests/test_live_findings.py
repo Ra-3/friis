@@ -19,6 +19,7 @@ from friis.agents.budgets import load_budgets
 from friis.escalation.repository import InMemoryEscalationRepository
 from friis.evaluation.__main__ import main as evaluation_main
 from friis.guardrails.input import override_paraphrase
+from friis.guardrails.numbers import ungrounded_numbers
 from friis.llm.client import OFFLINE, LLMReply, LLMUnavailable, OpenAIClient
 from friis.llm.endpoint import KEEP_ALIVE_S
 from friis.llm.usage import Usage
@@ -531,3 +532,17 @@ async def test_live_route_variations_are_settled_by_policy_rules(
     assert final["case"] == case and final["response"].escalation.triggers == triggers
     assert all(phrase in final["response"].answer for phrase in phrases)
     assert final["verdict"] == "pass"
+
+
+# ---- D10: numbers the question gives ----------------------------------------------------
+
+
+async def test_an_answer_may_repeat_a_number_the_question_gives(pool: AsyncConnectionPool):
+    """Owner decision D10 (Nov 20): "a $20 million investment" in the question may be
+    repeated in the answer. A number neither the question nor a source gives is still
+    ungrounded."""
+    question = "Who must approve a $20 million investment?"
+    repeats = {"claim": "A $20 million investment needs approval.", "sources": ["FRIIS-DOC-003 §4"]}
+    llm = Recorded({"a2_intent_classifier": [RAG], "a1_answer_writer": [writer([repeats])]})
+    final = await run(pool, llm, question)
+    assert "20" not in " ".join(ungrounded_numbers(final["draft"].answer, final["sources"]))

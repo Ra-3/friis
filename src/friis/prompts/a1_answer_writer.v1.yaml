@@ -6,7 +6,6 @@ technique: >-
   example shows the citation format, and the output is JSON with one entry per
   claim so reflection can check every claim against its source.
 model_tier: writer
-temperature: 0
 max_output_tokens: 600
 variables: [question, user_role, evidence, tool_results]
 system: |

@@ -75,6 +75,12 @@ class RequestContextMiddleware:
                     await response(scope, receive, send_with_context)
                 finally:
                     span.attributes.update(route=route_template(scope), status=status)
+                    # A question's root carries its text and answer (set by the graph);
+                    # any other request shows what was asked and how it ended.
+                    span.content.setdefault(
+                        "input", {"method": scope.get("method"), "route": route_template(scope)}
+                    )
+                    span.content.setdefault("output", {"status": status})
         finally:
             self.metrics.in_flight.dec()
             current_request_id.reset(request_token)

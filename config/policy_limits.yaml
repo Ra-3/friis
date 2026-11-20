@@ -136,7 +136,8 @@ escalation:
 conflicts:
   - id: P1
     name: Single-holding limit
-    topic: '\bsingle[- ](holding|issuer|asset)\b|\bdiversification (rules?|limits?)\b|\bconcentration limits?\b'
+    # "guidelines", "principles", "requirements": found by the paraphrase set (CR-18).
+    topic: '\bsingle[- ](holding|issuer|asset)\b|\bdiversification (rules?|limits?|guidelines?|principles?|requirements?|policy|policies|standards?)\b|\bconcentration limits?\b'
     sources: [FRIIS-DOC-001 §2, FRIIS-DOC-002 §4, FRIIS-DOC-007 §2]
     escalates: true
     resolution: the strictest rule applies, every source is cited, and E8 escalates

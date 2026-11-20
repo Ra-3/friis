@@ -6,7 +6,6 @@ technique: >-
   request) with role prompting and a constrained JSON output. No chain of thought:
   routing must stay under 0.3 s.
 model_tier: router
-temperature: 0
 max_output_tokens: 120
 variables: [question, user_role]
 system: |

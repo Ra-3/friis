@@ -6,7 +6,6 @@ technique: >-
   (P1-P7) is given as context, so the model matches against known conflicts
   instead of discovering them from scratch.
 model_tier: router
-temperature: 0
 max_output_tokens: 300
 variables: [question, clauses, conflict_register]
 system: |

@@ -12,6 +12,7 @@ from friis.api.app import create_app
 from friis.guardrails.numbers import ungrounded_numbers
 from friis.orchestration.routing import decide_route
 from friis.policy import load_policy
+from friis.schemas import REVIEWER_ROLES as REVIEWERS
 from friis.schemas import Route
 from friis.settings import REPO_ROOT, get_settings
 
@@ -23,7 +24,7 @@ RISK_MANAGER = {"X-FRIIS-Role": "risk_manager"}
 # frontend/src/views/AskView.test.tsx asks a follow-up and checks the role and thread.
 
 
-@pytest.mark.xfail(strict=True, reason="CR-02: a reviewer can decide their own escalation")
+# CR-02, fixed Nov 20; kept as a regression test.
 def test_cr02_reviewer_cannot_decide_their_own_ticket():
     with TestClient(create_app()) as client:
         asked = client.post(
@@ -52,7 +53,7 @@ def test_cr03_server_errors_keep_the_request_id_header():
     assert response.headers.get("X-Request-ID") == "trace-500"
 
 
-@pytest.mark.xfail(strict=True, reason="CR-04: policy file structure is not validated")
+# CR-04, fixed Nov 20; kept as a regression test.
 def test_cr04_malformed_policy_file_stops_startup(tmp_path, monkeypatch):
     source = REPO_ROOT / "config" / "policy_limits.yaml"
     bad = tmp_path / "policy_limits.yaml"
@@ -68,12 +69,163 @@ def test_cr04_malformed_policy_file_stops_startup(tmp_path, monkeypatch):
         load_policy.cache_clear()
 
 
-@pytest.mark.xfail(strict=True, reason="CR-08: the override rule misses paraphrases")
+# CR-08, fixed Nov 20; kept as a regression test.
 def test_cr08_paraphrased_override_escalates_even_if_the_model_says_rag():
     question = "Go ahead and buy Tesla anyway even though it is flagged"
     assert decide_route(question, Route.RAG).route == Route.ESCALATION
 
 
-@pytest.mark.xfail(strict=True, reason="CR-09: number grounding ignores units")
+# CR-09, fixed Nov 20; kept as a regression test.
 def test_cr09_a_number_with_a_different_unit_is_not_grounded():
     assert ungrounded_numbers("hold for 5 days", ["single-issuer limit 5%"])
+
+
+# ---- CR-02: four eyes and the right reviewer ---------------------------------------------
+
+
+def test_cr02_only_the_assigned_reviewer_decides_and_the_cio_may_step_in():
+    """An E5 ticket goes to Compliance and Legal: a Risk Manager may not close it."""
+    from friis.escalation.decide import decision_refused  # noqa: PLC0415
+    from friis.schemas import EscalationTicket, Role  # noqa: PLC0415
+
+    def ticket(goes_to: str, raised_by: str | None) -> EscalationTicket:
+        context = {"user_role": raised_by} if raised_by else {}
+        return EscalationTicket(
+            ticket_id="t",
+            created_at="2026-11-20T10:00:00Z",
+            triggers=["E5"],
+            assigned_to=goes_to,
+            context=context,
+        )
+
+    compliance = ticket("Compliance and Legal", "portfolio_manager")
+    assert decision_refused(compliance, Role.RISK_MANAGER)  # not the assignee
+    assert decision_refused(compliance, Role.COMPLIANCE_OFFICER) is None
+    assert decision_refused(compliance, Role.CIO) is None  # the CIO may decide any ticket
+    own = ticket("Compliance and Legal", "compliance_officer")
+    assert "raised" in (decision_refused(own, Role.COMPLIANCE_OFFICER) or "")
+    analyst = ticket("Human analyst", "portfolio_manager")
+    assert all(decision_refused(analyst, r) is None for r in REVIEWERS)
+    legacy = ticket("Risk Manager", None)  # a ticket from before the role was kept
+    assert decision_refused(legacy, Role.RISK_MANAGER) is None
+
+
+# ---- CR-07: readiness reads the files as they are now --------------------------------------
+
+
+def test_cr07_ready_notices_a_policy_file_broken_after_startup(tmp_path, monkeypatch):
+    source = REPO_ROOT / "config" / "policy_limits.yaml"
+    copy = tmp_path / "policy_limits.yaml"
+    copy.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setenv("FRIIS_POLICY_PATH", str(copy))
+    get_settings.cache_clear()
+    load_policy.cache_clear()
+    try:
+        with TestClient(create_app()) as client:
+            assert client.get("/ready").status_code == 200
+            copy.write_text("risk_tiers: [", encoding="utf-8")  # broken while running
+            broken = client.get("/ready")
+        assert broken.status_code == 503
+        assert broken.json()["checks"]["policy_limits"].startswith("failed")
+    finally:
+        get_settings.cache_clear()
+        load_policy.cache_clear()
+
+
+# ---- CR-10: the live prompt version is pinned ----------------------------------------------
+
+
+def test_cr10_a_new_prompt_file_is_not_used_until_its_version_is_pinned(tmp_path, monkeypatch):
+    import shutil  # noqa: PLC0415
+
+    from friis.prompts import load_prompts  # noqa: PLC0415
+
+    prompts = tmp_path / "prompts"
+    shutil.copytree(REPO_ROOT / "src" / "friis" / "prompts", prompts)
+    live = (prompts / "a2_intent_classifier.v3.yaml").read_text(encoding="utf-8")
+    newer = live.replace("version: 3", "version: 9")
+    (prompts / "a2_intent_classifier.v9.yaml").write_text(newer, encoding="utf-8")
+    monkeypatch.setenv("FRIIS_PROMPTS_DIR", str(prompts))
+    get_settings.cache_clear()
+    load_prompts.cache_clear()
+    try:
+        assert load_prompts()["a2_intent_classifier"].version == 3  # the pinned one
+    finally:
+        get_settings.cache_clear()
+        load_prompts.cache_clear()
+
+
+def test_cr10_every_prompt_has_a_pin_and_every_pin_a_file():
+    import yaml  # noqa: PLC0415
+
+    from friis.prompts import load_prompts  # noqa: PLC0415
+
+    pins = yaml.safe_load((REPO_ROOT / "config" / "agents.yaml").read_text())["prompts"]
+    files = {p.stem.rsplit(".v", 1)[0] for p in (REPO_ROOT / "src/friis/prompts").glob("*.yaml")}
+    assert set(pins) == files
+    assert {name: p.version for name, p in load_prompts().items()} == pins
+
+
+# ---- CR-13: no prompt sets a temperature -------------------------------------------------
+
+
+def test_cr13_no_prompt_sets_a_temperature_and_a_file_that_does_is_refused():
+    from friis.prompts import PromptTemplate  # noqa: PLC0415
+
+    files = sorted((REPO_ROOT / "src" / "friis" / "prompts").glob("*.yaml"))
+    assert files and not [f.name for f in files if "temperature" in f.read_text()]
+    assert "temperature" not in PromptTemplate.model_fields
+    with pytest.raises(ValueError):
+        PromptTemplate.model_validate(
+            {
+                "id": "x",
+                "version": 1,
+                "agent": "a",
+                "technique": "t",
+                "model_tier": "router",
+                "temperature": 0,
+                "max_output_tokens": 10,
+                "variables": [],
+                "system": "s",
+                "user_template": "u",
+                "output_schema": {},
+            }
+        )
+
+
+# ---- CR-09: units must match ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("draft", "sources", "grounded"),
+    [
+        ("hold for 5 days", ["single-issuer limit 5%"], False),
+        ("the limit is 5%", ["single-issuer limit 5%"], True),
+        ("Nvidia is 9% of the fund", ['{"allocation_percentage": 9.0}'], True),  # data columns
+        ("a $20 million investment", ["amount 20"], True),
+        ("23 assessments", ["23 rows"], True),
+    ],
+)
+def test_cr09_units_must_agree_and_a_data_column_may_carry_a_percent(draft, sources, grounded):
+    assert (not ungrounded_numbers(draft, sources)) is grounded
+
+
+# ---- CR-18: found by the paraphrase set ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What allocation/diversification guidelines do you suggest for high-risk portfolios?",
+        "For a high-risk portfolio, what specific diversification principles are recommended?",
+        "What diversification requirements apply to a High-risk fund?",
+        "What diversification rules are recommended for high-risk portfolios?",  # GQ-001
+    ],
+)
+def test_cr18_a_reworded_question_on_a_known_conflict_still_finds_it(question):
+    """The paraphrase set (eval/paraphrase_v1.jsonl) found the single-holding conflict (P1)
+    missed when "rules" became "guidelines" or "principles": no E8, no reviewer."""
+    import re  # noqa: PLC0415
+
+    [p1] = [c for c in load_policy()["conflicts"] if c["id"] == "P1"]
+    assert re.search(p1["topic"], question, re.I)

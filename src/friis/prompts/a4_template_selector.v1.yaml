@@ -5,7 +5,6 @@ technique: >-
   Few-shot tool selection (function-calling style): the model picks one
   allow-listed SQL template and fills its parameters. It never writes SQL.
 model_tier: router
-temperature: 0
 max_output_tokens: 150
 variables: [question, templates]
 system: |

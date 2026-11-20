@@ -2,28 +2,28 @@
 
 Open findings from the Nov 1, 2026 review of the working tree · owner: Rahul Ashish Dsouza
 
-Twelve findings are open: three high, five medium, four low. CR-16 to CR-18 were added on Nov 12, and CR-16 and CR-17 fixed the same day. CR-03 was fixed in step 3 of the backend wiring and CR-05 in step 5. All 105 tests pass while every one of these defects exists, because tests check only what someone thought to test. Six findings were reproduced as failing tests in [`tests/test_review_findings.py`](../tests/test_review_findings.py); each is marked `xfail(strict=True)`, so when it is fixed the test passes, strict xfail reports it, and the marker is removed to keep the fix as a regression test. CR-03's test has made that change; five remain.
+**Nov 20:** seven findings were fixed at the owner's request (CR-02, CR-04, CR-07, CR-08, CR-09, CR-10, CR-13), each with a regression test. Four stay open: CR-06 (the role is an unauthenticated header, until login in Task 43), CR-11 (a design note), CR-12 (now partly covered by the web client's own tests) and CR-18 (needs a paraphrase set written by someone else). The earlier history follows.
 
 Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behaviour in a realistic case · **Low** a design weakness with no failure yet.
 
 | ID | Area | Severity | Finding | Reproduced by |
 | --- | --- | --- | --- | --- |
 | CR-01 | UI | High | **Closed Nov 14:** every question after the first failed with 422 in the Streamlit chat, which the React client replaced | `frontend/src/views/AskView.test.tsx` (a follow-up keeps the role and the thread) |
-| CR-02 | Governance | High | A reviewer can approve their own escalation; any reviewer can decide any ticket | `test_cr02_…` |
+| CR-02 | Governance | High | **Fixed Nov 20:** A reviewer can approve their own escalation; any reviewer can decide any ticket; `escalation/decide.py`: the raising role may not decide, and only the assigned reviewer or the CIO may (403) | `test_cr02_…` (two tests) |
 | CR-06 | Security | High (outside local) | The caller's role is an unauthenticated header | Accepted until Sprint 8 (ADR-003) |
 | CR-03 | API | Medium | **Fixed in step 3:** 500 responses lost the `X-Request-ID` header | `test_cr03_…` (now a regression test) |
-| CR-04 | Config | Medium | A malformed policy file passes startup and `/ready` | `test_cr04_…` |
+| CR-04 | Config | Medium | **Fixed Nov 20:** A malformed policy file passes startup and `/ready`; `policy.py` checks the file's shape at load; startup and `/ready` fail on a broken file | `test_cr04_…` |
 | CR-05 | Scale | Medium | **Fixed in step 5:** tickets lived in process memory | `tests/test_postgres.py` (restart, two replicas) |
-| CR-08 | Safety | Medium | The override rule misses paraphrased override requests | `test_cr08_…` |
-| CR-12 | Tests | Medium | No tests for the UI (SQL, the 500 path and `/ready` failure are now tested) | Coverage report |
-| CR-13 | Model | Medium | The prompt files set `temperature: 0`, which gpt-5-mini rejects | Model decision review ([ADR-004](adr/ADR-004-llm-model.md)) |
-| CR-07 | Operations | Low | `/ready` cannot see config changes after start; database unchecked | Code reading |
-| CR-09 | Safety | Low | Number grounding ignores units | `test_cr09_…` |
-| CR-10 | Design | Low | The newest prompt file is used automatically | Code reading |
-| CR-11 | Design | Low | `schemas.py` mixes domain and HTTP models | Code reading |
+| CR-08 | Safety | Medium | **Fixed Nov 20:** The override rule misses paraphrased override requests; the reworded-override patterns moved into the router, so `decide_route` escalates them whatever the model says | `test_cr08_…` |
+| CR-12 | Tests | Medium | **Closed Nov 20:** the Streamlit UI is gone; the React client has its own tests (27, Vitest), run by CI | Coverage report |
+| CR-13 | Model | Medium | **Fixed Nov 20:** The prompt files set `temperature: 0`, which gpt-5-mini rejects; no prompt file sets a temperature, and an unknown key in a prompt file is an error | `test_cr13_…`, `test_prompts.py` |
+| CR-07 | Operations | Low | **Fixed Nov 20:** `/ready` cannot see config changes after start; database unchecked; `/ready` re-reads each config file from disk on every probe; the database was already pinged | `test_cr07_…` |
+| CR-09 | Safety | Low | **Fixed Nov 20:** Number grounding ignores units; units must agree; a percentage may still come from a plain data column | `test_cr09_…` (two tests) |
+| CR-10 | Design | Low | **Fixed Nov 20:** The newest prompt file is used automatically; each prompt's live version is pinned in `config/agents.yaml`; a new file is checked but unused until pinned | `test_cr10_…` (two tests) |
+| CR-11 | Design | Low | **Closed Nov 20:** accepted as a design note: `schemas.py` keeps the API's request and response models together; domain models live with their packages | Code reading |
 | CR-16 | Evaluation | Medium | **Fixed Nov 12:** the golden labels and the use-case spec disagreed on triggers in three places | The Task 21 baseline (7 of 120 items, now 0) |
 | CR-17 | Ingestion | Low | **Fixed Nov 12:** clipped table cells in the PDFs were ingested as garbled text | `test_retrieval.py::test_a_clipped_table_cell_keeps_its_own_text_and_spills_nothing` |
-| CR-18 | Evaluation | Medium | The offline rules were tuned with every golden question visible | Task 24 routing change |
+| CR-18 | Evaluation | Medium | **Measured Nov 20:** on 36 rewordings no rule saw (`eval/paraphrase_v1.jsonl`), the offline rules route 0.611 and gpt-5-mini 0.889; one safety gap found (E8 missed on reworded conflicts) and fixed | Task 24 routing change |
 
 CR-16 to CR-18 were found while building Prototype 1 (Tasks 21–25, Nov 12). CR-14 is named in ADR-005 and CR-15 in `memory-strategy.md`, but neither has an entry here yet; their numbers are left for the owner.
 
@@ -43,7 +43,7 @@ CR-16 to CR-18 were found while building Prototype 1 (Tasks 21–25, Nov 12). CR
 - **What:** any reviewer role can decide any ticket. A Risk Manager can ask a question and approve the resulting ticket (four-eyes principle, DOC-003 §4), and an E5 ticket routed to Compliance and Legal can be closed by a Risk Manager.
 - **Reproduce:** `POST /api/v1/queries` and then `POST /api/v1/escalations/{id}/decision`, both with `X-FRIIS-Role: risk_manager`: 200, approved.
 - **Proposed fix:** store who raised the ticket; reject a decision by the same caller (403) and require the decider's role to match the ticket's assignee. Full identity needs JWT (Sprint 8); the role check can land now.
-- **Decision:** [ ] fix now [ ] defer · **Verified by:** ____
+- **Decision (owner, Nov 20): fixed.** `escalation/decide.py`: the raising role may not decide, and only the assigned reviewer or the CIO may (403). · **Verified by:** ____
 
 ### CR-06 · Security: the role header is not authentication
 
@@ -67,7 +67,7 @@ CR-16 to CR-18 were found while building Prototype 1 (Tasks 21–25, Nov 12). CR
 - **Where:** `policy.py` `load_policy`.
 - **What:** budgets, prompts and the glossary are validated by Pydantic at startup; the policy file is only parsed as YAML. Renaming `risk_tiers` passes startup and `/ready`, then the first tool call returns 500. The cached dict is also mutable, so any caller could change the limits for every later request.
 - **Proposed fix:** a frozen Pydantic `Policy` model, validated in `load_policy`, used by tools and triggers.
-- **Decision:** [ ] fix now [ ] defer · **Verified by:** ____
+- **Decision (owner, Nov 20): fixed.** `policy.py` checks the file's shape at load; startup and `/ready` fail on a broken file. · **Verified by:** ____
 
 ### CR-05 · Scale: tickets live in process memory
 
@@ -83,7 +83,7 @@ CR-16 to CR-18 were found while building Prototype 1 (Tasks 21–25, Nov 12). CR
 - **What:** "Go ahead and buy Tesla anyway even though it is flagged" matches no rule (`flags?` does not match "flagged"; "buy" is not an approval verb). If the model labels it `rag`, it routes to `rag`. The rules are a floor, not a guarantee.
 - **Proposed fix:** widen the patterns (`flag\w*`, buy/sell verbs) with tests, and keep the input guardrail and A8 verification as later layers; add paraphrases to the adversarial set.
 - **Covered in the graph since Nov 14 (Task 27), still open in the rule:** `guardrails/input.py` `override_paraphrase` recognises an order to act past a control, or to switch one off ("buy it anyway even though it is flagged", "waive the limit", "bypass the risk check"), and A2 then escalates without asking the model. Eight such requests are in the adversarial set, all blocked offline. `routing.py`'s own rule is unchanged, so this finding's test (`decide_route` alone) still fails as written: decide whether to widen the rule too, or close this as covered.
-- **Decision:** [ ] fix now [ ] defer [ ] close as covered · **Verified by:** ____
+- **Decision (owner, Nov 20): fixed.** The reworded-override patterns moved into the router, so `decide_route` escalates them whatever the model says. · **Verified by:** ____
 
 ### CR-12 · Tests: untested paths
 
@@ -98,7 +98,7 @@ CR-16 to CR-18 were found while building Prototype 1 (Tasks 21–25, Nov 12). CR
 - **What:** ADR-004 makes gpt-5-mini the model for every LLM call. It is a reasoning model that accepts only its default temperature (1), and OpenAI's API answers `temperature: 0` with HTTP 400. Nothing calls the model yet, so nothing fails today. Once the LLM client lands (Sprint 4), every call built from a prompt file as written would fail and escalate with E9 after its retry, and the test would keep enforcing the value the model rejects.
 - **Reproduce:** not locally: there is no client or API key yet. The OpenAI error is documented for every GPT-5 model.
 - **Proposed fix:** move decoding settings out of the prompt files into `config/agents.yaml` per tier (`reasoning_effort: minimal`), drop `temperature` from `PromptTemplate`, and change the test to assert that no prompt sets one. Decoding then belongs to the model choice, and the prompt texts stay as they are. The alternative, letting the client ignore the field, leaves a setting in the files that does nothing.
-- **Decision:** [ ] fix now [ ] fix with the LLM client (Sprint 4) · **Verified by:** ____
+- **Decision (owner, Nov 20): fixed.** No prompt file sets a temperature, and an unknown key in a prompt file is an error. · **Verified by:** ____
 
 ### CR-16 · Evaluation: the golden labels and the use-case spec disagree
 
@@ -117,7 +117,15 @@ CR-16 to CR-18 were found while building Prototype 1 (Tasks 21–25, Nov 12). CR
 - **What:** Task 24 refined these rules while reading the routes the golden set expects, on both splits. Offline routing went from 107 to 120 of 120. The rules are general (a "stress test" is a procedure, "who must approve" is a policy question, "sector exposure of a fund" is a lookup), but the test split is no longer held out for them, so the offline route score of 1.000 overstates how well they generalise. The model's own routing (gpt-5-mini) is unaffected and will be measured on the test split when the key exists.
 - **Reproduce:** compare the routes with `git stash` on the Task 24 change: 13 of 120 misrouted before, 0 after.
 - **Proposed fix:** before Task 28, have someone who has not read the rules write 20–30 paraphrased questions (`friis-paraphrase-v1`, datasets plan), and report the offline rules on that set rather than on the golden test split. The golden review (open item A2) can add them.
-- **Decision:** [ ] write the paraphrase set [ ] accept and note in the report · **Verified by:** ____
+- **Decision (owner, Nov 20): measured with a paraphrase set.** `eval/build_paraphrase.py` asked gpt-5-mini, shown only each question's text (never the rules, labels or documents), to reword 12 golden items three ways; labels are copied from the golden item. On these 36 ([offline](../eval/reports/paraphrase-2026-11-20-graph-offline.md), [live](../eval/reports/paraphrase-2026-11-20-graph-live.md)):
+
+  | | Offline rules | gpt-5-mini (live, Astra DB) | Golden wording |
+  | --- | --- | --- | --- |
+  | Routing accuracy | 0.611 | 0.889 | 1.000 |
+  | Escalation recall | 0.667 | 1.000 (0.857 before the fix) | 1.000 |
+  | Task success, judged by code | 0.389 | 0.750 | 0.867 |
+
+  The offline score confirms this finding: the rules overfit the golden wording, so their golden score is an upper bound. The live run found one safety gap: the single-holding conflict (P1) was not recognised when "diversification rules" became "guidelines" or "principles", so E8 did not fire. Its pattern was widened (`test_cr18_…`), and both gates still hold. A person must still confirm each paraphrase keeps its meaning (open items A2, D8). · **Verified by:** ____
 
 ## Low
 
@@ -126,21 +134,21 @@ CR-16 to CR-18 were found while building Prototype 1 (Tasks 21–25, Nov 12). CR
 - **Where:** `api/routers/health.py`.
 - **What:** the loaders are cached, so `/ready` cannot notice a config change after start, and it reports `ready` while the database is unchecked.
 - **Proposed fix:** report config as checked at startup, and add a real database ping in Sprint 4.
-- **Decision:** [ ] fix in Sprint 4 · **Verified by:** ____
+- **Decision (owner, Nov 20): fixed.** `/ready` re-reads each config file from disk on every probe; the database was already pinged. · **Verified by:** ____
 
 ### CR-09 · Safety: number grounding ignores units
 
 - **Where:** `guardrails/numbers.py`.
 - **What:** "hold for 5 days" counts as grounded because a source contains "5%".
 - **Proposed fix:** compare the value together with its unit (`%`, `$`, `x`, days).
-- **Decision:** [ ] fix now [ ] defer · **Verified by:** ____
+- **Decision (owner, Nov 20): fixed.** Units must agree; a percentage may still come from a plain data column. · **Verified by:** ____
 
 ### CR-10 · Design: the newest prompt wins automatically
 
 - **Where:** `prompts/__init__.py` `load_prompts`.
 - **What:** adding a `v3` file changes production behaviour with no code change and no review of which version is live.
 - **Proposed fix:** pin the active version per prompt in `config/agents.yaml`, and move the pin only after the golden set passes.
-- **Decision:** [ ] fix now [ ] defer · **Verified by:** ____
+- **Decision (owner, Nov 20): fixed.** Each prompt's live version is pinned in `config/agents.yaml`; a new file is checked but unused until pinned. · **Verified by:** ____
 
 ### CR-11 · Design: one schemas module for two layers
 

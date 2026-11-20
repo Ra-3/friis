@@ -6,13 +6,19 @@ FRIIS sends request steps, tool attempts, model generations and embedding batche
 
 | Where | Input | Output |
 | --- | --- | --- |
-| The trace (`http`) | The question and the caller's role | The whole response: answer, route, citations, escalation |
-| Each model call (`llm.complete`, a generation) | The system prompt and the rendered user prompt | The model's parsed JSON reply |
-| `graph.guard` | The question | — |
-| `graph.retrieve` | — | Each retrieved clause: citation, chunk ID, text |
-| `graph.query_data` | — | The rows each template returned (first 10) |
-| `graph.draft` | — | The drafted answer |
-| `graph.triggers` | — | Each trigger that fired and who it goes to |
+| The trace (`http`) | The question and the caller's role; for other requests, the method and route | The whole response (answer, route, citations, escalation); for other requests, the status |
+| `graph.guard` | The question | Passed, or refused with its reason and rule |
+| `graph.classify` | The question and role | Route, intent, use case, who decided, rules matched, entities, known conflicts |
+| `graph.retrieve` | The question and route | Each clause found: citation, chunk ID, text |
+| `graph.query_data` | The use case and each query's template and parameters | The rows each template returned (first 10) |
+| `graph.assess` / `graph.comply` | The use case and rows read | Findings with their sources, risk level, escalation facts; flags and regulatory clauses |
+| `graph.draft` | Route, attempt, clauses, findings, conflicts | The drafted answer |
+| `graph.verify` | The draft it checked: answer, claims with sources, writer | Verdict, confidence, the check's findings (ungrounded numbers, forbidden wording, unsupported claims), claims supported of total |
+| `graph.triggers` / `graph.escalate` | The facts evaluated; the triggers and assignee | Each trigger that fired; the ticket ID |
+| `llm.complete` (generation) | The system prompt and the rendered user prompt | The model's parsed JSON reply |
+| `tool.*` | What the tool was asked (query, template, parameters) | ok with a short result, or the error |
+| `embedding.batch` | The texts embedded | Vectors returned and their size |
+| `retrieval.warmup` | Startup | Whether the index is ready |
 
 Each field is cut at 20,000 characters. The text never goes to the local JSON log. Turn it off (`FRIIS_TRACE_CONTENT=0`) anywhere the data might be real.
 

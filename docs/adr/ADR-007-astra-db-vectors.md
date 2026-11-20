@@ -27,3 +27,8 @@ The Course 5 notes require **Astra DB** as the vector database and **text-embedd
 - **Vectors don't branch with Neon.** A Neon branch shares the `production` collection unless ingestion writes a branch-specific `corpus_version`.
 - **Keys:** the owner provides an Astra token and an OpenAI key (or Neon's AI Gateway) when the evaluation runs live. Until then, ingestion and retrieval are tested with recorded embeddings.
 - **Course 5 compliance:** Astra DB as the vector database and text-embedding-3-small as the embedding model, as required. The hybrid, corrective and agentic (query rewrite) retrieval steps are unchanged.
+
+## Update, Nov 20, 2026: in use
+
+The owner's database `FRIIS_SLO` (us-east-2, the same region as the model) holds collection `friis_chunks`: 1536 dimensions, cosine, 374 vectors from text-embedding-3-small, written by `python -m friis.retrieval ingest`. FRIIS creates the collection on first use and writes in batches of 50. Astra reports cosine similarity rescaled to 0–1; FRIIS converts it back, so rankings match the in-memory store. A search costs one request; the vectors MMR compares are fetched with it, and keyword-only candidates' vectors in one more request. Retrieval on the golden set through Astra: policy recall 0.796, context precision 0.211 ([report](../../eval/reports/retrieval-2026-11-20_123149.md)).
+

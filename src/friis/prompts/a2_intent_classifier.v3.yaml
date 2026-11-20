@@ -9,7 +9,6 @@ technique: >-
   who may approve something is a question, not a request to approve it: the first
   live run labelled such a question "escalation" and FRIIS refused it.
 model_tier: router
-temperature: 0
 max_output_tokens: 150
 variables: [question, user_role, rule_hints]
 system: |

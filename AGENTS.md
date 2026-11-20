@@ -10,6 +10,9 @@ This section and the README's Status table are the shared record of progress; up
 - **Measured, not at target:** Task 28 task success is 0.867 against 0.90 (code judged; independent judge pending). The Nov 15 [acceptance run](eval/reports/audit-2026-11-15/live-repeatability-acceptance-all.md) produced identical text and factual fields for all 120 questions across three uncached repetitions.
 - **Task 29 meets the warm local-run target:** P95 2.103 s single route / 1.496 s multi-agent, four concurrent questions, GPT-5 Mini on Azure East US 2 from the owner's laptop and local PostgreSQL. Deployment/cold-start latency remains unverified. See [eval/README.md](eval/README.md) and review-log F31–F36.
 - **Next: deployment** (Task 56). The image, the workflows and the guide are written and nothing is deployed: [ADR-009](docs/adr/ADR-009-deployment-and-vendor-neutrality.md), [deploy/README.md](deploy/README.md).
+- **Nov 20:** review findings CR-02, 04, 07, 08, 09, 10, 13 fixed; decisions D6, D10, D11 taken; prompt versions are pinned in `config/agents.yaml` (`prompts:`), so a new prompt file needs its pin moved.
+- **Nov 20, Astra DB live:** collection `friis_chunks` holds the 374 vectors; with `ASTRA_DB_*` set the API searches Astra (one request per search, MMR's vectors fetched in one more). Tavily key works; web search stays off (D6).
+- **Paraphrase set** (`eval/paraphrase_v1.jsonl`, CR-18): 36 rewordings from `eval/build_paraphrase.py`, rebuilt from the recorded generation; report routing on it, not only on the golden wording.
 - **Waiting for the owner:** [docs/tracker/open-items.yaml](docs/tracker/open-items.yaml) (keys, actions, decisions D1–D11).
 
 ## Course 5 requirements
@@ -70,7 +73,7 @@ Check tool docstrings as each tool is built.
   - open review findings are in [docs/review-log.md](docs/review-log.md).
 - **Commits:** ask the owner before each commit and push. They approve each batch.
 - **Review findings (CR-xx):** record and reproduce them; the owner decides and makes the fixes.
-- **Keys:** the model key (Azure OpenAI) and the Langfuse keys (Langfuse Cloud, since Nov 15) exist; the Astra DB and Tavily keys do not yet.
+- **Keys:** the model key (Azure OpenAI), Langfuse (since Nov 15), Astra DB and Tavily (since Nov 20) all exist.
   - Nothing may need a key to start or to pass its tests: `tests/test_external_services.py` checks this and blocks any outbound call.
   - Its live tests (`external` marker) run only with `FRIIS_RUN_EXTERNAL=1`.
 - **Evaluation datasets:** build them when the owner asks; the plan is in [docs/evaluation-datasets-plan.md](docs/evaluation-datasets-plan.md).

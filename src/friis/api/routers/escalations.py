@@ -3,11 +3,12 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 
 from friis.api import examples
 from friis.api.deps import Escalations, ReviewerRole
 from friis.api.errors import PROBLEM_RESPONSE
+from friis.escalation.decide import decision_refused
 from friis.schemas import Decision, DecisionRequest, EscalationTicket, TicketStatus
 
 router = APIRouter(
@@ -51,7 +52,11 @@ async def get_escalation(ticket_id: str, repo: Escalations, _: ReviewerRole) -> 
     "/{ticket_id}/decision",
     operation_id="decideEscalation",
     summary="Record a reviewer's decision",
-    description="A person approves or rejects; the decision is final and recorded once.",
+    description=(
+        "A person approves or rejects; the decision is final and recorded once. Four eyes "
+        "(FRIIS-DOC-003 §4): the role that raised the ticket may not decide it, and only "
+        "the reviewer it is assigned to, or the CIO, may decide it. Otherwise 403."
+    ),
     responses={**examples.DECISION_RESPONSES, 404: PROBLEM_RESPONSE, 409: PROBLEM_RESPONSE},
 )
 async def decide_escalation(
@@ -60,6 +65,9 @@ async def decide_escalation(
     repo: Escalations,
     role: ReviewerRole,
 ) -> EscalationTicket:
+    refused = decision_refused(await repo.get(ticket_id), role)
+    if refused:
+        raise HTTPException(403, refused)
     decision = Decision(
         outcome=body.outcome, note=body.note, decided_by=role, decided_at=datetime.now(UTC)
     )

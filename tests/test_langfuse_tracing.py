@@ -420,3 +420,82 @@ def test_a_refused_question_shows_its_refusal_on_the_trace(monkeypatch: pytest.M
         )
     [http] = [o for o in client.observations if o.name == "http" and o.trace_id == "trace-of-r-10"]
     assert http.updates["output"]["route"] == "refused"
+
+
+# ---- Every step shows what it read and what it produced (FRIIS_TRACE_CONTENT) ------------
+
+
+def _traced_run(database: str, question: str, request_id: str) -> dict[str, list[dict[str, Any]]]:
+    """One question through the API on a real database; each step's updates by name."""
+    client = FakeLangfuse()
+    observer = LangfuseObserver(client, capture_content=True)
+    settings = Settings(_env_file=None, ticket_store="postgres", database_url=database)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(app_module, "observer_from_environment", lambda: observer)
+        with TestClient(create_app(settings)) as api:
+            api.post(
+                "/api/v1/queries", json={"question": question}, headers={"X-Request-ID": request_id}
+            )
+    steps: dict[str, list[dict[str, Any]]] = {}
+    for o in client.observations:
+        if o.trace_id == f"trace-of-{request_id}":
+            steps.setdefault(o.name, []).append(o.updates)
+    return steps
+
+
+def test_verify_shows_the_draft_it_checked_and_its_structured_result(finance_database: str):
+    steps = _traced_run(
+        finance_database, "Is the Global Growth Fund within its concentration limits?", "r-v1"
+    )
+    [verify] = steps["graph.verify"]
+    assert verify["input"]["answer"] and isinstance(verify["input"]["claims"], list)
+    result = verify["output"]
+    assert result["verdict"] in ("pass", "fixable", "escalate")
+    assert 0.0 <= result["confidence"] <= 1.0
+    assert set(result["check"]) == {"ungrounded", "forbidden", "unsupported"}
+    assert result["claims_supported"] <= result["claims_total"]
+    # The metadata it already had is still sent beside the content.
+    assert verify["metadata"]["verdict"] == result["verdict"]
+
+
+def test_with_content_on_no_step_of_a_question_is_left_empty(finance_database: str):
+    """Found Nov 20: nine kinds of step sent neither input nor output, so the dashboard
+    showed "undefined" for them."""
+    question = "Is the Global Growth Fund within its concentration limits?"
+    steps = _traced_run(finance_database, question, "r-v2")
+    expected = {
+        "http",
+        "graph.guard",
+        "graph.classify",
+        "graph.retrieve",
+        "graph.query_data",
+        "graph.assess",
+        "graph.draft",
+        "graph.verify",
+        "graph.triggers",
+        "graph.escalate",
+        "tool.hybrid_search",
+        "tool.sql_query",
+    }
+    assert expected <= set(steps)
+    empty = [
+        name
+        for name, runs in steps.items()
+        for run in runs
+        if "input" not in run or "output" not in run
+    ]
+    assert empty == []
+
+
+def test_content_off_still_sends_no_text_from_any_step(finance_database: str, monkeypatch):
+    client = FakeLangfuse()
+    observer = LangfuseObserver(client, capture_content=False)
+    monkeypatch.setattr(app_module, "observer_from_environment", lambda: observer)
+    settings = Settings(_env_file=None, ticket_store="postgres", database_url=finance_database)
+    with TestClient(create_app(settings)) as api:
+        api.post(
+            "/api/v1/queries", json={"question": "Is the Global Growth Fund within its limits?"}
+        )
+    assert not [
+        o.name for o in client.observations if "input" in o.updates or "output" in o.updates
+    ]

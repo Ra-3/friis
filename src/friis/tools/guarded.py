@@ -16,6 +16,7 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
 import psycopg
@@ -52,6 +53,7 @@ async def call_tool[T](
     timeout_s: float = 5.0,
     retries: int = 1,
     metrics: Metrics | None = None,
+    inputs: Any = None,
 ) -> ToolOutcome[T]:
     started = time.perf_counter()
     error, outcome = "", "error"
@@ -59,8 +61,16 @@ async def call_tool[T](
         try:
             with child_span(
                 f"tool.{tool}", observation_type="tool", attempt=attempt, timeout_s=timeout_s
-            ):
-                value = await asyncio.wait_for(call(), timeout_s)
+            ) as span:
+                # What the tool was asked and what it gave (dashboard only, with
+                # FRIIS_TRACE_CONTENT); a failed attempt says how it failed.
+                span.content["input"] = {"tool": tool} if inputs is None else inputs
+                try:
+                    value = await asyncio.wait_for(call(), timeout_s)
+                except BaseException as exc:
+                    span.content["output"] = {"ok": False, "error": type(exc).__name__}
+                    raise
+                span.content["output"] = {"ok": True, "result": _summary(value)}
         except TimeoutError:
             error, outcome = f"timed out after {timeout_s:g} s", "timeout"
         except TRANSIENT as exc:
@@ -77,3 +87,14 @@ async def call_tool[T](
     if metrics:
         metrics.tool_calls.labels(tool, outcome).inc()
     return ToolOutcome(tool, False, None, error, attempt, (time.perf_counter() - started) * 1000)
+
+
+def _summary(value: Any) -> Any:
+    """A tool's result, short enough to read in a trace: rows and lists are counted."""
+    rows = getattr(value, "rows", None)
+    if isinstance(rows, list):
+        return {"table": getattr(value, "table", None), "rows": len(rows), "first_rows": rows[:5]}
+    if isinstance(value, list):
+        first = [getattr(v, "citation", None) or getattr(v, "title", None) or v for v in value[:5]]
+        return {"items": len(value), "first": first}
+    return value

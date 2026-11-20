@@ -12,6 +12,16 @@
 # Both LLM tiers call OpenAI gpt-5-mini (ADR-004), so a tier sets the caps, not
 # the model. On gpt-5-mini, max_output_tokens also counts its reasoning tokens.
 
+# The live version of each prompt (CR-10). A new <id>.v<n>.yaml file is checked at
+# startup but not used until its version is pinned here, after the golden set passes.
+prompts:
+  a1_answer_writer: 2
+  a2_intent_classifier: 3
+  a3_query_rewriter: 1
+  a4_template_selector: 1
+  a6_compliance_check: 1
+  a8_answer_verifier: 1
+
 graph:
   recursion_limit: 13          # LangGraph super-steps per run (longest path is 12, guard first)
   max_llm_calls: 8             # across all agents, per query

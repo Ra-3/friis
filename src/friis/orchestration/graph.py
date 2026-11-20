@@ -234,7 +234,10 @@ class GraphDeps:
         """The assets FRIIS holds, read once per process (one round trip)."""
         if self._asset_names is None and self.pool is not None:
             outcome = await call_tool(
-                "sql_query", lambda: self._query("asset_names", {}), timeout_s=self.tool_timeout_s
+                "sql_query",
+                lambda: self._query("asset_names", {}),
+                timeout_s=self.tool_timeout_s,
+                inputs={"template": "asset_names", "params": {}},
             )
             if outcome.ok and outcome.value is not None:
                 self._asset_names = [r["asset_name"] for r in outcome.value.rows]
@@ -336,6 +339,11 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             span.content["input"] = state["question"]
             blocked = guard_input(state["question"])
             span.attributes |= {"blocked": blocked.reason if blocked else None}
+            span.content["output"] = (
+                {"passed": False, "reason": blocked.reason, "rule": blocked.rule}
+                if blocked
+                else {"passed": True}
+            )
         if blocked is None:
             return {"trace": ["guard"]}
         if deps.metrics is not None:
@@ -367,6 +375,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
     async def classify(state: GraphState) -> dict[str, Any]:
         question, usage = state["question"], state["usage"]
         with deps.tracer.span("graph.classify") as span:
+            span.content["input"] = {"question": question, "role": state["role"]}
             rules = matching_rules(question)
             # The same request in other words ("buy it anyway", "waive the limit"): CR-08.
             reworded = override_paraphrase(question)
@@ -407,14 +416,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 decision = RouteDecision(
                     route=floor.route, decided_by="rule", rules=floor.rules, agreed=True
                 )
-            if reworded is not None:
-                decision = RouteDecision(
-                    route=Route.ESCALATION,
-                    decided_by="rule",
-                    rules=[*decision.rules, f"override_paraphrase:{reworded}"],
-                    agreed=True,
-                )
-            route = decision.route
+            route = decision.route  # a reworded override is already a rule decision (CR-08)
             if route == Route.ESCALATION and decision.decided_by == "rule":
                 intent = "action_request"
             if intent not in INTENTS:  # no label, or one outside the prompt's list
@@ -446,6 +448,15 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 "use_case": case,
                 "decided_by": decision.decided_by,
                 "rules": decision.rules,
+            }
+            span.content["output"] = {
+                "route": route.value,
+                "intent": intent,
+                "use_case": case,
+                "decided_by": decision.decided_by,
+                "rules": decision.rules,
+                "entities": _jsonable(vars(entities)) if hasattr(entities, "__dict__") else None,
+                "conflicts": [c["id"] for c in conflicts],
             }
         decided_by = "rule" if decision.decided_by == "rule_floor" else decision.decided_by
         return {
@@ -480,6 +491,8 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         question, route = state["question"], state["route"]
         missing: list[str] = []
         with deps.tracer.span("graph.retrieve") as span:
+            span.content["input"] = {"question": question, "route": route.value}
+            span.content["output"] = []  # replaced by the clauses found
             retriever = await deps.get_retriever()
             if retriever is None:
                 return {
@@ -495,6 +508,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 lambda: retriever.search(plan.search_text, 5),
                 timeout_s=deps.tool_timeout_s,
                 metrics=deps.metrics,
+                inputs={"query": plan.search_text, "k": 5},
             )
             evidence = list(found.value or [])
             grade = _grade(evidence) if found.ok else "incorrect"
@@ -508,6 +522,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                         lambda: retriever.search(rewritten, 5),
                         timeout_s=deps.tool_timeout_s,
                         metrics=deps.metrics,
+                        inputs={"query": rewritten, "k": 5, "rewrite": True},
                     )
                     if again.ok and _grade(list(again.value or [])) != "incorrect":
                         evidence, grade = list(again.value or []), _grade(list(again.value or []))
@@ -521,6 +536,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     lambda: retriever.sections(list(dict.fromkeys(cited)), plan.search_text),
                     timeout_s=deps.tool_timeout_s,
                     metrics=deps.metrics,
+                    inputs={"sections": list(dict.fromkeys(cited)), "query": plan.search_text},
                 )
                 first = list(pinned.value or [])
                 ids = {r.chunk_id for r in first}
@@ -592,6 +608,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         rows: dict[str, list[dict[str, Any]]] = {}
         provenance: list[DataProvenance] = []
         with deps.tracer.span("graph.query_data") as span:
+            span.content["output"] = {}  # replaced by the rows each query returned
             calls = analytics.plan(case, question, state["entities"])
             if not calls and case == "UC-02":
                 calls = await _select_with_model(question, state["usage"])
@@ -612,6 +629,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     lambda call=call: deps._query(call.template, call.params),  # type: ignore[misc]
                     timeout_s=deps.tool_timeout_s,
                     metrics=deps.metrics,
+                    inputs={"template": call.template, "params": _jsonable(call.params)},
                 )
                 if outcome.ok and outcome.value is not None:
                     rows.setdefault(call.template, []).extend(outcome.value.rows)
@@ -628,6 +646,10 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     f" ({', '.join(masked)}): {POSSIBLE_INJECTION}"
                 )
             span.attributes |= {"templates": [c.template for c in calls], "masked": masked}
+            span.content["input"] = {
+                "use_case": case,
+                "queries": [{"template": c.template, "params": _jsonable(c.params)} for c in calls],
+            }
             span.content["output"] = {template: found[:10] for template, found in rows.items()}
         return {
             "rows": rows,
@@ -651,6 +673,16 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 missing_count=len(findings.missing),
                 computed_by="code",
             )
+            span.content["input"] = {
+                "use_case": state["case"],
+                "rows": {t: len(r) for t, r in state.get("rows", {}).items()},
+            }
+            span.content["output"] = {
+                "risk_level": findings.risk_level,
+                "facts": [{"text": f.text, "sources": f.sources} for f in findings.facts],
+                "escalation_facts": _jsonable(findings.escalation),
+                "missing": findings.missing,
+            }
         return {
             "findings": findings,
             "missing": findings.missing,
@@ -661,7 +693,11 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
     async def comply(state: GraphState) -> dict[str, Any]:
         findings = state.get("findings") or Findings()
         evidence = list(state.get("evidence", []))
-        with deps.tracer.span("graph.comply"):
+        with deps.tracer.span("graph.comply") as span:
+            span.content["input"] = {
+                "use_case": state["case"],
+                "rows": {t: len(r) for t, r in state.get("rows", {}).items()},
+            }
             flags = analytics.compliance(state["case"], state.get("rows", {}))
             findings.merge(flags)
             retriever = await deps.get_retriever()
@@ -671,6 +707,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     lambda: retriever.search(f"{state['question']} {_REGULATORY_TERMS}", 3),
                     timeout_s=deps.tool_timeout_s,
                     metrics=deps.metrics,
+                    inputs={"query": f"{state['question']} {_REGULATORY_TERMS}", "k": 3},
                 )
                 ids = {r.chunk_id for r in evidence}
                 regulatory = [r for r in search.value or [] if r.chunk_id not in ids]
@@ -693,11 +730,17 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     lambda: deps.web_search(query),  # type: ignore[misc]
                     timeout_s=deps.tool_timeout_s,
                     metrics=deps.metrics,
+                    inputs={"query": query},
                 )
                 for item in (news.value or [])[:2]:
                     title = str(item.get("title", ""))
                     if not is_instruction(title):  # a headline is data too
                         findings.add(f"External, unverified: {title}.", "web_search")
+            span.content["output"] = {
+                "flags": [{"text": f.text, "sources": f.sources} for f in flags.facts],
+                "regulatory_clauses": [r.citation for r in evidence],
+                "withheld": withheld,
+            }
         return {
             "findings": findings,
             "evidence": evidence,
@@ -713,6 +756,13 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         conflicts = state.get("conflicts", [])
         written: Draft | None = None
         with deps.tracer.span("graph.draft", attempt=attempt) as span:
+            span.content["input"] = {
+                "route": route.value,
+                "attempt": attempt,
+                "clauses": [r.citation for r in evidence],
+                "findings": [f.text for f in findings.facts],
+                "conflicts": [c["id"] for c in conflicts],
+            }
             # A lookup's rows are the answer: listed by code, no writer call (Task 29).
             listing = route == Route.SQL and deps.llm.can_write
             # Nothing could route the question: a person answers, and the writer, which
@@ -776,6 +826,12 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         evidence = state.get("evidence", [])
         conflicts = state.get("conflicts", [])
         with deps.tracer.span("graph.verify") as span:
+            # The draft it checked, as written, before any withholding (dashboard only).
+            span.content["input"] = {
+                "answer": written.answer,
+                "claims": [{"claim": c.text, "sources": c.sources} for c in written.claims],
+                "writer": written.writer,
+            }
             sources = (
                 [r.text for r in evidence]
                 + [r.parent_text for r in evidence if r.parent_text]
@@ -783,6 +839,9 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 + [json.dumps(p.params) for p in state.get("provenance", [])]
                 + [json.dumps(c) for c in conflicts]
                 + list(state.get("missing", []))
+                # D10 (owner, Nov 20): an answer may repeat a number the user wrote
+                # ("a $20 million investment"). It still may not invent one.
+                + [state["question"]]
             )
             bad = ungrounded_numbers(written.answer, sources)
             # FRIIS advises and a person decides: no approval, go-ahead or buy/sell advice.
@@ -824,6 +883,13 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     verdict=verdict,
                 )
             )
+            span.content["output"] = {
+                "verdict": verdict,
+                "confidence": score,
+                "check": {"ungrounded": bad, "forbidden": forbidden, "unsupported": unsupported},
+                "claims_total": len(written.claims),
+                "claims_supported": supported,
+            }
             span.attributes |= {
                 "verdict": verdict,
                 "confidence": score,
@@ -887,10 +953,15 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             )
             hits = evaluate(facts)
             span.attributes["triggers"] = [h.id for h in hits]
+            span.content["input"] = facts.model_dump(exclude_defaults=True)
             span.content["output"] = [{"id": h.id, "goes_to": h.goes_to} for h in hits]
         if not hits:
             return {"hits": [], "ticket_id": None, "trace": ["triggers"]}
-        with deps.tracer.span("graph.escalate", assigned_to=hits[0].goes_to):
+        with deps.tracer.span("graph.escalate", assigned_to=hits[0].goes_to) as escalate_span:
+            escalate_span.content["input"] = {
+                "triggers": [h.id for h in hits],
+                "assigned_to": hits[0].goes_to,
+            }
             # The six parts a reviewer decides from (SLO 19), then what else was found.
             level, basis = _risk_level(state)
             packet = build_packet(
@@ -933,6 +1004,10 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     }
                 ),
             )
+            escalate_span.content["output"] = {
+                "ticket_id": ticket.ticket_id,
+                "assigned_to": ticket.assigned_to,
+            }
         return {
             "hits": hits,
             "ticket_id": ticket.ticket_id,

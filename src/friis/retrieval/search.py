@@ -150,6 +150,9 @@ class HybridRetriever:
             asyncio.to_thread(self.dense, question), self.keyword(question)
         )
         fused = reciprocal_rank_fusion([dense, keyword])
+        # MMR compares candidates with each other: make every candidate's vector local
+        # first, in one request to a remote store, instead of one per comparison.
+        await asyncio.to_thread(self._store.prefetch, [chunk_id for chunk_id, _ in fused])
         chosen = await asyncio.to_thread(mmr_select, fused, self._similarity, k)
         scores = dict(fused)
         rows = await self._rows(chosen)

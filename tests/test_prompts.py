@@ -30,8 +30,9 @@ def test_prompts_fit_their_agents_budget_and_tier():
         assert p.max_output_tokens <= agents[p.agent].max_output_tokens, p.key
 
 
-def test_prompts_are_deterministic():
-    assert all(p.temperature == 0 for p in load_prompts().values())
+def test_decoding_is_set_by_the_client_not_the_prompt_files():
+    """gpt-5-mini accepts only its default temperature (CR-13): no prompt sets one."""
+    assert all("temperature" not in p.model_dump() for p in load_prompts().values())
 
 
 def test_untrusted_text_is_fenced_in_tags():

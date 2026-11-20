@@ -20,6 +20,7 @@ dependencies = [
     "ddgs>=9.0",
     # The model, embedding and market-data clients call it directly.
     "httpx>=0.27",
+    "astrapy>=2.0",
 ]
 
 [project.optional-dependencies]

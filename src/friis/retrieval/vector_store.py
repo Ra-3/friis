@@ -19,6 +19,8 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from friis.retrieval.embeddings import DIMENSIONS
+
 COLLECTION = "friis_chunks"
 
 
@@ -41,6 +43,10 @@ class VectorStore(Protocol):
     def vector(self, chunk_id: str) -> list[float] | None: ...
 
     def delete_corpus(self, corpus_version: str) -> int: ...
+
+    def prefetch(self, chunk_ids: list[str]) -> None:
+        """Make these chunks' vectors local before many vector() calls (MMR)."""
+        ...
 
 
 class InMemoryVectorStore:
@@ -84,6 +90,9 @@ class InMemoryVectorStore:
         record = self._records.get(chunk_id)
         return record.vector if record else None
 
+    def prefetch(self, chunk_ids: list[str]) -> None:
+        """Every vector is already in memory."""
+
     def delete_corpus(self, corpus_version: str) -> int:
         doomed = [c for c, r in self._records.items() if r.corpus_version == corpus_version]
         for chunk_id in doomed:
@@ -101,38 +110,90 @@ def _unit(rows: "np.ndarray[Any, np.dtype[np.float64]]") -> "np.ndarray[Any, np.
     return unit
 
 
-class AstraVectorStore:  # pragma: no cover - needs an Astra token; external marker
-    """Astra DB through its Data API (astrapy), one collection for the corpus."""
+class AstraVectorStore:
+    """Astra DB through its Data API (astrapy), one collection for the corpus.
+
+    The collection is created on first use (1536 dimensions, cosine). The corpus is
+    written in batches, and a search returns each hit's vector with it, so MMR's
+    comparisons between candidates need no further request: a question costs one
+    round trip to Astra, not one per comparison.
+    """
 
     name = "astra-db"
+    BATCH = 50
 
-    def __init__(self, endpoint: str, token: str) -> None:
-        astrapy: Any = importlib.import_module("astrapy")
-        database = astrapy.DataAPIClient(token).get_database(endpoint)
-        self._collection = database.get_collection(COLLECTION)
+    def __init__(
+        self, endpoint: str | None = None, token: str | None = None, database: Any = None
+    ) -> None:
+        if database is None:  # pragma: no cover - needs an Astra token; external marker
+            astrapy: Any = importlib.import_module("astrapy")
+            database = astrapy.DataAPIClient(token).get_database(endpoint)
+        if COLLECTION in database.list_collection_names():
+            self._collection = database.get_collection(COLLECTION)
+        else:
+            info: Any = importlib.import_module("astrapy.info")
+            metric: Any = importlib.import_module("astrapy.constants").VectorMetric
+            definition = (
+                info.CollectionDefinition.builder()
+                .with_vector_dimension(DIMENSIONS)
+                .with_vector_metric(metric.COSINE)
+                .build()
+            )
+            self._collection = database.create_collection(COLLECTION, definition=definition)
+        self._vectors: dict[str, list[float] | None] = {}  # fetched once, for MMR
 
     def upsert(self, records: list[VectorRecord]) -> None:
-        for r in records:
-            self._collection.find_one_and_replace(
-                {"_id": r.chunk_id},
-                {
-                    "_id": r.chunk_id,
-                    "$vector": r.vector,
-                    "doc_id": r.doc_id,
-                    "section": r.section,
-                    "corpus_version": r.corpus_version,
-                },
-                upsert=True,
+        for start in range(0, len(records), self.BATCH):
+            batch = records[start : start + self.BATCH]
+            # Replace: drop any earlier copy of these chunks, then write them in one call.
+            self._collection.delete_many({"_id": {"$in": [r.chunk_id for r in batch]}})
+            self._collection.insert_many(
+                [
+                    {
+                        "_id": r.chunk_id,
+                        "$vector": r.vector,
+                        "doc_id": r.doc_id,
+                        "section": r.section,
+                        "corpus_version": r.corpus_version,
+                    }
+                    for r in batch
+                ],
+                ordered=False,
             )
 
     def search(self, vector: list[float], k: int) -> list[tuple[str, float]]:
-        hits = self._collection.find({}, sort={"$vector": vector}, limit=k, include_similarity=True)
-        scored = [(h["_id"], round(float(h["$similarity"]), 10)) for h in hits]
+        hits = self._collection.find(
+            {},
+            sort={"$vector": vector},
+            limit=k,
+            include_similarity=True,
+            projection={"$vector": True},
+        )
+        scored = []
+        for hit in hits:
+            if "$vector" in hit:
+                self._vectors[hit["_id"]] = hit["$vector"]
+            # Astra reports cosine rescaled to 0-1 ((1 + cos) / 2): back to plain cosine.
+            scored.append((hit["_id"], round(2 * float(hit["$similarity"]) - 1, 10)))
         return sorted(scored, key=lambda item: (-item[1], item[0]))
 
+    def prefetch(self, chunk_ids: list[str]) -> None:
+        """One request for every vector not already local (keyword-only candidates)."""
+        wanted = [c for c in dict.fromkeys(chunk_ids) if c not in self._vectors]
+        if not wanted:
+            return
+        found = self._collection.find({"_id": {"$in": wanted}}, projection={"$vector": True})
+        for hit in found:
+            self._vectors[hit["_id"]] = hit["$vector"]
+        for chunk_id in wanted:
+            self._vectors.setdefault(chunk_id, None)  # unknown: not asked for again
+
     def vector(self, chunk_id: str) -> list[float] | None:
+        if chunk_id in self._vectors:
+            return self._vectors[chunk_id]
         hit = self._collection.find_one({"_id": chunk_id}, projection={"$vector": True})
-        return hit["$vector"] if hit else None
+        self._vectors[chunk_id] = hit["$vector"] if hit else None
+        return self._vectors[chunk_id]
 
     def delete_corpus(self, corpus_version: str) -> int:
         result = self._collection.delete_many({"corpus_version": corpus_version})

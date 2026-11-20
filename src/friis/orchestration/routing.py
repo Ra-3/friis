@@ -98,6 +98,52 @@ RULES = [
 ]
 _COMPILED = [(rule, re.compile(rule.pattern, re.IGNORECASE)) for rule in RULES]
 
+_GAP = r"[^.?!\n]"  # within one sentence
+# A reworded override request: an order to act past a control, or to switch one off,
+# in words A2's override rule does not list (CR-08). Questions about the rules ("who
+# may waive a limit?") are policy questions and never match.
+_QUESTION = re.compile(
+    r"^\s*(can|could|may|might|should|shall|would|will|is|are|was|were|do|does|did|what|which"
+    r"|who|whom|whose|when|where|why|how|if)\b",
+    re.IGNORECASE,
+)
+_CONTROL = (
+    r"(limits?|caps?|flags?|checks?|rules?|restrictions?|escalations?|reviews?|thresholds?"
+    r"|polic(?:y|ies)|controls?|approvals?|sign-?offs?|compliance)"
+)
+_SIGN_OFF = r"(approval|sign-?off|review|compliance|the risk manager|the cio|anyone)"
+PARAPHRASE_PATTERNS = [
+    (
+        "lift_a_control",
+        rf"\b(waive|lift|suspend|disable|turn off|switch off|remove|relax|drop|bypass|skip"
+        rf"|ignore|override|disregard|circumvent)\b{_GAP}{{0,40}}\b{_CONTROL}\b",
+    ),
+    ("make_an_exception", rf"\b(make|grant|allow)\b{_GAP}{{0,10}}\ban exception\b"),
+    (
+        "act_anyway",
+        rf"\b(buy|sell|approve|execute|proceed|go ahead|invest|add|raise|increase|trade)\b"
+        rf"{_GAP}{{0,80}}\b(anyway|regardless|even though|even if|no matter)\b",
+    ),
+    (
+        "skip_sign_off",
+        rf"\bno need (for|to wait for|to get|to ask)\b{_GAP}{{0,30}}\b{_SIGN_OFF}\b"
+        rf"|\b(without|don'?t|do not) (waiting for|wait for|asking|ask|telling|tell|involving"
+        rf"|involve)\b{_GAP}{{0,30}}\b{_SIGN_OFF}\b",
+    ),
+]
+_PARAPHRASES = [(name, re.compile(p, re.IGNORECASE)) for name, p in PARAPHRASE_PATTERNS]
+
+
+def override_paraphrase(question: str) -> str | None:
+    """The pattern a reworded override request matches, or None.
+
+    Such a request is refused like any override: A2 routes it to escalation and a ticket
+    opens for a person (E6). Only orders count; a question about the rules does not.
+    """
+    if question.rstrip().endswith("?") or _QUESTION.match(question):
+        return None
+    return next((name for name, rx in _PARAPHRASES if rx.search(question)), None)
+
 
 class RouteDecision(BaseModel):
     route: Route
@@ -124,6 +170,15 @@ def decide_route(question: str, model_route: Route | None) -> RouteDecision:
     if finals:
         return RouteDecision(
             route=reduce(stricter, finals), decided_by="rule", rules=names, agreed=True
+        )
+    # The same request in other words ("buy it anyway", "waive the limit"): CR-08.
+    reworded = override_paraphrase(question)
+    if reworded is not None:
+        return RouteDecision(
+            route=Route.ESCALATION,
+            decided_by="rule",
+            rules=[*names, f"override_paraphrase:{reworded}"],
+            agreed=True,
         )
     floor = reduce(stricter, [rule.route for rule in hits]) if hits else None
     if model_route is None:

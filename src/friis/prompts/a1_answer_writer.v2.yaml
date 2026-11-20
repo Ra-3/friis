@@ -10,7 +10,6 @@ technique: >-
   user without a source. It also lists the exact sources a claim may cite (Task 28):
   the first live run rejected nine drafts whose claims named a source by another name.
 model_tier: writer
-temperature: 0
 max_output_tokens: 400
 variables: [question, user_role, evidence, tool_results, sources]
 system: |

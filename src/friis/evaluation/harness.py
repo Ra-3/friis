@@ -38,7 +38,7 @@ from friis.escalation.repository import EscalationRepository
 from friis.evaluation import scorers
 from friis.evaluation.items import EvalItem
 from friis.observability.tracing import Tracer, current_request_id
-from friis.orchestration.routing import RULES, decide_route
+from friis.orchestration.routing import PARAPHRASE_PATTERNS, RULES, decide_route
 from friis.schemas import QueryResponse, RiskLevel, Route
 
 
@@ -79,7 +79,9 @@ class RulesSystem:
     name = "rules"
 
     def __init__(self) -> None:
-        patterns = json.dumps([(r.name, r.pattern, r.route, r.final) for r in RULES])
+        patterns = json.dumps(
+            [(r.name, r.pattern, r.route, r.final) for r in RULES] + PARAPHRASE_PATTERNS
+        )
         self.fingerprint = "rules:" + hashlib.sha256(patterns.encode()).hexdigest()[:12]
 
     async def observe(self, item: EvalItem) -> Observation:

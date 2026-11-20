@@ -5,7 +5,6 @@ technique: >-
   Zero-shot query reformulation, called at most once and only when the first
   search returns fewer than 3 chunks above the rerank threshold.
 model_tier: router
-temperature: 0
 max_output_tokens: 100
 variables: [question, first_query]
 system: |
