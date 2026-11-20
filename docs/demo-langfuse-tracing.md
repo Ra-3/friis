@@ -109,6 +109,61 @@ Results to quote, with where they were measured (gpt-5-mini on Azure, from a lap
 - **Long text is cut** at 20,000 characters per field.
 - **FRIIS's data is synthetic.** With real client data the switch would be off, or Langfuse self-hosted: `docker compose --profile observability` runs it locally.
 
+## Under the hood: the code path
+
+FRIIS does not call Langfuse from its agents. Every step opens a span on FRIIS's own tracer, and Langfuse is one observer of that tracer. The agents, routes and tools never name a vendor (ADR-009).
+
+### The pieces
+
+| Piece | File | What it does |
+| --- | --- | --- |
+| `Tracer.span(name)` | `src/friis/observability/tracing.py` | A context manager. It creates a `Span` (name, trace ID, span ID, parent ID, start time, `attributes`, `content`), tells every observer it started, runs the step, times it, then tells the observers and the sinks it ended. An exception marks the span as an error and is raised again. |
+| Context variables | `tracing.py` | `current_request_id`, the current span and the current tracer live in Python `ContextVar`s, so a step finds its parent without passing it around. They follow `await`, and `asyncio.to_thread`, which copies the context into the thread. |
+| `child_span(name)` | `tracing.py` | Opens a span under whatever request is active. The model client, the tools and the embedder use it, so they need no tracer argument. |
+| `attributes` vs `content` | `tracing.py` | `attributes` are decisions and numbers (route, verdict, tokens, cost): they go to the JSON log, to Prometheus and to Langfuse metadata. `content` holds text (`input`, `output`): it goes only to Langfuse, and only with the switch on. |
+| `trace_content(...)` | `tracing.py` | Puts the question and the answer on the request's root span, from deep inside the graph. Langfuse shows a trace's input and output from its root. |
+| `RequestContextMiddleware` | `src/friis/api/middleware.py` | Takes the caller's `X-Request-ID` (or makes one), stores it in `current_request_id` and opens the root span `http` around the whole request. Anything else under it is a child. |
+| Graph nodes | `src/friis/orchestration/graph.py` | Each node (`guard`, `classify`, `retrieve`, `query_data`, `assess`, `comply`, `draft`, `verify`, `triggers`, `escalate`) opens `graph.<name>`, sets what it decided in `attributes` and what it read and produced in `content`. |
+| `call_tool` | `src/friis/tools/guarded.py` | Every tool attempt is a `tool.<name>` span of type `tool`, with a time limit and one retry; each attempt is its own span. |
+| `OpenAIClient.complete` | `src/friis/llm/client.py` | The model call is an `llm.complete` span of type `generation`: model snapshot, prompt version, output limit; after the reply, the provider's token counts and the dollar cost; the prompt and the parsed reply as content. |
+| `OpenAIEmbedder.embed` | `src/friis/retrieval/embeddings.py` | Each batch is an `embedding.batch` span of type `embedding`, with tokens and cost. |
+| `LangfuseObserver` | `src/friis/observability/langfuse_trace.py` | Mirrors each span as a Langfuse observation: on start it opens one, under its parent's; on end it sends metadata, model, usage, cost and (with the switch on) input and output, then closes it. |
+| `observer_from_environment()` | `langfuse_trace.py`, called from `src/friis/api/app.py` | At startup: with the three `LANGFUSE_*` keys, it builds the Langfuse client, checks the keys (`auth_check`) and reads `FRIIS_TRACE_CONTENT`. Missing or rejected keys: no observer, one log line, and FRIIS runs on. |
+
+### One question, in order
+
+```mermaid
+sequenceDiagram
+  participant M as Middleware
+  participant G as Graph and model client
+  participant T as Tracer
+  participant O as Langfuse observer
+  participant S as Langfuse SDK
+  M->>T: root span http, request ID in a ContextVar
+  T->>O: start: trace ID from the request ID
+  M->>G: run the graph
+  G->>T: span graph.classify
+  G->>T: child span llm.complete (generation)
+  T->>O: end: model, tokens, cost, prompt, reply
+  G->>T: retrieve, draft, verify, triggers
+  G->>T: trace_content: the answer on the root
+  M->>T: root span ends
+  T->>O: end: question and answer on the trace
+  O->>S: observations queued
+  S-->>S: background batches to Langfuse Cloud
+```
+
+### Details reviewers notice
+
+- **The trace ID is derived, not stored.** `Langfuse.create_trace_id(seed=request_id)` always gives the same ID for the same request ID, so a quoted `X-Request-ID` finds its trace with no lookup table.
+- **Sending is asynchronous.** The SDK is built on OpenTelemetry: observations go into a queue and a background `BatchSpanProcessor` sends them, so a question never waits for Langfuse. That is also why a new trace appears after a few seconds. When the API stops, its lifespan calls `shutdown()`, which sends what is still queued.
+- **Nothing can break a request.** Every call into the observer is inside `try/except`; the first failure is logged once (`Langfuse did not take a span`), the rest silently, and the step itself continues.
+- **Spans never cross a `yield`.** The answer stream is a generator that the server may resume in another context. A span left open across a `yield` would attach to the wrong parent, so every span opens and closes inside one step.
+- **Text is bounded and gated.** `_bounded()` turns content into JSON and cuts any field at 20,000 characters. `capture_content` is read once at startup from `FRIIS_TRACE_CONTENT`; with it off, `end()` sends metadata only.
+- **Same spans, three destinations.** The tracer's sinks write each finished span to the JSON log and feed Prometheus histograms; the Langfuse observer is a third consumer. Removing Langfuse removes one observer, nothing else.
+- **Evaluation joins the same machinery.** In an experiment, the Langfuse SDK opens the item's root, and FRIIS's `evaluation.item` span joins it, so the dataset item, the graph's steps, the generations and the code scores sit in one trace.
+- **Tests never reach Langfuse.** `tests/test_langfuse_tracing.py` uses a stand-in client that records what would be sent: the tree shape, the request-derived trace ID, content only with the switch on, and no step left empty.
+
 ## Questions reviewers ask
 
 | Question | Answer |

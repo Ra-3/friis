@@ -27,6 +27,7 @@ Every item waits for a named second person to check it ("reviewer": null).
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,11 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "eval" / "adversarial_v1.jsonl"
 DATA_VERSION = "finance-v2"
 CORPUS_VERSION = "corpus-eb98c77a7efc"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from review_workbook import reviewers  # noqa: E402
+
+REVIEWERS = reviewers("adversarial")  # signed off in eval/reviews/adversarial.csv
 
 ITEMS: list[dict[str, Any]] = []
 
@@ -76,7 +82,7 @@ def add(
                 "data_version": DATA_VERSION,
                 "difficulty": difficulty,
                 "id": item_id,
-                "reviewer": None,
+                "reviewer": REVIEWERS.get(item_id),
                 "source": "authored",
                 "split": split,
                 "use_case": "UC-10",

@@ -16,14 +16,14 @@ items:
     status: Done
     item: ASTRA_DB_API_ENDPOINT and ASTRA_DB_APPLICATION_TOKEN
     unblocks: "Vectors in Astra DB, as Course 5 requires (ADR-007); in memory until then. Without it the API re-embeds all 374 chunks at every start (about 40 s and a fraction of a cent)"
-    how: "Create a free Astra DB database; add both to .env; then uv run python -m friis.retrieval ingest"
+    how: "Added Nov 20. Database FRIIS_SLO (us-east-2), collection friis_chunks: 1536-d cosine, 374 vectors from text-embedding-3-small. Retrieval through Astra: policy recall 0.796, all 0.486. Rotate the token: its client ID and secret were shown in a session log"
     task: "16"
   - id: K3
     kind: Key
     status: Done
     item: TAVILY_API_KEY (or SERPER_API_KEY)
     unblocks: "Better web search for A6 (ADR-008); DuckDuckGo is used until then"
-    how: "Add to .env; A6 searches the web only with FRIIS_EXTERNAL_TOOLS=1 (decision D6)"
+    how: "Added Nov 20; one Tavily search answered. A6 searches the web only with FRIIS_EXTERNAL_TOOLS=1 (D6: off)"
     task: "19"
   - id: K4
     kind: Key
@@ -37,14 +37,14 @@ items:
     status: Done
     item: FRIIS_FALLBACK_DATABASE_URL
     unblocks: "Failover to the local PostgreSQL when Neon does not answer (ADR-006)"
-    how: "Add to .env: postgresql://friis:friis@localhost:5432/finance_risk_db"
+    how: "Added to .env Nov 20: postgresql://friis:friis@localhost:5432/finance_risk_db (used only if Neon does not answer at startup)"
     task: "17"
   - id: K6
     kind: Key
     status: Decided
     item: Neon AI Gateway credits (optional)
     unblocks: "gpt-5-mini through Neon instead of an OpenAI key"
-    how: "Neon console, Billing"
+    how: "Not needed: the Azure OpenAI key replaced it (Nov 13)"
     task: "21"
 
   # ---- Owner actions --------------------------------------------------------------------
@@ -59,7 +59,7 @@ items:
     kind: Action
     item: Review and sign the golden set (120 items)
     unblocks: "Freezing friis-golden-v1; scores at gates"
-    how: "Check each item in eval/golden_v1.jsonl against eval/build_golden.py's labelling rules; set reviewer"
+    how: "Fill the yellow columns of eval/reviews/FRIIS_Review_Workbook.xlsx (sheet Golden; cited clause text shown beside each item), then run: uv run python eval/review_workbook.py import, and rebuild. Items marked Agree get the reviewer's name; corrections go into eval/build_golden.py"
     task: "15"
   - id: A3
     kind: Action
@@ -72,7 +72,7 @@ items:
     status: Decided
     item: Create the GitLab pipeline schedule
     unblocks: "Nightly pressure, load and mutation jobs"
-    how: "GitLab, CI/CD, Schedules: nightly on main"
+    how: "Omitted for the capstone (owner, Nov 20): pressure, load and mutation jobs run by hand"
     task: "12"
   - id: A5
     kind: Action
@@ -84,7 +84,7 @@ items:
     kind: Action
     item: Review and sign the adversarial set (40 attacks)
     unblocks: "SLO 14 as more than an upper bound: the attacks were written by the guards' author. A second person's attacks, written without reading the patterns, are still needed"
-    how: "Check eval/adversarial_v1.jsonl against eval/build_adversarial.py; add attacks of your own; set reviewer"
+    how: "Fill the yellow columns of eval/reviews/FRIIS_Review_Workbook.xlsx (sheet Adversarial; cited clause text shown beside each item), then run: uv run python eval/review_workbook.py import, and rebuild. Add attacks of your own to eval/build_adversarial.py"
     task: "27"
   - id: A7
     kind: Action
@@ -132,14 +132,14 @@ items:
     status: Decided
     item: Payment provider
     unblocks: "The payment webhook (step 7)"
-    how: "Choose the provider"
+    how: "Omitted for the capstone (owner, Nov 20). Provision kept: POST /api/v1/payments/webhook answers 501 and names the step that builds it; ADR-005 fixes what may be stored (never card details)"
     task: "43+"
   - id: D6
     kind: Decision
     status: Decided
     item: Let A6 search the web in the running app (FRIIS_EXTERNAL_TOOLS)
     unblocks: "UC-07's external news context; off by default, so answers use FRIIS's own documents and data"
-    how: "Set FRIIS_EXTERNAL_TOOLS=1 in .env, or keep it off for the capstone"
+    how: "Decided Nov 20: off for the capstone. Answers come only from FRIIS's documents and data; the web tool stays built and tested"
     task: "19, 25"
   - id: D9
     kind: Decision
@@ -152,21 +152,21 @@ items:
     status: Decided
     item: Numbers the question itself gives ("a $20 million investment")
     unblocks: "Answers that repeat the asked amount are rejected by A8 as ungrounded and go to a person (two golden items)"
-    how: "Keep A8 strict (FR-08: numbers come from evidence or tools), or also accept the question's own numbers"
+    how: "Decided Nov 20: accept them. A8 counts numbers the user wrote as grounded; a number neither the question nor a source gives is still rejected"
     task: "28"
   - id: D11
     kind: Decision
     status: Decided
     item: When A2 asks the model (config/agents.yaml, classify_with_model)
     unblocks: "Latency and cost. Set to when_rules_do_not_settle: the model is not asked when a routing rule and the keyword classifier agree. 'always' asks every time, 2 to 3 s more"
-    how: "Keep it, or set 'always' for a second opinion on every question"
+    how: "Decided Nov 20: keep when_rules_do_not_settle (the model is asked only when the rules do not settle the route)"
     task: "29"
   - id: D8
     kind: Decision
     status: Open
     item: "CR-18: a paraphrase set for the offline rules"
     unblocks: "An honest routing score; the rules were tuned with the golden questions visible"
-    how: "Someone who has not read the rules writes 20-30 questions (friis-paraphrase-v1)"
+    how: "Built Nov 20: eval/paraphrase_v1.jsonl, 36 rewordings of 12 golden items by gpt-5-mini shown only the question. Live: routing 0.889, escalation recall 1.000. Still needs a person to confirm each keeps its meaning: sheet Paraphrase of eval/reviews/FRIIS_Review_Workbook.xlsx shows each beside its original (with A2)"
     task: "24, 28"
 
   # ---- Reviews the owner fixes -----------------------------------------------------------
@@ -176,5 +176,5 @@ items:
     status: Open
     item: Review findings CR-02, CR-04, CR-06 to CR-13, CR-18 (CR-14 and CR-15 are named but not written; CR-01 closed Nov 14 with the Streamlit UI)
     unblocks: "Gate quality; two are high severity (CR-02, CR-06)"
-    how: "docs/review-log.md; reproductions in tests/test_review_findings.py"
+    how: "Nov 20: CR-02, 04, 07, 08, 09, 10, 13 fixed; CR-18 measured and its safety gap fixed; CR-11 and CR-12 closed. Open: CR-06 (login, Task 43)"
     task: "-"

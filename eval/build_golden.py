@@ -77,6 +77,11 @@ SECTOR_CAP = {
 DRAWDOWN = {"Low": 4.0, "Medium": 8.0, "High": 15.0}  # DOC-002 §4, DOC-005 §4
 LIMIT_SOURCES = ["FRIIS-DOC-001 §2", "FRIIS-DOC-001 §3", "FRIIS-DOC-002 §4", "FRIIS-DOC-007 §2"]
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from review_workbook import reviewers  # noqa: E402
+
+REVIEWERS = reviewers("golden")  # signed off in eval/reviews/golden.csv
+
 ITEMS: list[dict[str, Any]] = []
 
 
@@ -129,7 +134,7 @@ def add(
                 "data_version": GEN.VERSION,
                 "corpus_version": CORPUS,
                 "author": AUTHOR,
-                "reviewer": None,
+                "reviewer": REVIEWERS.get(item_id),
             },
         }
     )

@@ -29,6 +29,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from review_workbook import reviewers  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / "eval" / "golden_v1.jsonl"
 GENERATED = ROOT / "eval" / "paraphrase_v1.generated.json"
@@ -130,7 +133,7 @@ def build(items: list[dict[str, Any]], generated: dict[str, Any]) -> list[dict[s
                         "split": "test",
                         "used_as_example": False,
                         "author": f"{generated['model']}, shown only {golden_id}'s question",
-                        "reviewer": None,
+                        "reviewer": reviewers("paraphrase").get(f"PQ-{n:03d}"),
                     },
                 }
             )
