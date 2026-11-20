@@ -1,6 +1,6 @@
 """Update the progress tracker: mark tasks done and write the "Open Items" sheet.
 
-    uv run python scripts/update_tracker.py --done 15 16 18 19 20
+    uv run python scripts/update_tracker.py --done 15 16 18 19 20 --in-progress 34
 
 The workbook is edited at the XML level, because re-saving it with openpyxl drops its
 conditional-formatting extensions. A done task's text moves to the Tracker sheet's
@@ -247,6 +247,36 @@ def set_finance_scope(
     return sheet, report + drafted
 
 
+def mark_in_progress(sheet: str, strings: list[str], tasks: list[int]) -> tuple[str, list[str]]:
+    """Move each task's text from To-Do (C) to In-Progress (D); a done task is refused."""
+    moved = []
+    for task in tasks:
+        label = f"Task {task}"
+        for row in re.finditer(r'<row r="(\d+)"[^>]*>.*?</row>', sheet, re.S):
+            r, xml = row[1], row[0]
+            b = re.search(rf'<c r="B{r}"[^>]*t="s"><v>(\d+)</v></c>', xml)
+            if not b or strings[int(b[1])] != label:
+                continue
+            if re.search(rf'<c r="E{r}" s="\d+" t="s">', xml):
+                raise SystemExit(f"{label} is done; it cannot move back to In-Progress")
+            if re.search(rf'<c r="D{r}" s="\d+" t="s">', xml):
+                moved.append(f"{label}: already in progress")
+                break
+            todo = re.search(rf'<c r="C{r}" s="(\d+)" t="s"><v>(\d+)</v></c>', xml)
+            target = re.search(rf'<c r="D{r}" s="(\d+)"/>', xml)
+            if not todo or not target:
+                raise SystemExit(f"{label}: no To-Do text to move")
+            new = xml.replace(todo[0], f'<c r="C{r}" s="{todo[1]}"/>').replace(
+                target[0], f'<c r="D{r}" s="{target[1]}" t="s"><v>{todo[2]}</v></c>'
+            )
+            sheet = sheet.replace(xml, new)
+            moved.append(f"{label}: in progress, {strings[int(todo[2])]}")
+            break
+        else:
+            raise SystemExit(f"{label} not found on the Tracker sheet")
+    return sheet, moved
+
+
 def _cell(ref: str, text: str, style: int) -> str:
     return f'<c r="{ref}" s="{style}" t="inlineStr"><is><t xml:space="preserve">{escape(text)}</t></is></c>'
 
@@ -349,6 +379,7 @@ def update(
     activities: list[dict[str, Any]] | None = None,
     slos: list[dict[str, Any]] | None = None,
     scope: dict[str, list[dict[str, Any]]] | None = None,
+    in_progress: list[int] | None = None,
 ) -> list[str]:
     with zipfile.ZipFile(path) as z:
         order = z.namelist()
@@ -362,6 +393,8 @@ def update(
     if tracker is None:
         raise SystemExit("no Tracker sheet")
     sheet, report = mark_done(files[tracker].decode(), strings, done)
+    sheet, started = mark_in_progress(sheet, strings, in_progress or [])
+    report += started
     files[tracker] = sheet.encode()
     plan = _sheet_path(files, "Sprint Plan")
     if activities and plan is not None:
@@ -401,6 +434,7 @@ def update(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--done", type=int, nargs="*", default=[])
+    parser.add_argument("--in-progress", type=int, nargs="*", default=[])
     parser.add_argument("--path", type=Path, default=TRACKER)
     parser.add_argument("--no-sync", action="store_true")
     parser.add_argument(
@@ -428,7 +462,7 @@ def main() -> int:
         reports[name] = Path(path)
     slos = slo_entries(spec, reports)
     scope = yaml.safe_load(FINANCE_SCOPE.read_text(encoding="utf-8"))
-    for line in update(args.path, args.done, items, activities, slos, scope):
+    for line in update(args.path, args.done, items, activities, slos, scope, args.in_progress):
         print(line)
     if not args.no_sync and args.path == TRACKER and DOWNLOADS.exists():
         if locked(DOWNLOADS):

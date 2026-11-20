@@ -34,7 +34,7 @@ rows:
   - row: 29
     starts: "Eval harness"
     status: In Progress
-    evidence: "python -m friis.evaluation: SQL row diff, routing, triggers, citations, latency, cost. Open: the judge run (D3: gpt-5-mini, decided Nov 20)"
+    evidence: "python -m friis.evaluation: SQL row diff, routing, triggers, citations, latency, cost; --judge (gpt-5-mini, the writer's own model) scores faithfulness, relevance, accuracy, overall (Nov 20). Open: RAGAS-style context precision and recall"
   - row: 30
     starts: "pytest + coverage gate"
     status: Done
@@ -106,11 +106,11 @@ rows:
   - row: 71
     starts: "Latency and cost tuning"
     status: In Progress
-    evidence: "Evidence rendering, rules before the model (Task 29). Nov 20 P95 3.644 s single route with Astra DB from the laptop; parallel agents wait for D1"
+    evidence: "Evidence rendering, rules before the model (Task 29). Nov 20 with Astra DB, from the laptop: P95 3.679 s single route, 3.114 s multi-agent; 4.399 s single route with 16 questions at a time. Re-measure deployed (D9); parallel agents wait for D1"
   - row: 74
     starts: "Load-test scripts"
     status: In Progress
-    evidence: "scripts/load_test.py; the frontend builds and tests in CI. Open: a Playwright smoke test"
+    evidence: "scripts/load_test.py run Nov 20 on a throwaway database: 8 users 0 errors, question P95 717 ms; 32 users 0 errors, 3,162 ms (eval/reports/sprint7-2026-11-20/load-test-2026-11-20.md). The frontend builds and tests in CI. Open: a Playwright smoke test"
   - row: 78
     starts: "RBAC"
     status: In Progress

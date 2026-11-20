@@ -108,3 +108,19 @@ def test_a_number_is_written_as_a_number():
         sheet, STRINGS, [entry], label="t", key="A", columns={"G": "drafted"}, allowed={}
     )
     assert '<c r="G60" s="67"><v>36</v></c>' in written
+
+
+TASK_ROW = (
+    '<row r="43"><c r="B43" s="1" t="s"><v>0</v></c><c r="C43" s="43" t="s"><v>1</v></c>'
+    '<c r="D43" s="44"/><c r="E43" s="44"/></row>'
+)
+
+
+def test_a_started_task_moves_from_to_do_to_in_progress_and_a_done_one_cannot():
+    strings = ["Task 34", "Multi-Agent Orchestration"]
+    sheet, report = tracker.mark_in_progress(TASK_ROW, strings, [34])
+    assert '<c r="C43" s="43"/>' in sheet and '<c r="D43" s="44" t="s"><v>1</v></c>' in sheet
+    assert report == ["Task 34: in progress, Multi-Agent Orchestration"]
+    done = TASK_ROW.replace('<c r="E43" s="44"/>', '<c r="E43" s="45" t="s"><v>1</v></c>')
+    with pytest.raises(SystemExit, match="is done"):
+        tracker.mark_in_progress(done, strings, [34])

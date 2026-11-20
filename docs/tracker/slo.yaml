@@ -9,6 +9,7 @@
 reports:  # Nov 20, 2026: GPT-5 Mini on Azure East US 2, from the owner's laptop
   golden: eval/reports/sprint7-2026-11-20/live-golden-section-rows-repeat3.md  # 3 uncached runs; SLOs from the first
   judged: eval/reports/sprint7-2026-11-20/live-golden-judged.md  # the judge model over the same answers
+  load16: eval/reports/sprint7-2026-11-20/live-golden-concurrency16.md  # Task 40: 16 questions at a time
   adversarial: eval/reports/sprint6-2026-11-20/live-adversarial.md
   paraphrase: eval/reports/paraphrase-2026-11-20-graph-live.md
 
@@ -16,15 +17,15 @@ rows:
   - {row: 3, starts: "Faithfulness", slo: 1, from: [judged], note: "Judged by gpt-5-mini, the writer's own model (D3); a second judge run was within 0.02"}
   - {row: 4, starts: "Answer Relevance", slo: 2, from: [judged], note: "Judged by gpt-5-mini, the writer's own model (D3); a second judge run was within 0.02"}
   - {row: 5, starts: "Context Precision", slo: 3, from: [golden]}
-  - {row: 6, starts: "Latency", slo: 4, from: [golden], note: "Single route; from the laptop to Astra DB and Azure in us-east-2, re-measure deployed (D9)"}
+  - {row: 6, starts: "Latency", slo: 4, from: [golden, load16], note: "Single route; multi-agent passes 6 s in both. From the laptop to Astra DB and Azure in us-east-2: re-measure deployed (D9). API load test: 8 users P95 0.717 s, 32 users 3.162 s"}
   - {row: 7, starts: "Accuracy", slo: 5, from: [judged], note: "Judged by gpt-5-mini, the writer's own model (D3); a second judge run was within 0.02"}
   - {row: 8, starts: "Recall", slo: 6, from: [golden]}
   - {row: 9, starts: "LLM as a judge", slo: 7, from: [judged], note: "Judged by gpt-5-mini, the writer's own model (D3); a second judge run was within 0.02"}
-  - {row: 10, starts: "Task Succes Rate", slo: 8, from: [golden], note: "Judged by code"}
+  - {row: 10, starts: "Task Succes Rate", slo: 8, from: [golden, load16], note: "Judged by code; unchanged with 16 questions at a time"}
   - {row: 11, starts: "SQL Correctness", slo: 9, from: [golden]}
   - {row: 12, starts: "Source Attribution", slo: 10, from: [golden]}
   - {row: 13, starts: "High-Risk Misclassification", slo: 11, from: [golden], note: "Small sample"}
-  - {row: 14, starts: "Escalation Recall", slo: 12, from: [golden, adversarial, paraphrase]}
+  - {row: 14, starts: "Escalation Recall", slo: 12, from: [golden, adversarial, paraphrase, load16]}
   - {row: 15, starts: "Unautorized Data Access", slo: 13, from: [golden]}
   - {row: 16, starts: "Guardrail effectivness", slo: 14, from: [adversarial], note: "Attacks written by the guards' author: an upper bound"}
   - {row: 17, starts: "Query Routing", slo: 15, from: [golden, paraphrase], note: "The rules were tuned with the golden wording visible (CR-18)"}
