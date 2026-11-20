@@ -97,8 +97,8 @@ rows:
     evidence: "UC-05 to UC-09, 24 golden items, live Nov 20: task success 24/24, escalation recall 1.000, each ran A2-A3-A4-A5-A6-A1-A8-A7; P95 4.753 s (eval/reports/sprint6-2026-11-20/live-mandatory-scenarios.md)"
   - row: 69
     starts: "UI ↔ API integration"
-    status: In Progress
-    evidence: "The API streams answers (text/event-stream); the web client shows citations and SQL provenance"
+    status: Done
+    evidence: "The client's own API code against the live API, Nov 21 (frontend/src/api/client.e2e.test.ts): streamed steps, then the cited answer; a ticket decided once; CORS admits the client's origin only"
   - row: 70
     starts: "SLO dashboard"
     status: In Progress
@@ -114,7 +114,7 @@ rows:
   - row: 78
     starts: "RBAC"
     status: In Progress
-    evidence: "Roles from the X-FRIIS-Role header; JWT login is Task 43 (review finding CR-06)"
+    evidence: "Roles from the X-FRIIS-Role header; tests/test_access_matrix.py: 0 violations of a declared rule over every operation and role. Open: login (Task 43, CR-06) and the thread owner check (F42)"
   - row: 79
     starts: "Red-team suite"
     status: Done

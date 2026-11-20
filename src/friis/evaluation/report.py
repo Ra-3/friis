@@ -270,7 +270,31 @@ def render_markdown(
         decided = [r.scores["route_match"] for r in group if r.scores["route_match"] is not None]
         correct = sum(v for v in decided if v is not None)
         out.append(f"| {category} | {len(group)} | {len(decided)} | {correct:.0f} |")
+    out += _by_difficulty(results)
     return "\n".join(out) + "\n"
+
+
+DIFFICULTY = ("easy", "medium", "hard")
+
+
+def _by_difficulty(results: list[ItemResult]) -> list[str]:
+    """Task success by the labelled difficulty: are the complex questions answered (Task 38)?"""
+    lines = [
+        "",
+        "| Difficulty | Items | Task success | Escalation recall | Categories |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for level in DIFFICULTY:
+        group = [r for r in results if r.item.scored and r.item.metadata.difficulty == level]
+        if not group:
+            continue
+        cells = []
+        for scorer in ("task_success", "escalation_recall"):
+            values = [v for r in group if (v := r.scores.get(scorer)) is not None]
+            cells.append(f"{sum(values) / len(values):.3f} ({len(values)})" if values else "—")
+        kinds = ", ".join(sorted({r.item.metadata.category for r in group}))
+        lines.append(f"| {level} | {len(group)} | " + " | ".join(cells) + f" | {kinds} |")
+    return lines
 
 
 # The graph's steps and the agent that owns each (ADR-001); guard is code, not an agent.

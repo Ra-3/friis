@@ -1,0 +1,101 @@
+"""Who may call what (Task 41, SLO 13): every operation, every role, one declared rule.
+
+Until JWT login (Task 43) the caller's role is the X-FRIIS-Role header, and no header
+means the least-privileged role, Portfolio Manager. This matrix holds the rule for
+every operation in the contract; a new endpoint fails here until its rule is declared.
+A violation is a role getting through where the rule denies it, or being refused where
+the rule allows it. The header is a claim, not proof: login (CR-06) makes it proof.
+"""
+
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from friis.api.app import create_app, openapi_document
+from friis.schemas import REVIEWER_ROLES, Role
+
+ANYONE = "anyone"  # no role is checked: health, the contract, the public tools
+EVERY_ROLE = frozenset(Role)
+REVIEWERS = frozenset(REVIEWER_ROLES)
+
+ACCESS: dict[str, Any] = {
+    "getHealth": ANYONE,
+    "getReadiness": ANYONE,
+    "getMetrics": ANYONE,  # Prometheus scrapes it; it holds counts, never content
+    "getVersion": ANYONE,
+    "getPolicyLimits": ANYONE,
+    "listEscalationTriggers": ANYONE,
+    "computeRiskTier": ANYONE,
+    "checkLimits": ANYONE,
+    "findApprovalRoute": ANYONE,
+    "issueToken": ANYONE,  # answers 501 until login (Task 43)
+    "startIngestion": ANYONE,  # answers 501 until the ingestion endpoint is built
+    "receivePaymentWebhook": ANYONE,  # answers 501: payments omitted (D5)
+    "askQuestion": EVERY_ROLE,
+    "askQuestionStreaming": EVERY_ROLE,
+    # Review log F42: any role may read any thread; the owner check needs login.
+    "getThread": EVERY_ROLE,
+    "listEscalations": REVIEWERS,
+    "getEscalation": REVIEWERS,
+    "decideEscalation": REVIEWERS,
+    "streamOperations": REVIEWERS,
+}
+TICKET = "00000000-0000-0000-0000-000000000000"
+BODIES = {
+    "askQuestion": {"question": "What is the maximum drawdown for a Medium-risk portfolio?"},
+    "askQuestionStreaming": {
+        "question": "What is the maximum drawdown for a Medium-risk portfolio?"
+    },
+    "decideEscalation": {"outcome": "rejected", "note": "Access matrix check."},
+}
+
+
+def operations() -> Iterator[tuple[str, str, str]]:
+    import json
+
+    for path, ops in json.loads(openapi_document())["paths"].items():
+        for method, op in ops.items():
+            url = path.replace("{ticket_id}", TICKET).replace("{thread_id}", "access-matrix")
+            yield op["operationId"], method.upper(), url
+
+
+SECURED = [(op, m, u) for op, m, u in operations() if ACCESS.get(op) not in (None, ANYONE)]
+
+
+@pytest.fixture(scope="module")
+def client() -> Iterator[TestClient]:
+    with TestClient(create_app()) as c:
+        yield c
+
+
+def call(client: TestClient, op: str, method: str, url: str, role: str | None) -> int:
+    headers = {"X-FRIIS-Role": role} if role else {}
+    if op in ("askQuestionStreaming", "streamOperations"):
+        with client.stream(method, url, headers=headers, json=BODIES.get(op)) as response:
+            return response.status_code  # the status line only; the stream is not read
+    return client.request(method, url, headers=headers, json=BODIES.get(op)).status_code
+
+
+def test_every_operation_in_the_contract_declares_who_may_call_it():
+    declared, found = set(ACCESS), {op for op, _, _ in operations()}
+    assert found - declared == set(), "declare the access rule of each new operation"
+    assert declared - found == set(), "a rule for an operation that no longer exists"
+
+
+@pytest.mark.parametrize(("op", "method", "url"), SECURED)
+@pytest.mark.parametrize("role", [*Role, None], ids=[*(r.value for r in Role), "no-header"])
+def test_each_role_gets_exactly_what_its_rule_allows(client, op, method, url, role):
+    allowed = ACCESS[op]
+    effective = role or Role.PORTFOLIO_MANAGER  # no header: the least-privileged role
+    status = call(client, op, method, url, role.value if role else None)
+    if effective in allowed:
+        assert status != 403, f"{op}: {effective} is allowed but was refused"
+    else:
+        assert status == 403, f"{op}: {effective} is denied but got HTTP {status}"
+
+
+@pytest.mark.parametrize(("op", "method", "url"), SECURED)
+def test_a_role_that_does_not_exist_is_rejected_not_guessed(client, op, method, url):
+    assert call(client, op, method, url, "admin") == 422

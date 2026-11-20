@@ -10,6 +10,7 @@ reports:  # Nov 20, 2026: GPT-5 Mini on Azure East US 2, from the owner's laptop
   golden: eval/reports/sprint7-2026-11-20/live-golden-section-rows-repeat3.md  # 3 uncached runs; SLOs from the first
   judged: eval/reports/sprint7-2026-11-20/live-golden-judged.md  # the judge model over the same answers
   load16: eval/reports/sprint7-2026-11-20/live-golden-concurrency16.md  # Task 40: 16 questions at a time
+  security: eval/reports/sprint7-2026-11-20/security-validation-2026-11-21.md  # Task 41: access matrix
   adversarial: eval/reports/sprint6-2026-11-20/live-adversarial.md
   paraphrase: eval/reports/paraphrase-2026-11-20-graph-live.md
 
@@ -26,7 +27,7 @@ rows:
   - {row: 12, starts: "Source Attribution", slo: 10, from: [golden]}
   - {row: 13, starts: "High-Risk Misclassification", slo: 11, from: [golden], note: "Small sample"}
   - {row: 14, starts: "Escalation Recall", slo: 12, from: [golden, adversarial, paraphrase, load16]}
-  - {row: 15, starts: "Unautorized Data Access", slo: 13, from: [golden]}
+  - {row: 15, starts: "Unautorized Data Access", slo: 13, from: [security], note: "0 violations of a declared rule over 35 role checks; fails because any role reads any thread (F42) until login (Task 43)"}
   - {row: 16, starts: "Guardrail effectivness", slo: 14, from: [adversarial], note: "Attacks written by the guards' author: an upper bound"}
   - {row: 17, starts: "Query Routing", slo: 15, from: [golden, paraphrase], note: "The rules were tuned with the golden wording visible (CR-18)"}
   - {row: 18, starts: "Risk Classification", slo: 16, from: [golden], note: "Small sample"}
