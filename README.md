@@ -117,7 +117,8 @@ tests/
 To try the endpoints in Swagger, one command:
 
 ```bash
-./start.sh             # Neon; the local PostgreSQL only as a failover (warned first); opens http://localhost:8000/docs
+./start.sh --demo      # opens the web client on :5173; Swagger is at http://localhost:8000/docs
+./start.sh             # same Neon primary and local PostgreSQL fallback as --demo
 ./start.sh --memory    # no database
 ```
 
@@ -141,16 +142,17 @@ docker compose up --build                            # API :8000 (docs at /docs)
 docker compose --profile observability up --build    # also Langfuse at http://localhost:3000
 ```
 
-The one-shot `migrate` service applies the migrations and loads the starter data before the API starts (untested until Docker is set up). Langfuse signs you in with the `LANGFUSE_INIT_USER_*` values from `.env`.
+Compose reads the primary URL from `FRIIS_DATABASE_URL` in `.env`. Its `db` service is the fallback. For an isolated development stack, you can explicitly set the primary URL to the `db` service. The one-shot `migrate` service applies pending migrations and loads starter data into an empty database before the API starts. Langfuse signs you in with the `LANGFUSE_INIT_USER_*` values from `.env`.
 
 Run without Docker: `uv run uvicorn friis.api.main:app --reload` (Swagger UI at http://localhost:8000/docs) and `npm run dev` in `frontend/` (the web client; it reads the API's address from `frontend/public/config.json`). With `FRIIS_TICKET_STORE=memory` the API runs without a database.
 
 **Database: Neon first, a local PostgreSQL as the failover.**
 - `FRIIS_DATABASE_URL` in `.env` is the primary: Neon's **direct** URL (`DATABASE_URL_UNPOOLED` from `neon env pull`). Neon's pooled URL rejects the `statement_timeout` FRIIS sets, and migrations need a session.
 - `FRIIS_FALLBACK_DATABASE_URL` is a local PostgreSQL, used only when Neon does not answer at startup.
+- The laptop fallback was refreshed on Nov 20 with the seven finance-v2 reference tables and all 374 policy chunks. Its tickets and audit history are independent of Neon's.
 - Before FRIIS switches to the fallback, it prints a `FAILOVER` warning naming both databases and the reason, in `start.sh`, `python -m friis.db` and the API log.
 - FRIIS stays on the fallback until it restarts. It never switches while running, because tickets and their audit rows would be split across two databases.
-- `GET /ready` reports which database is in use (`checks.database_in_use`).
+- `GET /ready` reports which database is in use (`checks.database_in_use`). Both launch commands use the configured direct Neon URL. If database preparation fails, the launcher exits. Use `--memory` explicitly for a database-free session.
 
 Prepare the local fallback (PostgreSQL 15 or newer):
 

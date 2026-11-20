@@ -17,7 +17,8 @@ Nov 20, 2026 · a script for presenting how FRIIS is observed, from one question
 | --- | --- |
 | Keys are set | `.env` has `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL=https://cloud.langfuse.com`, and `FRIIS_TRACE_CONTENT=1` |
 | Model and vectors | `AZURE_OPENAI_*` (gpt-5-mini, text-embedding-3-small) and `ASTRA_DB_*` (the vector store) are set |
-| Start everything | `./start.sh --demo` starts the API (:8000) and the web client (:5173), and opens the browser |
+| Start everything | `./start.sh --demo` starts the API (:8000) and the web client (:5173) using the direct Neon URL in `FRIIS_DATABASE_URL`. Local PostgreSQL is the fallback if Neon is unavailable at startup. |
+| Confirm the active database | Open `http://localhost:8000/ready` and read `checks.database_in_use`. It identifies either the Neon primary or the local fallback selected at startup. |
 | Wait for the index | The first startup embeds the search index; give it about a minute before the first policy question |
 | Startup said "connected" | The API log prints `Langfuse is connected: traces go to https://cloud.langfuse.com with question, prompt and answer text` |
 | Langfuse is open | Log in at cloud.langfuse.com, open the FRIIS project, then **Tracing** |

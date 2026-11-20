@@ -80,6 +80,7 @@ Check tool docstrings as each tool is built.
 - **Database:** Neon, linked in `.neon` and declared in `neon.ts` (project `muddy-moon-62906269`, branch `production`, region `aws-ap-southeast-1`).
   - Set `FRIIS_DATABASE_URL` to Neon's **direct** URL (`DATABASE_URL_UNPOOLED`). Neon's pooled URL rejects the `statement_timeout` option FRIIS's pool sends, and it doesn't keep the migration runner's session lock.
   - The local PostgreSQL in `FRIIS_FALLBACK_DATABASE_URL` is only a failover ([src/friis/db/failover.py](src/friis/db/failover.py)).
+    - `./start.sh` and `./start.sh --demo` use the same primary and fallback. Check `GET /ready` → `checks.database_in_use` for the choice the running API made.
     - FRIIS picks the database once, at startup, and prints a `FAILOVER` warning before it switches.
     - It never switches while running, so tickets and audit rows stay in one database.
     - Keep this behaviour when you change database code.

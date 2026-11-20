@@ -30,11 +30,13 @@ services:
     command: ["python", "-m", "friis.db", "migrate", "seed"]
     environment:
       # Neon from .env; the db container is the failover (warned before use).
-      FRIIS_DATABASE_URL: ${FRIIS_DATABASE_URL:-postgresql://friis:friis@db:5432/finance_risk_db}
+      FRIIS_DATABASE_URL: ${FRIIS_DATABASE_URL:?Set the direct Neon URL in .env or supply an explicit development database}
       FRIIS_FALLBACK_DATABASE_URL: postgresql://friis:${FRIIS_DB_PASSWORD:-friis}@db:5432/finance_risk_db
     depends_on:
       db:
         condition: service_healthy
+        # Give the fallback time to initialize. An unhealthy fallback must not block Neon.
+        required: false
 
   api:
     build: .
@@ -42,7 +44,7 @@ services:
       - path: .env
         required: false
     environment:
-      FRIIS_DATABASE_URL: ${FRIIS_DATABASE_URL:-postgresql://friis:friis@db:5432/finance_risk_db}
+      FRIIS_DATABASE_URL: ${FRIIS_DATABASE_URL:?Set the direct Neon URL in .env or supply an explicit development database}
       FRIIS_FALLBACK_DATABASE_URL: postgresql://friis:${FRIIS_DB_PASSWORD:-friis}@db:5432/finance_risk_db
       FRIIS_TICKET_STORE: postgres
       LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-http://langfuse-web:3000}
