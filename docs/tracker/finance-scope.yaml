@@ -1,0 +1,34 @@
+# Finance Scope sheet: what was decided and fixed, written by scripts/update_tracker.py.
+# `starts` must match the start of the row's ID or category (column A).
+
+# Policy conflicts P1-P7 (Open/Decided): decided in ADR-002, accepted Nov 12, 2026, and
+# applied from config/policy_limits.yaml (conflicts). Mentor sign-off is open item D2.
+# Dataset issues D1-D9 (Open/Fixed): fixed in finance-v2. D1: the pack's generator is
+# data/generator/generate_capstone_sql_data.py; D2-D9 are in
+# data/generator/generate_friis_data.py, whose docstring names each fix (Task 17).
+statuses:
+  - {row: 38, starts: "P1", status: Decided}
+  - {row: 39, starts: "P2", status: Decided}
+  - {row: 40, starts: "P3", status: Decided}
+  - {row: 41, starts: "P4", status: Decided}
+  - {row: 42, starts: "P5", status: Decided}
+  - {row: 43, starts: "P6", status: Decided}
+  - {row: 44, starts: "P7", status: Decided}
+  - {row: 48, starts: "D1", status: Fixed}
+  - {row: 49, starts: "D2", status: Fixed}
+  - {row: 50, starts: "D3", status: Fixed}
+  - {row: 51, starts: "D4", status: Fixed}
+  - {row: 52, starts: "D5", status: Fixed}
+  - {row: 53, starts: "D6", status: Fixed}
+  - {row: 54, starts: "D7", status: Fixed}
+  - {row: 55, starts: "D8", status: Fixed}
+  - {row: 56, starts: "D9", status: Fixed}
+
+# Golden set: items drafted per category in eval/golden_v1.jsonl (120 in all; the pack
+# asks for 50). A test compares these counts with the file.
+golden_drafted:
+  - {row: 60, starts: "Investment policy", category: policy, drafted: 36}
+  - {row: 61, starts: "Structured lookup", category: lookup, drafted: 24}
+  - {row: 62, starts: "Hybrid risk", category: hybrid, drafted: 24}
+  - {row: 63, starts: "High-risk financial", category: high_risk, drafted: 24}
+  - {row: 64, starts: "Escalation scenarios", category: escalation, drafted: 12}

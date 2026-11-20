@@ -145,7 +145,7 @@ Check tool docstrings as each tool is built.
   - Its tests read the contract's own example responses (`src/test/contract.ts`).
   - It reads the API's address at run time from `config.json`; the API allows its origin through `FRIIS_CORS_ORIGINS`.
 - **Deployment:** one image for every host, and no vendor named in an agent, a route or a tool (ADR-009). `make check` is the single definition of the checks; CI files only call it.
-- **Tracker spreadsheet:** the owner keeps `docs/tracker/*.xlsx` open in Excel. Edit only when no `~$` lock file is present: `uv run python scripts/update_tracker.py --done <task numbers>`, which also writes the Open Items sheet from `open-items.yaml`.
+- **Tracker spreadsheet:** the owner keeps `docs/tracker/*.xlsx` open in Excel. Edit only when no `~$` lock file is present: `uv run python scripts/update_tracker.py --done <task numbers>`, which also writes the Open Items sheet from `open-items.yaml`, Sprint Plan statuses from `sprint-plan.yaml`, SLO values from `slo.yaml` and Finance Scope from `finance-scope.yaml` (all in `docs/tracker/`). Each row is checked against its text first, so a moved row is refused.
 - **New endpoints:** a new endpoint changes the reviewed contract.
   - Regenerate it with `scripts/export_openapi.py`, then the client's types with `npm run api:generate`.
   - Add a check to `scripts/smoke_test.py`; the smoke test fails until every operation has one.

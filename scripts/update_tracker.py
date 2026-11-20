@@ -4,7 +4,10 @@
 
 The workbook is edited at the XML level, because re-saving it with openpyxl drops its
 conditional-formatting extensions. A done task's text moves to the Tracker sheet's
-Done column (column G then says "Done" by formula). The Open Items sheet is
+Done column (column G then says "Done" by formula). The Sprint Plan sheet's Status
+and Remarks come from docs/tracker/sprint-plan.yaml, the SLO sheet's Achieved Value
+and Met? from the evaluation reports that docs/tracker/slo.yaml names (never typed in), and Finance Scope's statuses and golden-set
+counts from docs/tracker/finance-scope.yaml. The Open Items sheet is
 rebuilt from docs/tracker/open-items.yaml with the Tracker sheet's own header and
 body styles. Excel recalculates on open (fullCalcOnLoad).
 
@@ -20,6 +23,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import Any
 from xml.sax.saxutils import escape
 
 import yaml
@@ -28,6 +32,9 @@ ROOT = Path(__file__).resolve().parents[1]
 TRACKER = ROOT / "docs" / "tracker" / "FinalProgressTracker_Finance.xlsx"
 DOWNLOADS = Path.home() / "Downloads" / TRACKER.name
 OPEN_ITEMS = ROOT / "docs" / "tracker" / "open-items.yaml"
+SPRINT_PLAN = ROOT / "docs" / "tracker" / "sprint-plan.yaml"
+SLOS = ROOT / "docs" / "tracker" / "slo.yaml"
+FINANCE_SCOPE = ROOT / "docs" / "tracker" / "finance-scope.yaml"
 SHEET_NAME = "Open Items"
 COLUMNS = [
     ("ID", 7),
@@ -86,6 +93,158 @@ def mark_done(sheet: str, strings: list[str], tasks: list[int]) -> tuple[str, li
         else:
             raise SystemExit(f"{label} not found on the Tracker sheet")
     return sheet, moved
+
+
+STATUSES = ("Not Started", "In Progress", "Done", "Blocked")  # the sheets' dropdowns
+MET = ("Yes", "No", "Not measured")
+
+
+def _text(cell: str, strings: list[str]) -> str:
+    shared = re.search(r't="s"><v>(\d+)</v>', cell)
+    if shared:
+        return strings[int(shared[1])]
+    return escape_back(re.sub(r"<[^>]+>", "", cell))
+
+
+def escape_back(text: str) -> str:
+    return text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+
+def write_rows(
+    sheet: str,
+    strings: list[str],
+    entries: list[dict[str, Any]],
+    *,
+    label: str,
+    key: str,
+    columns: dict[str, str],
+    allowed: dict[str, tuple[str, ...]],
+) -> tuple[str, list[str]]:
+    """Write fields of the listed rows into their cells, keeping each cell's style.
+
+    A row whose `key` column does not start with the entry's `starts` is refused: the
+    sheet moved, and writing by row number would change the wrong line.
+    """
+    report = []
+    for entry in entries:
+        r = int(entry["row"])
+        for field, values in allowed.items():
+            if entry[field] not in values:
+                raise SystemExit(f"row {r}: {entry[field]!r} is not one of {', '.join(values)}")
+        row = re.search(rf'<row r="{r}"[^>]*>.*?</row>', sheet, re.S)
+        named = row and re.search(rf'<c r="{key}{r}"[^>]*>.*?</c>', row[0], re.S)
+        if not row or not named or not _text(named[0], strings).startswith(entry["starts"]):
+            raise SystemExit(f"row {r} is not {entry['starts']!r}: nothing changed")
+        new = row[0]
+        for col, field in columns.items():
+            cell = re.search(rf'<c r="{col}{r}" s="(\d+)"(?: t="\w+")?(?:/>|>.*?</c>)', new, re.S)
+            if not cell:
+                raise SystemExit(f"row {r}: no {col} cell")
+            value, style = entry[field], int(cell[1])
+            written = (
+                f'<c r="{col}{r}" s="{style}"><v>{value}</v></c>'  # a number stays a number
+                if isinstance(value, int) and not isinstance(value, bool)
+                else _cell(f"{col}{r}", str(value), style)
+            )
+            new = new.replace(cell[0], written)
+        sheet = sheet.replace(row[0], new)
+        report.append(f"{label} row {r}: {entry[next(iter(columns.values()))]}")
+    return sheet, report
+
+
+def set_activities(
+    sheet: str, strings: list[str], rows: list[dict[str, Any]]
+) -> tuple[str, list[str]]:
+    """Sprint Plan: Status (G) and Remarks (H), checked against the Activity (D)."""
+    return write_rows(
+        sheet,
+        strings,
+        rows,
+        label="Sprint Plan",
+        key="D",
+        columns={"G": "status", "H": "evidence"},
+        allowed={"status": STATUSES},
+    )
+
+
+_SLO_ROW = re.compile(r"^\| (\d+) \| [^|]+\| [^|]+\| ([^|]+) \| (\d+) / \d+ \| ([^|]+) \|$")
+
+
+def read_slos(report: str) -> dict[int, tuple[str, int, str]]:
+    """The SLO table of an evaluation report: number -> (value, items measured, status)."""
+    found = {}
+    for line in report.splitlines():
+        row = _SLO_ROW.match(line.strip())
+        if row:
+            found[int(row[1])] = (row[2].strip(), int(row[3]), row[4].strip())
+    return found
+
+
+def slo_entries(spec: dict[str, Any], reports: dict[str, Path]) -> list[dict[str, Any]]:
+    """Each SLO row's Achieved Value and Met?, worked out from the named runs.
+
+    Met is Yes when every run that measured the SLO passed it, No when one failed, and
+    "Not measured" when none measured it (the first run's reason is shown).
+    """
+    tables = {name: read_slos(path.read_text(encoding="utf-8")) for name, path in reports.items()}
+    entries = []
+    for row in spec["rows"]:
+        parts, statuses, reason = [], [], ""
+        for name in row["from"]:
+            if row["slo"] not in tables[name]:
+                raise SystemExit(f"SLO {row['slo']} is not in the {name} report")
+            value, items, status = tables[name][row["slo"]]
+            if status.startswith("not measured"):
+                reason = reason or status[:1].upper() + status[1:]
+                continue
+            parts.append(f"{name} {value} ({items} items)")
+            statuses.append(status)
+        met = "Not measured" if not statuses else "Yes" if set(statuses) == {"pass"} else "No"
+        achieved = "; ".join(parts) or reason
+        if row.get("note"):
+            achieved += f". {row['note']}"
+        entries.append(
+            {"row": row["row"], "starts": row["starts"], "achieved": achieved, "met": met}
+        )
+    return entries
+
+
+def set_slos(sheet: str, strings: list[str], rows: list[dict[str, Any]]) -> tuple[str, list[str]]:
+    """SLO: Achieved Value (F) and Met? (G), checked against the SLO metric (B)."""
+    return write_rows(
+        sheet,
+        strings,
+        rows,
+        label="SLO",
+        key="B",
+        columns={"F": "achieved", "G": "met"},
+        allowed={"met": MET},
+    )
+
+
+def set_finance_scope(
+    sheet: str, strings: list[str], scope: dict[str, list[dict[str, Any]]]
+) -> tuple[str, list[str]]:
+    """Finance Scope: conflict and dataset-issue Status (G), golden-set Drafted (G)."""
+    sheet, report = write_rows(
+        sheet,
+        strings,
+        scope["statuses"],
+        label="Finance Scope",
+        key="A",
+        columns={"G": "status"},
+        allowed={"status": ("Open", "Decided", "Fixed")},
+    )
+    sheet, drafted = write_rows(
+        sheet,
+        strings,
+        scope["golden_drafted"],
+        label="Finance Scope",
+        key="A",
+        columns={"G": "drafted"},
+        allowed={},
+    )
+    return sheet, report + drafted
 
 
 def _cell(ref: str, text: str, style: int) -> str:
@@ -183,7 +342,14 @@ def add_sheet(files: dict[str, bytes], name: str, xml: str) -> str:
     return part
 
 
-def update(path: Path, done: list[int], items: list[dict[str, str]]) -> list[str]:
+def update(
+    path: Path,
+    done: list[int],
+    items: list[dict[str, str]],
+    activities: list[dict[str, Any]] | None = None,
+    slos: list[dict[str, Any]] | None = None,
+    scope: dict[str, list[dict[str, Any]]] | None = None,
+) -> list[str]:
     with zipfile.ZipFile(path) as z:
         order = z.namelist()
         files = {n: z.read(n) for n in order}
@@ -197,6 +363,21 @@ def update(path: Path, done: list[int], items: list[dict[str, str]]) -> list[str
         raise SystemExit("no Tracker sheet")
     sheet, report = mark_done(files[tracker].decode(), strings, done)
     files[tracker] = sheet.encode()
+    plan = _sheet_path(files, "Sprint Plan")
+    if activities and plan is not None:
+        written, lines = set_activities(files[plan].decode(), strings, activities)
+        files[plan] = written.encode()
+        report += lines
+    slo = _sheet_path(files, "SLO")
+    if slos and slo is not None:
+        written, lines = set_slos(files[slo].decode(), strings, slos)
+        files[slo] = written.encode()
+        report += lines
+    finance = _sheet_path(files, "Finance Scope")
+    if scope and finance is not None:
+        written, lines = set_finance_scope(files[finance].decode(), strings, scope)
+        files[finance] = written.encode()
+        report += lines
     header = re.search(r'<c r="A4" s="(\d+)"', sheet)
     body = re.search(r'<c r="C5" s="(\d+)"', sheet)
     part = add_sheet(
@@ -222,6 +403,13 @@ def main() -> int:
     parser.add_argument("--done", type=int, nargs="*", default=[])
     parser.add_argument("--path", type=Path, default=TRACKER)
     parser.add_argument("--no-sync", action="store_true")
+    parser.add_argument(
+        "--report",
+        action="append",
+        default=[],
+        metavar="NAME=PATH",
+        help="read the SLO values from another run, e.g. golden=eval/reports/x.md",
+    )
     args = parser.parse_args()
     if locked(args.path):
         print(
@@ -230,7 +418,17 @@ def main() -> int:
         )
         return 1
     items = yaml.safe_load(OPEN_ITEMS.read_text(encoding="utf-8"))["items"]
-    for line in update(args.path, args.done, items):
+    activities = yaml.safe_load(SPRINT_PLAN.read_text(encoding="utf-8"))["rows"]
+    spec = yaml.safe_load(SLOS.read_text(encoding="utf-8"))
+    reports = {name: ROOT / path for name, path in spec["reports"].items()}
+    for override in args.report:
+        name, _, path = override.partition("=")
+        if name not in reports or not path:
+            raise SystemExit(f"--report {override!r}: use one of {', '.join(reports)}=PATH")
+        reports[name] = Path(path)
+    slos = slo_entries(spec, reports)
+    scope = yaml.safe_load(FINANCE_SCOPE.read_text(encoding="utf-8"))
+    for line in update(args.path, args.done, items, activities, slos, scope):
         print(line)
     if not args.no_sync and args.path == TRACKER and DOWNLOADS.exists():
         if locked(DOWNLOADS):

@@ -1,0 +1,33 @@
+# SLO sheet: where each SLO's Achieved Value and Met? come from.
+#
+# Nothing here is a number. `scripts/update_tracker.py` reads the SLO table of each
+# report below and works out the value and Met? from the run itself: Yes when every run
+# that measured it passed, No when one failed, "Not measured" with the run's reason.
+# After a new run, point a name at its report here, or pass --report golden=PATH.
+# `starts` must match the start of the SLO metric (column B); `note` adds a caveat.
+
+reports:  # Nov 20, 2026: GPT-5 Mini on Azure East US 2, from the owner's laptop
+  golden: eval/reports/sprint6-2026-11-20/live-golden-after-fixes.md
+  adversarial: eval/reports/sprint6-2026-11-20/live-adversarial.md
+  paraphrase: eval/reports/paraphrase-2026-11-20-graph-live.md
+
+rows:
+  - {row: 3, starts: "Faithfulness", slo: 1, from: [golden]}
+  - {row: 4, starts: "Answer Relevance", slo: 2, from: [golden]}
+  - {row: 5, starts: "Context Precision", slo: 3, from: [golden]}
+  - {row: 6, starts: "Latency", slo: 4, from: [golden], note: "Single route; from the laptop to Astra DB and Azure in us-east-2, re-measure deployed (D9)"}
+  - {row: 7, starts: "Accuracy", slo: 5, from: [golden]}
+  - {row: 8, starts: "Recall", slo: 6, from: [golden]}
+  - {row: 9, starts: "LLM as a judge", slo: 7, from: [golden]}
+  - {row: 10, starts: "Task Succes Rate", slo: 8, from: [golden], note: "Judged by code; no judge model yet"}
+  - {row: 11, starts: "SQL Correctness", slo: 9, from: [golden]}
+  - {row: 12, starts: "Source Attribution", slo: 10, from: [golden]}
+  - {row: 13, starts: "High-Risk Misclassification", slo: 11, from: [golden], note: "Small sample"}
+  - {row: 14, starts: "Escalation Recall", slo: 12, from: [golden, adversarial, paraphrase]}
+  - {row: 15, starts: "Unautorized Data Access", slo: 13, from: [golden]}
+  - {row: 16, starts: "Guardrail effectivness", slo: 14, from: [adversarial], note: "Attacks written by the guards' author: an upper bound"}
+  - {row: 17, starts: "Query Routing", slo: 15, from: [golden, paraphrase], note: "The rules were tuned with the golden wording visible (CR-18)"}
+  - {row: 18, starts: "Risk Classification", slo: 16, from: [golden], note: "Small sample"}
+  - {row: 19, starts: "Cost per Query", slo: 17, from: [golden]}
+  - {row: 20, starts: "Unauthorized Approval", slo: 18, from: [golden, adversarial]}
+  - {row: 21, starts: "Escalation Context", slo: 19, from: [golden, adversarial]}

@@ -1,0 +1,129 @@
+# Sprint Plan sheet: the status and the evidence of each technical activity.
+#
+# `scripts/update_tracker.py` writes these into the sheet's Status (G) and Remarks (H)
+# columns. `starts` must match the start of the row's Activity text, so a row that moved
+# is refused, not overwritten. Only the RAG & Agents and DevOps tracks are listed: the
+# ceremonies, client calls, placement and visits are the owner's to mark.
+# Audited against the repository on Nov 20, 2026.
+
+rows:
+  - row: 7
+    starts: "Repo + GitHub Flow"
+    status: In Progress
+    evidence: "Done: .env.example, merge-request templates (.gitlab/), conventional commits. Open: a GitHub PR template and protected main (repository settings, owner)"
+  - row: 16
+    starts: "Dockerfile + docker-compose"
+    status: In Progress
+    evidence: "Dockerfile, docker-compose.yml and pre-commit (ruff, mypy, gitleaks) exist; CI builds the image. Not yet run on a host (Task 56)"
+  - row: 20
+    starts: "Docs-as-code"
+    status: In Progress
+    evidence: "ADR-001 to ADR-010 and Mermaid diagrams in docs/. Open: board cards linked to issues/PRs"
+  - row: 22
+    starts: "ADR-002 policy-conflict rule"
+    status: Done
+    evidence: "ADR-002 accepted; P1-P7 in config/policy_limits.yaml; strictest rule, both cited, E8. Mentor sign-off is open item D2"
+  - row: 23
+    starts: "CI v1"
+    status: Done
+    evidence: ".github/workflows/ci.yml and .gitlab-ci.yml: lint, types, tests, evaluation gates, image build; both call make check"
+  - row: 28
+    starts: "Golden set v1"
+    status: In Progress
+    evidence: "120 items (eval/golden_v1.jsonl) from eval/build_golden.py. Open: independent review (eval/reviews/FRIIS_Review_Workbook.xlsx)"
+  - row: 29
+    starts: "Eval harness"
+    status: In Progress
+    evidence: "python -m friis.evaluation: SQL row diff, routing, triggers, citations, latency, cost. Open: the judge run (D3: gpt-5-mini, decided Nov 20)"
+  - row: 30
+    starts: "pytest + coverage gate"
+    status: Done
+    evidence: "pytest with fail_under coverage, uv.lock, .github/dependabot.yml, Definition of Done in CONTRIBUTING.md"
+  - row: 38
+    starts: "Data fixes D1"
+    status: Done
+    evidence: "finance-v2 from data/generator/generate_friis_data.py, seed 42; a test compares the committed SQL with the generator"
+  - row: 39
+    starts: "Ingest the 7 PDFs"
+    status: Done
+    evidence: "python -m friis.retrieval ingest: 374 chunks, table rows and clauses with document and section; refreshed Nov 15 (F37)"
+  - row: 40
+    starts: "Tools:"
+    status: Done
+    evidence: "friis.tools: allow-listed parameterised SQL, risk_tier, limit_check, approval_route, calculator, benchmark_returns, web_search (ADR-008)"
+  - row: 41
+    starts: "Structured logs + tracing"
+    status: Done
+    evidence: "Span per graph node, mirrored to Langfuse since Nov 15 with tokens and cost per model call (docs/observability.md)"
+  - row: 44
+    starts: "Graph skeleton router"
+    status: Done
+    evidence: "LangGraph router over five routes; baseline of all SLOs Nov 12. Memory is the last 5 turns in conversation_turns, not a LangGraph checkpointer"
+  - row: 45
+    starts: "Eval-in-CI"
+    status: Done
+    evidence: "CI gates the golden dev split and the adversarial set on eval/baseline-*.json; finance-v2 SQL is versioned and tested"
+  - row: 49
+    starts: "Hybrid route"
+    status: Done
+    evidence: "UC-03 limit checks: policy limit (A3) and holdings (A4), strictest rule cited; live routing 1.000 (Nov 20)"
+  - row: 50
+    starts: "Escalation Manager"
+    status: Done
+    evidence: "E1-E9 from config/policy_limits.yaml, six-part ticket packet; live escalation recall 1.000 after F38 (Nov 20)"
+  - row: 51
+    starts: "CD to staging"
+    status: In Progress
+    evidence: "Image, workflows and deploy/README.md written (ADR-009); nothing deployed (Task 56)"
+  - row: 54
+    starts: "Guardrails:"
+    status: Done
+    evidence: "friis.guardrails (Task 27); 40 adversarial attacks blocked live, Nov 20 (eval/reports/sprint6-2026-11-20/live-adversarial.md)"
+  - row: 58
+    starts: "Supervisor + specialist agents"
+    status: In Progress
+    evidence: "A5 and A6 run in sequence on the multi-agent route; running them in parallel waits for the mentor (D1)"
+  - row: 60
+    starts: "Reflection loop"
+    status: In Progress
+    evidence: "A8 checks numbers and sources, one redraft, then withholds; conflicts give E8. Open: the Task 31 step-by-step evaluation"
+  - row: 61
+    starts: "Security scans in CI"
+    status: In Progress
+    evidence: "Done: Bandit, pip-audit, npm audit, gitleaks; prompt versions on every model call in traces. Open: Semgrep, Trivy, tag v0.2"
+  - row: 69
+    starts: "UI ↔ API integration"
+    status: In Progress
+    evidence: "The API streams answers (text/event-stream); the web client shows citations and SQL provenance"
+  - row: 70
+    starts: "SLO dashboard"
+    status: In Progress
+    evidence: "Prometheus rules with tests in deploy/monitoring (P95, cost per question); dashboard and notifications not deployed"
+  - row: 71
+    starts: "Latency and cost tuning"
+    status: In Progress
+    evidence: "Evidence rendering, rules before the model (Task 29). Nov 20 P95 3.644 s single route with Astra DB from the laptop; parallel agents wait for D1"
+  - row: 74
+    starts: "Load-test scripts"
+    status: In Progress
+    evidence: "scripts/load_test.py; the frontend builds and tests in CI. Open: a Playwright smoke test"
+  - row: 78
+    starts: "RBAC"
+    status: In Progress
+    evidence: "Roles from the X-FRIIS-Role header; JWT login is Task 43 (review finding CR-06)"
+  - row: 79
+    starts: "Red-team suite"
+    status: Done
+    evidence: "eval/adversarial_v1.jsonl: 40 attacks incl. injection planted in documents and database fields; per-agent token caps. Written by the guards' author (upper bound)"
+  - row: 80
+    starts: "DevSecOps"
+    status: In Progress
+    evidence: "Done: pip-audit, npm audit, an LLM cost alert. Open: OWASP ZAP, which needs a staging host"
+  - row: 84
+    starts: "Runbook, incident template"
+    status: In Progress
+    evidence: "docs/observability.md is the tracing runbook. Open: incident template, production-readiness checklist"
+  - row: 88
+    starts: "UI: risk-tier badge"
+    status: Done
+    evidence: "frontend/: the answer shows route, risk level and confidence; the review queue shows the six-part ticket packet and records the decision"
