@@ -20,6 +20,8 @@ import httpx
 import numpy as np
 
 from friis.llm.endpoint import KEEP_ALIVE_S, OPENAI_URL, endpoint_from_environment
+from friis.llm.usage import cost_usd
+from friis.observability.tracing import child_span
 
 DIMENSIONS = 1536
 # Texts per embedding request. A request of 100 took 11 s from a laptop to another
@@ -91,10 +93,25 @@ class OpenAIEmbedder:
         missing = [t for t in dict.fromkeys(texts) if _key(t) not in self._cache]
         for start in range(0, len(missing), BATCH):
             batch = missing[start : start + BATCH]
-            response = self._post({"model": self._send_as, "input": batch})
-            response.raise_for_status()
-            for text, item in zip(batch, response.json()["data"], strict=True):
-                self._cache[_key(text)] = item["embedding"]
+            with child_span(
+                "embedding.batch",
+                observation_type="embedding",
+                model=self.name,
+                texts=len(batch),
+                usage_known=False,
+            ) as span:
+                response = self._post({"model": self._send_as, "input": batch})
+                response.raise_for_status()
+                body = response.json()
+                tokens = body.get("usage", {}).get("prompt_tokens")
+                if tokens is not None:
+                    span.attributes.update(
+                        usage_known=True,
+                        usage_details={"input": tokens},
+                        cost_details={"total": cost_usd(self.name, tokens, 0)},
+                    )
+                for text, item in zip(batch, body["data"], strict=True):
+                    self._cache[_key(text)] = item["embedding"]
         return [self._cache[_key(t)] for t in texts]
 
     def _post(self, body: dict[str, object]) -> httpx.Response:

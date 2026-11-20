@@ -86,3 +86,28 @@ Reports: [offline](reports/offline-2026-11-14-graph-all.md), [live, first run](r
 **Not measured, and why.** Task success rate (SLO 8), faithfulness, answer relevance, accuracy, LLM-as-judge and source attribution need gpt-5-mini's answers and a judge model; the offline stand-in quotes clauses and states tool results, so judging its wording would measure the stand-in, not FRIIS. Grounding is measured in its code half only (every number from a source); the claim-by-claim half needs the judge. Cost per question is $0 because no LLM is called; SLO 17 is measured when the key exists. These stay *not measured* until then; nothing is estimated.
 
 Every item waits for a named second reviewer (`reviewer`) before the set is frozen as v1. How each SLO is measured, and when it must pass, is in the [Evaluation & Measurement Plan](../docs/evaluation-plan.md); targets are in [`config/slos.yaml`](../config/slos.yaml).
+
+## Langfuse and repeated live answers (Nov 15, 2026)
+
+[Runbook](../docs/observability.md) · [task audit through 30](../docs/task-30-audit-2026-11-15.md).
+
+The default writer now renders cited evidence and calculated facts in code (`answer_writer: evidence`). GPT-5 Mini still interprets unsettled questions and supports corrective steps. The experimental model writer remains available but does not promise stable wording or numeric coverage. Historical Nov 14 results above describe that earlier writer.
+
+Use `--system graph --no-cache --repeat 3 --budget-usd ...` for fresh repeatability runs; add `--langfuse-dataset friis-golden-v1` to link each repetition to the cloud dataset, graph traces and code scores. The Markdown report describes the first repetition's quality/latency; the companion JSON compares all three and reports factual changes, incomplete items and exact answer text equality. No result cache can satisfy this check.
+
+The final [acceptance report](reports/audit-2026-11-15/live-repeatability-acceptance-all.md) and [comparison](reports/audit-2026-11-15/live-repeatability-acceptance-all.repeatability.json) verify **120/120 identical answers and factual signatures across three uncached runs** (360 executions; no failures). LLM usage was **$0.03525175 across all three**, excluding embeddings. This ran from the owner's laptop against Azure OpenAI East US 2, model `gpt-5-mini-2025-08-07`, with a temporary local PostgreSQL database, `finance-v2`, real `text-embedding-3-small` embeddings and in-memory vectors. The index was warm; embedding vectors were reused normally, but graph/model/answer results were not cached. Four questions ran concurrently.
+
+| Final run, repetition 1 | Measured value | Target/status |
+| --- | ---: | --- |
+| Task success, judged by code | 104/120 (0.867) | Below 0.90; Task 28 remains open |
+| P95 single-route latency | 2.103 s | Meets 3 s in this environment |
+| P95 multi-agent latency | 1.496 s | Meets 6 s in this environment |
+| Route, trigger and escalation labels | 120/120 each | Matches this golden set |
+| SQL rows | 25/25 scored items | Matches |
+| Every number grounded in a source | 120/120 | Matches the code check |
+| Labelled clauses cited | 0.917 over 96 items | Missing citations still affect quality |
+| Labelled facts' numbers stated | 0.796 over 87 items | Missing facts still affect quality |
+
+Initial writer variation and intermediate full-run routing failures are retained in this directory and regression fixtures (F31–F35). They drove the evidence renderer and rules for compliance holdings, regulatory investigations/red flags and concrete approval-authority cases. The original five-question sample matched only 3/5; the intermediate full runs matched 119/120, 118/120 and 119/120. The final result is evidence for this fixed corpus and known set, not a guarantee for arbitrary questions or outages. Rules were refined with the golden questions visible; independent paraphrases and review remain necessary (CR-18).
+
+The [cloud readback](reports/audit-2026-11-15/langfuse-final-readback.json) verified all 360 experiment items, 3,903 item scores and both run-level repeatability scores per experiment. Trace nesting, model tokens/cost and request-derived HTTP trace IDs were checked. Cloud copies of the 120 golden and 40 adversarial items match local generated data, but none has an independent reviewer yet. SLOs needing an independent judge remain unmeasured. Scores prefixed `code.` are code checks, not semantic quality judgments. Prometheus scrape/rules have local evidence; monitoring deployment and notifications remain open.

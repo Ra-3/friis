@@ -55,7 +55,7 @@ RULES = [
         # procedure, the "volatility index" an indicator, and "sector exposure of" a
         # fund a lookup, so neither "exposure" alone nor those names set this floor.
         pattern=r"\b(volatil\w*\b(?!\s+index)|stress\w*\b(?!\s+tests?\b)|underperform\w*"
-        r"|regulatory scrutiny|unusual|anomal\w*)",
+        r"|regulatory (scrutiny|investigation)|unusual|anomal\w*)",
         route=Route.MULTI_AGENT,
         final=False,
     ),
@@ -64,6 +64,27 @@ RULES = [
         pattern=r"\b(within|breach\w*|exceed\w*|aligned|compliant|violat\w*)\b.*"
         r"\b(limits?|rules?|caps?|thresholds?)\b",
         route=Route.HYBRID,
+        final=False,
+    ),
+    Rule(
+        name="approval_authority_case",
+        # Authority for a concrete purchase amount is UC-09. "Who must approve?"
+        # remains a policy question; an explicit override still wins above this.
+        pattern=r"\b(can|could|may) (the )?(portfolio manager|risk manager|cio|"
+        r"investment committee)\b.*\bapprove\b.*"
+        r"(\$\s*\d|\b\d+(?:\.\d+)?\s*(million|billion)\b)",
+        route=Route.MULTI_AGENT,
+        final=True,
+    ),
+    Rule(
+        name="compliance_holdings",
+        # Compliance exposure of concrete holdings/entities is UC-07: it needs
+        # rules and flags. Do not promote questions about what policy requires.
+        pattern=r"^(?!.*\b(must|may|should|required)\b)\s*(show|list|which|do|does|are)\b"
+        r"(?=.*\b(portfolios?|holdings?|hold|assets?|fund|counterparties)\b)"
+        r"(?=.*\b(sanction\w*|restricted[- ]jurisdiction|regulatory (investigation|red flags)"
+        r"|compliance and legal review)\b)",
+        route=Route.MULTI_AGENT,
         final=False,
     ),
     Rule(

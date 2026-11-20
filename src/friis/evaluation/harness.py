@@ -37,7 +37,7 @@ from friis.escalation.packet import packet_gaps
 from friis.escalation.repository import EscalationRepository
 from friis.evaluation import scorers
 from friis.evaluation.items import EvalItem
-from friis.observability.tracing import current_request_id
+from friis.observability.tracing import Tracer, current_request_id
 from friis.orchestration.routing import RULES, decide_route
 from friis.schemas import QueryResponse, RiskLevel, Route
 
@@ -62,6 +62,7 @@ class Observation(BaseModel):
     llm_calls: int | None = None
     # Who wrote the answer: the model, the extractive stand-in, or a database listing.
     writer: str | None = None
+    request_id: str | None = None
     error: str | None = None
 
 
@@ -202,13 +203,25 @@ class GraphSystem:
         token = current_request_id.set(trace_id)
         started = time.perf_counter()
         try:
-            final = await graph.ainvoke(state)
+            tracer = self._deps.tracer if self._deps is not None else Tracer(sinks=[])
+            with tracer.span(
+                "evaluation.item",
+                item_id=item.metadata.id,
+                fingerprint=item.fingerprint,
+                system=self.fingerprint,
+                data_version=item.metadata.data_version,
+                corpus_version=item.metadata.corpus_version,
+                split=item.metadata.split,
+            ):
+                final = await graph.ainvoke(state)
         finally:
             latency = (time.perf_counter() - started) * 1000
             current_request_id.reset(token)
         steps: dict[str, float] = {}
         if self._deps is not None:
             for span in self._deps.tracer.trace(trace_id):
+                if not span.name.startswith("graph."):
+                    continue  # nested model/tool spans overlap the node, not extra latency
                 name = span.name.removeprefix("graph.")
                 steps[name] = round(steps.get(name, 0.0) + (span.duration_ms or 0.0), 3)
         body: QueryResponse = final["response"]
@@ -235,6 +248,7 @@ class GraphSystem:
             llm_ms=usage.llm_ms,
             llm_calls=usage.calls,
             writer=final["draft"].writer if final.get("draft") is not None else None,
+            request_id=trace_id,
         )
 
 

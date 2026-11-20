@@ -1,0 +1,54 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="friis",instance="api:8000"}'
+        values: '0+0x10'
+      - series: 'friis_http_requests_total{status="500"}'
+        values: '0+1x10'
+      - series: 'friis_model_errors_total{model="test",operation="generation"}'
+        values: '0+1x10'
+      - series: friis_question_cost_usd_sum
+        values: '0+0.03x10'
+      - series: friis_question_cost_usd_count
+        values: '0+1x10'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: FriisUnavailable
+        exp_alerts:
+          - exp_labels: {job: friis, instance: 'api:8000', severity: critical}
+            exp_annotations: {summary: FRIIS metrics endpoint cannot be reached}
+      - eval_time: 7m
+        alertname: FriisServerErrors
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: FRIIS is returning server errors}
+      - eval_time: 7m
+        alertname: FriisModelErrors
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: A model call failed or timed out}
+      - eval_time: 7m
+        alertname: FriisAverageQuestionCost
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: Average question LLM cost exceeds the configured 2-cent target}
+  - interval: 1m
+    input_series:
+      - series: 'up{job="friis",instance="api:8000"}'
+        values: '1+0x10'
+      - series: 'friis_http_requests_total{status="200"}'
+        values: '0+1x10'
+      - series: 'friis_model_errors_total{model="test",operation="generation"}'
+        values: '0+0x10'
+      - series: friis_question_cost_usd_sum
+        values: '0+0.001x10'
+      - series: friis_question_cost_usd_count
+        values: '0+1x10'
+    alert_rule_test:
+      - {eval_time: 7m, alertname: FriisUnavailable, exp_alerts: []}
+      - {eval_time: 7m, alertname: FriisServerErrors, exp_alerts: []}
+      - {eval_time: 7m, alertname: FriisModelErrors, exp_alerts: []}
+      - {eval_time: 7m, alertname: FriisAverageQuestionCost, exp_alerts: []}

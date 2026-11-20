@@ -1,0 +1,8 @@
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "127.0.0.1:9091:9090"  # 9090 belongs to MinIO in the Langfuse profile

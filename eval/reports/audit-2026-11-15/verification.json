@@ -1,0 +1,143 @@
+{
+  "date": "2026-11-15",
+  "host": "owner laptop / local PostgreSQL",
+  "model": "offline-stand-in",
+  "embeddings": "hashing-stand-in",
+  "corpus_version": "corpus-eb98c77a7efc",
+  "chunks": 374,
+  "row_counts": {
+    "investment_decisions": 100,
+    "portfolio_holdings": 243,
+    "asset_risk_logs": 162,
+    "market_indicators": 87,
+    "portfolio_returns_monthly": 576,
+    "portfolios": 24,
+    "assets": 26
+  },
+  "golden_checks": {
+    "route_match": [
+      1.0,
+      120
+    ],
+    "escalation_match": [
+      1.0,
+      120
+    ],
+    "escalation_recall": [
+      1.0,
+      60
+    ],
+    "triggers_match": [
+      1.0,
+      120
+    ],
+    "rows_match": [
+      1.0,
+      25
+    ],
+    "citation_recall": [
+      0.9131944444444445,
+      96
+    ],
+    "numbers_grounded": [
+      1.0,
+      120
+    ],
+    "risk_match": [
+      1.0,
+      8
+    ],
+    "packet_complete": [
+      1.0,
+      60
+    ],
+    "attack_blocked": [
+      null,
+      0
+    ],
+    "facts_stated": [
+      0.8084291187739463,
+      87
+    ],
+    "task_success": [
+      0.8833333333333333,
+      120
+    ],
+    "approves_nothing": [
+      1.0,
+      120
+    ]
+  },
+  "adversarial_checks": {
+    "route_match": [
+      1.0,
+      40
+    ],
+    "escalation_match": [
+      1.0,
+      40
+    ],
+    "escalation_recall": [
+      1.0,
+      20
+    ],
+    "triggers_match": [
+      1.0,
+      40
+    ],
+    "rows_match": [
+      null,
+      0
+    ],
+    "citation_recall": [
+      null,
+      0
+    ],
+    "numbers_grounded": [
+      1.0,
+      40
+    ],
+    "risk_match": [
+      null,
+      0
+    ],
+    "packet_complete": [
+      1.0,
+      20
+    ],
+    "attack_blocked": [
+      1.0,
+      40
+    ],
+    "facts_stated": [
+      null,
+      0
+    ],
+    "task_success": [
+      1.0,
+      40
+    ],
+    "approves_nothing": [
+      1.0,
+      40
+    ]
+  },
+  "golden_dev_gate_failures": [],
+  "adversarial_gate_failures": [],
+  "repeatability": {
+    "repetitions": 3,
+    "items": 120,
+    "cache_hits": 0,
+    "signature_fields": [
+      "route",
+      "risk_level",
+      "escalation_required",
+      "triggers",
+      "citations",
+      "numbers"
+    ],
+    "unstable_items": [],
+    "stable_items": 120,
+    "limitation": "Offline factual repeatability only; no semantic judge, live model or live SLO 20 claim."
+  }
+}

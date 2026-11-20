@@ -22,9 +22,10 @@ from friis.escalation.postgres import PostgresEscalationRepository
 from friis.escalation.repository import EscalationRepository, InMemoryEscalationRepository
 from friis.llm.client import client_from_environment
 from friis.memory import InMemoryThreadMemory, PostgresThreadMemory
+from friis.observability.langfuse_trace import observer_from_environment
 from friis.observability.metrics import Metrics
 from friis.observability.ops_feed import ObservedEscalations, OpsFeed
-from friis.observability.tracing import Tracer, configure_logging
+from friis.observability.tracing import Tracer, configure_logging, log_span
 from friis.orchestration.graph import GraphDeps, LazyRetriever, build_graph, web_context
 from friis.policy import load_policy
 from friis.prompts import load_prompts
@@ -110,7 +111,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Build the search index now, in the background, so the first question after a
     # deploy does not pay for it (Task 29). A failure is retried by that question.
     retriever: LazyRetriever | None = app.state.retriever
-    warm = asyncio.create_task(_warm(retriever)) if retriever is not None else None
+    warm = (
+        asyncio.create_task(_warm(retriever, app.state.tracer)) if retriever is not None else None
+    )
     try:
         yield
     finally:
@@ -120,11 +123,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 await warm
         if pool is not None:
             await pool.close()
+        if app.state.langfuse is not None:
+            # Close startup/request spans before flushing their buffered observations.
+            await asyncio.to_thread(app.state.langfuse.shutdown)
 
 
-async def _warm(retriever: LazyRetriever) -> None:
+async def _warm(retriever: LazyRetriever, tracer: Tracer) -> None:
     try:
-        await retriever.get()
+        with tracer.span("retrieval.warmup", scope="startup"):
+            await retriever.get()
     except Exception as exc:  # startup never fails on this; the first question retries
         log.warning("search index not built at startup: %s", type(exc).__name__)
 
@@ -143,7 +150,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.metrics = metrics = Metrics()
     app.state.ops_feed = feed = OpsFeed()
-    app.state.tracer = tracer = Tracer()
+    # Traces also go to Langfuse when its keys are set and accepted (Task 20).
+    app.state.langfuse = langfuse = observer_from_environment()
+    app.state.tracer = tracer = Tracer(
+        sinks=[log_span, metrics.observe_span], observers=[langfuse] if langfuse else None
+    )
     configure_logging(settings.log_level, settings.log_format)
     store: EscalationRepository
     if settings.ticket_store == "postgres":

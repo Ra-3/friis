@@ -29,6 +29,9 @@ class GraphBudget(BaseModel):
     # Whether A2 asks the model every time, or only when the routing rule and the
     # keyword classifier do not already agree on the route (Task 29).
     classify_with_model: Literal["always", "when_rules_do_not_settle"] = "always"
+    # Evidence rendering fixes the answer for a given route, facts and corpus.
+    # The model writer remains available for explicitly selected experiments.
+    answer_writer: Literal["evidence", "model"] = "evidence"
     timeout_s: Timeouts
 
 

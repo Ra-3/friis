@@ -1,0 +1,35 @@
+groups:
+  - name: friis
+    rules:
+      - alert: FriisUnavailable
+        expr: up{job="friis"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: FRIIS metrics endpoint cannot be reached
+      - alert: FriisServerErrors
+        expr: sum(rate(friis_http_requests_total{status=~"5.."}[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: FRIIS is returning server errors
+      - alert: FriisModelErrors
+        expr: sum(increase(friis_model_errors_total[5m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: A model call failed or timed out
+      - alert: FriisAverageQuestionCost
+        expr: >-
+          sum(rate(friis_question_cost_usd_sum[15m]))
+          / sum(rate(friis_question_cost_usd_count[15m])) > 0.02
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Average question LLM cost exceeds the configured 2-cent target
+  # HTTP metrics label endpoint paths, not the graph's selected route. Per-route
+  # 3s/6s latency SLOs are evaluated in the evaluation reports, not approximated here.

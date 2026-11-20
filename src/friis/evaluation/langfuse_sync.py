@@ -43,10 +43,9 @@ def push(items: list[EvalItem], dataset: str, client: DatasetClient) -> int:
     return len(items)
 
 
-def client_from_environment() -> DatasetClient:  # pragma: no cover - needs real keys
+def client_from_environment() -> Any:  # pragma: no cover - needs real keys
     missing = [k for k in KEYS if not os.environ.get(k)]
     if missing:
         raise RuntimeError(f"Langfuse keys are not set ({', '.join(missing)}); nothing sent")
     langfuse = importlib.import_module("langfuse")  # the optional "observability" extra
-    client: DatasetClient = langfuse.Langfuse(host=os.environ["LANGFUSE_BASE_URL"])
-    return client
+    return langfuse.Langfuse(base_url=os.environ["LANGFUSE_BASE_URL"], timeout=10)

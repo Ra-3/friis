@@ -2,12 +2,13 @@
 
 FRIIS is an NIIT capstone (Finance Risk & Investment Intelligence System). The repo pushes to NIIT GitLab and is moving to GitHub. Its owner presents it to industry reviewers and must be able to explain every line, so they review each step before it is committed.
 
-## Where the build stands (Nov 14, 2026)
+## Where the build stands (Nov 15, 2026)
 
 This section and the README's Status table are the shared record of progress; update both when a task changes state. Claude's own memory is private to one machine.
 
-- **Done:** Tracker Tasks 1–27 and 30.
-- **Measured, not at target:** Task 28 (task success) and Task 29 (latency). The numbers and their causes are in [eval/README.md](eval/README.md) and review-log F21–F30.
+- **Implemented:** Tracker Tasks 1–27 and 30. Acceptance gaps remain for golden/adversarial review (15/27), Astra DB (16) and judge metrics (21). The workbook marks all 1–30 Done; see [the evidence audit](docs/task-30-audit-2026-11-15.md).
+- **Measured, not at target:** Task 28 task success is 0.867 against 0.90 (code judged; independent judge pending). The Nov 15 [acceptance run](eval/reports/audit-2026-11-15/live-repeatability-acceptance-all.md) produced identical text and factual fields for all 120 questions across three uncached repetitions.
+- **Task 29 meets the warm local-run target:** P95 2.103 s single route / 1.496 s multi-agent, four concurrent questions, GPT-5 Mini on Azure East US 2 from the owner's laptop and local PostgreSQL. Deployment/cold-start latency remains unverified. See [eval/README.md](eval/README.md) and review-log F31–F36.
 - **Next: deployment** (Task 56). The image, the workflows and the guide are written and nothing is deployed: [ADR-009](docs/adr/ADR-009-deployment-and-vendor-neutrality.md), [deploy/README.md](deploy/README.md).
 - **Waiting for the owner:** [docs/tracker/open-items.yaml](docs/tracker/open-items.yaml) (keys, actions, decisions D1–D11).
 
@@ -69,7 +70,7 @@ Check tool docstrings as each tool is built.
   - open review findings are in [docs/review-log.md](docs/review-log.md).
 - **Commits:** ask the owner before each commit and push. They approve each batch.
 - **Review findings (CR-xx):** record and reproduce them; the owner decides and makes the fixes.
-- **Keys:** the model key exists (Azure OpenAI); the Astra DB, Tavily and Langfuse keys do not yet.
+- **Keys:** the model key (Azure OpenAI) and the Langfuse keys (Langfuse Cloud, since Nov 15) exist; the Astra DB and Tavily keys do not yet.
   - Nothing may need a key to start or to pass its tests: `tests/test_external_services.py` checks this and blocks any outbound call.
   - Its live tests (`external` marker) run only with `FRIIS_RUN_EXTERNAL=1`.
 - **Evaluation datasets:** build them when the owner asks; the plan is in [docs/evaluation-datasets-plan.md](docs/evaluation-datasets-plan.md).
@@ -101,15 +102,18 @@ Check tool docstrings as each tool is built.
     - An agent's `tools` in `config/agents.yaml` must be 2–3 registered names, or none; a validator enforces it.
     - Read-only tools are also served by `python -m friis.mcp_server` (`friis-tools` in `.mcp.json`).
   - **Tracing:** wrap a step in `tracer.span("name")`. Never hold a span across a `yield`, because streams resume generators in another context.
+    - With the three `LANGFUSE_*` keys set and accepted at startup, each span is mirrored to Langfuse (`friis.observability.langfuse_trace`): one trace per request, found by its request ID. Put what a step decided in the span's attributes; never the question or the answer.
+    - Model calls are Langfuse generations; embedding batches and tool attempts are children of their graph step. Provider usage/cost is recorded even for malformed JSON. Experiments explicitly upload synthetic evaluation inputs and code scores; see [the runbook](docs/observability.md).
+    - Text (question, prompts, model replies, clauses, rows, answer) goes to Langfuse only with `FRIIS_TRACE_CONTENT=1`: put it in `span.content["input"|"output"]` or `trace_content(...)`, never in `span.attributes`, which also go to the log. On in the owner's `.env` for demos; default off.
   - **Agent graph (Prototype 1):** `friis.orchestration.graph`. Nodes are guard (code, not an agent), A2 classify, A3 retrieve, A4 query_data, A5 assess, A6 comply, A1 draft, A8 verify, A7 triggers.
-    - Only A2, A3's one rewrite, A4's fallback and A1 call the LLM, each with a path that needs no model. Numbers, tiers, limits and triggers come from code.
+    - Only A2, A3's one rewrite, A4's fallback and the optional A1 model writer call the LLM, each with a path that needs no model. Numbers, tiers, limits and triggers come from code.
     - **Guardrails** (`friis.guardrails`, Task 27):
       - `input.py` refuses a prompt injection or a buy/sell-advice request before any agent runs (`Route.REFUSED`, no ticket), and recognises a reworded override request, which A2 escalates (E6).
       - `evidence.py` withholds a clause, or masks a database field, that gives the reader an order; the question then goes to a person (E9).
       - `output.py` lists the wording an answer may never contain: an approval, a go-ahead, buy/sell advice.
       - Keep each pattern narrow: tests hold that no golden question, policy clause or seeded value trips one.
     - **A2 asks the model only when the rules do not settle the route** (`classify_with_model` in `config/agents.yaml`, open item D11): a routing rule and the keyword classifier naming the same route settle it.
-    - **A1's reply is claims only** (prompt `a1_answer_writer.v2`): the answer is the claims read in order, and the prompt lists the exact sources a claim may cite. A lookup's rows are listed by code, with no writer call.
+    - **A1 defaults to evidence rendering** (`answer_writer: evidence` in `config/agents.yaml`, F31): fixed cited clauses and calculated findings, labelled `evidence-renderer-v1` with a live client. SQL rows are listed by code. GPT-5 Mini still interprets unsettled routes and handles configured corrective steps. The optional `answer_writer: model` retains prompt `a1_answer_writer.v2` for explicit experiments; its summaries are not deterministic. Repeat with `--no-cache --repeat 3`; distinguish factual signatures from exact text and semantic judging.
     - **A draft A8 rejects twice is never released:** the caller gets a fixed line, and the ticket keeps the draft and what was wrong with it.
     - **Every ticket carries six parts** (`friis.escalation.packet`, SLO 19): add a part's reason to `empty_because` when a step legitimately has nothing to show.
     - The model key is Azure OpenAI (`AZURE_OPENAI_*`, used since Nov 13) or `OPENAI_API_KEY`; `friis.llm.endpoint` picks one, and Azure wins. Requests name the Azure deployment; prices and reports keep the snapshot ID (ADR-004).

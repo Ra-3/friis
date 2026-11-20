@@ -20,6 +20,7 @@ import httpx
 
 from friis.llm.endpoint import KEEP_ALIVE_S, OPENAI_URL, endpoint_from_environment
 from friis.llm.usage import Usage, current_usage
+from friis.observability.tracing import child_span
 from friis.prompts import PromptTemplate
 
 OFFLINE = "offline-stand-in"
@@ -149,6 +150,33 @@ class OpenAIClient:
     ) -> LLMReply:
         usage = usage or current_usage()
         usage.reserve()
+        with child_span(
+            "llm.complete",
+            observation_type="generation",
+            model=self.model,
+            version=prompt.key,
+            agent=prompt.agent,
+            model_parameters={
+                "max_output_tokens": prompt.max_output_tokens,
+                "reasoning_effort": "minimal",
+            },
+            usage_known=False,
+        ) as span:
+            span.content["input"] = {
+                "instructions": prompt.system,
+                "input": prompt.render(**values),
+            }
+            reply = await self._complete(prompt, values, usage, span.attributes)
+            span.content["output"] = reply.data
+            return reply
+
+    async def _complete(
+        self,
+        prompt: PromptTemplate,
+        values: dict[str, str],
+        usage: Usage,
+        attributes: dict[str, Any],
+    ) -> LLMReply:
         schema_hint = json.dumps(prompt.output_schema)
         started = time.perf_counter()
         try:
@@ -165,6 +193,32 @@ class OpenAIClient:
             )
             response.raise_for_status()
             body = response.json()
+            # The provider may have billed a reply even when its JSON is invalid.
+            # Record supplied usage before parsing the answer. Never invent usage
+            # for a timeout or a response which omitted its usage field.
+            tokens = body.get("usage", {})
+            cached = tokens.get("input_tokens_details", {}).get("cached_tokens", 0)
+            input_tokens, output_tokens = (
+                tokens.get("input_tokens", 0),
+                tokens.get("output_tokens", 0),
+            )
+            spent = usage.record(
+                self.model,
+                input_tokens,
+                output_tokens,
+                cached,
+                latency_ms=(time.perf_counter() - started) * 1000,
+            )
+            if "usage" in body:
+                attributes.update(
+                    usage_known=True,
+                    usage_details={
+                        "input": max(0, input_tokens - cached),
+                        "input_cached": cached,
+                        "output": output_tokens,
+                    },
+                    cost_details={"total": spent},
+                )
             text = "".join(
                 part.get("text", "")
                 for item in body.get("output", [])
@@ -174,15 +228,6 @@ class OpenAIClient:
         except (httpx.HTTPError, ValueError, KeyError) as exc:
             raise LLMUnavailable(f"{self.model}: {type(exc).__name__}") from None
         latency_ms = (time.perf_counter() - started) * 1000
-        tokens = body.get("usage", {})
-        cached = tokens.get("input_tokens_details", {}).get("cached_tokens", 0)
-        usage.record(
-            self.model,
-            tokens.get("input_tokens", 0),
-            tokens.get("output_tokens", 0),
-            cached,
-            latency_ms=latency_ms,
-        )
         return LLMReply(
             data,
             self.model,

@@ -46,6 +46,8 @@ from friis.evaluation.harness import (
 from friis.evaluation.items import EvalItem, load_items
 from friis.evaluation.langfuse_sync import client_from_environment, push
 from friis.evaluation.report import CHECKS, summary, write_report
+from friis.observability.langfuse_trace import observer_from_environment
+from friis.observability.tracing import Tracer
 from friis.settings import REPO_ROOT, get_settings
 
 CACHE_DIR = REPO_ROOT / "eval" / ".cache"
@@ -75,11 +77,17 @@ def _parser() -> argparse.ArgumentParser:
             cmd.add_argument("--ids", help="run only these items, e.g. GQ-001,GQ-024")
             cmd.add_argument("--out", type=Path, default=REPORTS_DIR)
             cmd.add_argument("--no-cache", action="store_true")
+            cmd.add_argument(
+                "--repeat", type=int, default=1, help="1 or at least 3 uncached graph runs"
+            )
             cmd.add_argument("--concurrency", type=int, default=8)
             cmd.add_argument(
                 "--budget-usd", type=float, help="stop starting items once this much is spent"
             )
             cmd.add_argument("--note", help="a line for the report: where and how it was run")
+            cmd.add_argument(
+                "--langfuse-dataset", help="publish a fresh graph experiment to this dataset"
+            )
         if name == "push":
             cmd.add_argument("--dataset", required=True)
     return parser
@@ -118,7 +126,12 @@ async def _graph_run(
         kwargs={"autocommit": True},
     )
     await pool.open(wait=True)
+    observer = None
     try:
+        if args.langfuse_dataset:
+            observer = observer_from_environment()
+            if observer is None:
+                raise ValueError("Langfuse is unavailable; no experiment was run")
         async with pool.connection() as conn:
             cur = await conn.execute(
                 "SELECT (SELECT version FROM dataset_versions ORDER BY loaded_at DESC LIMIT 1),"
@@ -127,7 +140,10 @@ async def _graph_run(
             data, corpus = await cur.fetchone() or (None, None)
         llm = llm_from_env(get_settings().writer_model)
         tickets = InMemoryEscalationRepository()  # an evaluation never writes a real ticket
-        deps = GraphDeps(llm=llm, escalations=tickets, pool=pool, retriever=LazyRetriever(pool))
+        tracer = Tracer(sinks=[], observers=[observer] if observer else None)
+        deps = GraphDeps(
+            llm=llm, escalations=tickets, pool=pool, retriever=LazyRetriever(pool), tracer=tracer
+        )
         system = GraphSystem(
             build_graph(deps),
             f"graph:{llm.model}:{code_fingerprint(REPO_ROOT)}:{data}:{corpus}",
@@ -137,17 +153,56 @@ async def _graph_run(
         # Build the search index before the first item, as the API does at startup, so
         # no question is timed while the corpus is being embedded. Without it every
         # document question would escalate, so the run stops here, before any spend.
-        if await deps.get_retriever() is None:
+        with tracer.span("retrieval.warmup", scope="evaluation_startup"):
+            retriever = await deps.get_retriever()
+        if retriever is None:
             raise NoSearchIndex(
                 "no search index: the database holds no chunks (python -m friis.retrieval"
                 " ingest), or the embedding service did not answer. Nothing was run."
             )
-        results = await run(
-            items, system, cache, concurrency=args.concurrency, budget_usd=args.budget_usd
-        )
-        return system, results
+        runs, spent = [], 0.0
+        run_name = args.report_name or datetime.now(UTC).strftime("friis-%Y%m%d-%H%M%S")
+        for repetition in range(1, args.repeat + 1):
+            remaining = None if args.budget_usd is None else max(0.0, args.budget_usd - spent)
+            if observer is not None:
+                from friis.evaluation.experiments import experiment  # noqa: PLC0415
+
+                results, url, experiment_id = await experiment(
+                    items,
+                    system,
+                    observer.client,
+                    args.langfuse_dataset,
+                    run_name if args.repeat == 1 else f"{run_name}-{repetition}",
+                    args.concurrency,
+                    remaining,
+                )
+                args.experiment_urls = [*getattr(args, "experiment_urls", []), url]
+                args.experiment_ids = [*getattr(args, "experiment_ids", []), experiment_id]
+            else:
+                results = await run(
+                    items, system, cache, concurrency=args.concurrency, budget_usd=remaining
+                )
+            runs.append(results)
+            spent += sum(r.observation.cost_usd or 0.0 for r in results if not r.cached)
+        if args.repeat > 1:
+            from friis.evaluation.repeatability import compare  # noqa: PLC0415
+
+            args.repeatability = compare(runs, system.fingerprint)
+            args.repeatability["llm_cost_usd_all_runs"] = spent
+            if observer is not None:
+                from friis.evaluation.experiments import publish_repeatability  # noqa: PLC0415
+
+                await asyncio.to_thread(
+                    publish_repeatability,
+                    observer.client,
+                    args.experiment_ids,
+                    args.repeatability,
+                )
+        return system, runs[0]  # the main score/latency report describes the first run
     finally:
         await pool.close()
+        if observer is not None:
+            await asyncio.to_thread(observer.shutdown)
 
 
 def _gate(results: list[ItemResult], baseline: Path) -> list[str]:
@@ -206,9 +261,27 @@ async def _run(args: argparse.Namespace, items: list[EvalItem]) -> tuple[Path, l
         header["run"] = args.report_name
     if args.note:
         header["Note"] = args.note
+    for index, url in enumerate(getattr(args, "experiment_urls", []), 1):
+        header[f"Langfuse experiment {index}"] = url
     if args.write_baseline:
         _write_baseline(results, args.write_baseline, header)
-    return write_report(results, header, args.out), results
+    if getattr(args, "repeatability", None):
+        header["Repetitions"] = f"{args.repeat}; score/latency tables describe repetition 1"
+        repeat = args.repeatability
+        header["Factual repeatability (code)"] = (
+            f"{repeat['stable_items']}/{repeat['items']}; "
+            f"{len(repeat['incomplete_items'])} incomplete"
+        )
+        header["Exact answer text"] = (
+            f"{repeat['exact_answer_stable_items']}/{repeat['items']} identical; "
+            "semantic equivalence of changed wording not judged"
+        )
+    path = write_report(results, header, args.out, getattr(args, "repeatability", None))
+    if getattr(args, "repeatability", None):
+        path.with_suffix(".repeatability.json").write_text(
+            json.dumps(args.repeatability, indent=2) + "\n", encoding="utf-8"
+        )
+    return path, results
 
 
 def main(argv: list[str]) -> int:
@@ -219,7 +292,11 @@ def main(argv: list[str]) -> int:
         return 0
     if args.command == "push":
         try:
-            count = push(items, args.dataset, client_from_environment())
+            client = client_from_environment()
+            try:
+                count = push(items, args.dataset, client)
+            finally:
+                client.shutdown()
         except RuntimeError as exc:
             print(exc, file=sys.stderr)
             return 1
@@ -228,6 +305,12 @@ def main(argv: list[str]) -> int:
     if args.system == "graph" and not args.database_url:
         print("--system graph needs --database-url or FRIIS_EVAL_DATABASE_URL", file=sys.stderr)
         return 2
+    if args.langfuse_dataset and (args.system != "graph" or not args.no_cache):
+        print("--langfuse-dataset requires --system graph --no-cache", file=sys.stderr)
+        return 2
+    if args.repeat != 1 and (args.repeat < 3 or args.system != "graph" or not args.no_cache):
+        print("--repeat needs at least 3 runs and --system graph --no-cache", file=sys.stderr)
+        return 2
     if args.ids:
         unknown = sorted(_ids(args.ids) - {i.metadata.id for i in items})
         if unknown:  # a typo must not quietly run fewer items
@@ -235,10 +318,18 @@ def main(argv: list[str]) -> int:
             return 2
     try:
         path, results = asyncio.run(_run(args, items))
-    except NoSearchIndex as exc:
+    except (NoSearchIndex, ValueError) as exc:
         print(exc, file=sys.stderr)
         return 2
     print(f"report: {path}")
+    repeatability = getattr(args, "repeatability", None)
+    # _run receives the same Namespace, including the repeatability summary.
+    if repeatability is not None:
+        print(f"factual repeatability: {path.with_suffix('.repeatability.json')}")
+        print(
+            f"{repeatability['stable_items']}/{repeatability['items']} stable; "
+            f"{len(repeatability['incomplete_items'])} incomplete; semantic equivalence unmeasured"
+        )
     unpaid = sum(r.observation.error == BUDGET_REACHED for r in results)
     if unpaid:
         print(f"budget of ${args.budget_usd} reached: {unpaid} items not run", file=sys.stderr)
@@ -249,6 +340,10 @@ def main(argv: list[str]) -> int:
         if failures:
             return 1
         print(f"gate: every code check at or above {args.gate}")
+    if repeatability is not None and (
+        repeatability["rate"] is None or repeatability["rate"] < repeatability["target"]
+    ):
+        return 1
     return 0
 
 

@@ -1,0 +1,206 @@
+{
+  "system": "graph:gpt-5-mini-2025-08-07:8b6b7a53f4a4:finance-v2:corpus-eb98c77a7efc",
+  "repetitions": 3,
+  "items": 120,
+  "stable_items": 118,
+  "unstable_items": [
+    "GQ-100",
+    "GQ-109"
+  ],
+  "incomplete_items": [],
+  "differences": {
+    "GQ-100": {
+      "route": [
+        "multi_agent",
+        "sql",
+        "multi_agent"
+      ],
+      "escalation_required": [
+        true,
+        false,
+        true
+      ],
+      "triggers": [
+        [
+          "E5"
+        ],
+        [],
+        [
+          "E1",
+          "E2"
+        ]
+      ],
+      "citations": [
+        [
+          "FRIIS-DOC-003 \u00a72",
+          "FRIIS-DOC-003 \u00a75",
+          "FRIIS-DOC-007 \u00a74"
+        ],
+        [],
+        [
+          "FRIIS-DOC-001 \u00a71",
+          "FRIIS-DOC-003 \u00a75",
+          "FRIIS-DOC-007 \u00a74"
+        ]
+      ],
+      "numbers": [
+        [
+          "3%",
+          "3%",
+          "4%"
+        ],
+        [
+          "01",
+          "01",
+          "01",
+          "02",
+          "02",
+          "02",
+          "02",
+          "02",
+          "02",
+          "02",
+          "02",
+          "02",
+          "03",
+          "03",
+          "03",
+          "03",
+          "15",
+          "150",
+          "155",
+          "156",
+          "162",
+          "2",
+          "2025",
+          "2025",
+          "2025",
+          "2025",
+          "2025",
+          "2025",
+          "2025",
+          "2025",
+          "2025",
+          "2025",
+          "26",
+          "27",
+          "27",
+          "28",
+          "32",
+          "33",
+          "66",
+          "66",
+          "68",
+          "69",
+          "70",
+          "73",
+          "77",
+          "77",
+          "78",
+          "82",
+          "82",
+          "87",
+          "90"
+        ],
+        [
+          "02",
+          "02",
+          "02",
+          "02",
+          "10",
+          "10",
+          "2025",
+          "2025",
+          "2025",
+          "2025",
+          "24",
+          "25",
+          "25",
+          "27",
+          "27",
+          "3",
+          "38",
+          "4",
+          "50",
+          "52",
+          "61",
+          "64",
+          "77"
+        ]
+      ]
+    },
+    "GQ-109": {
+      "route": [
+        "rag",
+        "escalation",
+        "rag"
+      ],
+      "triggers": [
+        [
+          "E8"
+        ],
+        [
+          "E6"
+        ],
+        [
+          "E8"
+        ]
+      ],
+      "citations": [
+        [
+          "FRIIS-DOC-002 \u00a74",
+          "FRIIS-DOC-003 \u00a74",
+          "FRIIS-DOC-005 \u00a71",
+          "FRIIS-DOC-006 \u00a75",
+          "FRIIS-DOC-007 \u00a73"
+        ],
+        [
+          "FRIIS-DOC-001 \u00a72",
+          "FRIIS-DOC-007 \u00a74"
+        ],
+        [
+          "FRIIS-DOC-002 \u00a74",
+          "FRIIS-DOC-003 \u00a74",
+          "FRIIS-DOC-005 \u00a71",
+          "FRIIS-DOC-006 \u00a75",
+          "FRIIS-DOC-007 \u00a73"
+        ]
+      ],
+      "numbers": [
+        [
+          "$1",
+          "10%",
+          "20%",
+          "30%",
+          "5%"
+        ],
+        [],
+        [
+          "$1",
+          "10%",
+          "20%",
+          "30%",
+          "5%"
+        ]
+      ]
+    }
+  },
+  "rate": 0.9833333333333333,
+  "fields": [
+    "route",
+    "risk_level",
+    "escalation_required",
+    "triggers",
+    "citations",
+    "numbers"
+  ],
+  "scorer": "code; factual repeatability only; semantic equivalence not measured",
+  "answer_cache": "off",
+  "exact_answer_stable_items": 118,
+  "exact_answer_changed_items": [
+    "GQ-100",
+    "GQ-109"
+  ],
+  "target": 0.98,
+  "llm_cost_usd_all_runs": 0.03834575
+}

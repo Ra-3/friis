@@ -271,7 +271,7 @@ def test_the_report_measures_what_it_can_and_names_what_it_cannot():
     assert lines[12].value == 1.0 and lines[12].status == "pass"
     assert lines[4].value == pytest.approx(1.1) and lines[4].status == "pass"
     assert lines[9].status == "not measured: no item"
-    assert lines[1].status.startswith("not measured: needs the LLM")
+    assert lines[1].status == "not measured: needs an independent judge model (D3)"
     assert sorted(lines) == list(range(1, 21))
 
 
@@ -393,6 +393,18 @@ def test_an_empty_run_still_reports_every_slo():
     lines = slo_lines([])
     assert len(lines) == 19  # no latency line without timings
     assert all(line.value is None for line in lines)
+
+
+@pytest.mark.parametrize("rate,incomplete,status", [(1.0, [], "pass"), (0.5, ["GQ-002"], "fail")])
+def test_repeatability_is_reported_only_when_three_run_comparison_is_supplied(
+    rate, incomplete, status
+):
+    repeat = {"rate": rate, "items": 2, "incomplete_items": incomplete}
+    lines = {line.number: line for line in slo_lines([], repeat)}
+    assert lines[20].value == rate and lines[20].status == status
+    assert lines[20].measured == 2 - len(incomplete)
+    assert lines[1].value is None  # repeatability is never an independent quality score
+    assert "not measured" in {line.number: line for line in slo_lines([])}[20].status
 
 
 # ---- Langfuse and the command line -------------------------------------------------------------

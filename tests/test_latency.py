@@ -33,7 +33,7 @@ pytestmark = pytest.mark.anyio
 
 LOOKUP = "Show assets with risk_score above 70."  # the lookup rule and the keywords agree
 POLICY = "What is the maximum drawdown allowed for a Medium-risk portfolio?"  # no rule matches
-SPLIT = "Which portfolios hold sanctioned or restricted-jurisdiction assets?"  # they disagree
+SPLIT = "Which portfolios exceed sector limits?"  # rule floor hybrid, keywords sql
 CLASSIFY = {
     LOOKUP: {"intent": "structured_lookup", "route": "sql", "risk_level": None},
     POLICY: {"intent": "policy_interpretation", "route": "rag", "risk_level": "low"},
@@ -82,10 +82,12 @@ async def pool(finance_database: str) -> AsyncIterator[AsyncConnectionPool]:
 def budgets(classify_with_model: str) -> Budgets:
     copy = load_budgets().model_copy(deep=True)
     copy.graph.classify_with_model = classify_with_model  # type: ignore[assignment]
+    copy.graph.answer_writer = "model"  # legacy writer latency is tested explicitly
     return copy
 
 
 async def run(pool: AsyncConnectionPool, llm: Recorded, question: str, **deps: Any) -> Any:
+    deps.setdefault("budgets", budgets("when_rules_do_not_settle"))
     graph = build_graph(
         GraphDeps(
             llm=llm,
@@ -127,7 +129,7 @@ async def test_the_model_is_asked_when_no_rule_matches(pool):
 
 
 async def test_the_model_is_asked_when_the_rule_and_the_keywords_disagree(pool):
-    """The lookup rule says sql, the keywords say multi_agent: the model decides."""
+    """The limit rule says hybrid, the keywords say sql: the model is consulted."""
     llm = Recorded()
     final = await run(pool, llm, SPLIT)
     assert llm.asked[0] == "a2_intent_classifier"
@@ -193,7 +195,12 @@ async def test_a_run_records_each_steps_time_and_the_model_time(pool):
     items = {i.metadata.id: i for i in load_items(REPO_ROOT / "eval" / "golden_v1.jsonl")}
     tickets, tracer = InMemoryEscalationRepository(), Tracer(sinks=[])
     deps = GraphDeps(
-        llm=Recorded(), escalations=tickets, pool=pool, retriever=LazyRetriever(pool), tracer=tracer
+        llm=Recorded(),
+        escalations=tickets,
+        pool=pool,
+        retriever=LazyRetriever(pool),
+        tracer=tracer,
+        budgets=budgets("when_rules_do_not_settle"),
     )
     system = GraphSystem(build_graph(deps), "graph:test", tickets, deps)
     policy = next(i for i in items.values() if i.input.question == POLICY)

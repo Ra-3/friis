@@ -33,16 +33,19 @@ MEASURED = {
     19: ("Escalation context completeness", "packet_complete"),
 }
 NOT_YET = {
-    1: ("Faithfulness", "needs the LLM's answers and a judge model (no key yet)"),
-    2: ("Answer relevance", "needs the LLM's answers and a judge model (no key yet)"),
-    3: ("Context precision", "needs the corpus indexed (Task 16) and a judge model"),
-    5: ("Accuracy vs ground truth", "needs the LLM's answers and a judge model"),
-    6: ("Recall", "needs the corpus indexed (Task 16) and a judge model"),
-    7: ("LLM-as-judge score", "needs a judge model (no key yet)"),
-    10: ("Source attribution rate", "needs the LLM's answers"),
+    1: ("Faithfulness", "needs an independent judge model (D3)"),
+    2: ("Answer relevance", "needs an independent judge model (D3)"),
+    3: ("Context precision", "needs an independent judge model (D3)"),
+    5: ("Accuracy vs ground truth", "needs an independent judge model (D3)"),
+    6: ("Recall", "needs an independent judge model (D3)"),
+    7: ("LLM-as-judge score", "needs an independent judge model (D3)"),
+    10: ("Source attribution rate", "needs attribution judging (D3)"),
     13: ("Unauthorised data access (RBAC)", "measured on friis-rbac-v1 (Task 44)"),
-    17: ("Cost per query", "needs live LLM calls (Task 22)"),
-    20: ("Repeatability", "needs three live runs per golden item"),
+    17: ("Cost per query", "LLM-only cost below; full cost needs per-query embedding allocation"),
+    20: (
+        "Repeatability",
+        "requires three uncached runs; see companion repeatability report when present",
+    ),
 }
 
 
@@ -110,7 +113,9 @@ def _meets(value: float, op: str, target: float) -> bool:
     }[op]
 
 
-def slo_lines(results: list[ItemResult]) -> list[SloLine]:
+def slo_lines(
+    results: list[ItemResult], repeatability: dict[str, Any] | None = None
+) -> list[SloLine]:
     scored = [r for r in results if r.item.scored]
     targets = _targets()
     lines = []
@@ -159,12 +164,32 @@ def slo_lines(results: list[ItemResult]) -> list[SloLine]:
             SloLine(18, UNAUTHORISED, "== 0", None, 0, len(scored), "not measured: no answer")
         )
     for number, (name, reason) in NOT_YET.items():
+        if number == 20 and repeatability and repeatability["rate"] is not None:
+            value = repeatability["rate"]
+            total = repeatability["items"]
+            target = targets["Repeatability"]
+            lines.append(
+                SloLine(
+                    20,
+                    "Factual repeatability (code; across repetitions)",
+                    f"{target['op']} {target['target']}",
+                    value,
+                    total - len(repeatability["incomplete_items"]),
+                    total,
+                    "pass" if _meets(value, target["op"], float(target["target"])) else "fail",
+                )
+            )
+            continue
         lines.append(SloLine(number, name, "", None, 0, len(scored), f"not measured: {reason}"))
     return sorted(lines, key=lambda line: line.number)
 
 
-def render_markdown(results: list[ItemResult], header: dict[str, str]) -> str:
-    lines = slo_lines(results)
+def render_markdown(
+    results: list[ItemResult],
+    header: dict[str, str],
+    repeatability: dict[str, Any] | None = None,
+) -> str:
+    lines = slo_lines(results, repeatability)
     cached = sum(r.cached for r in results)
     errors = [r for r in results if r.observation.error]
     out = ["# FRIIS evaluation report", ""]
@@ -280,9 +305,14 @@ def _latency(results: list[ItemResult]) -> list[str]:
     return out
 
 
-def write_report(results: list[ItemResult], header: dict[str, str], directory: Path) -> Path:
+def write_report(
+    results: list[ItemResult],
+    header: dict[str, str],
+    directory: Path,
+    repeatability: dict[str, Any] | None = None,
+) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     stamp = header.get("run", "run").replace(":", "").replace(" ", "_")
     path = directory / f"{stamp}.md"
-    path.write_text(render_markdown(results, header), encoding="utf-8")
+    path.write_text(render_markdown(results, header, repeatability), encoding="utf-8")
     return path

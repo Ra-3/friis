@@ -8,8 +8,9 @@
 SHELL := /bin/sh
 EVAL_DB ?= $(FRIIS_EVAL_DATABASE_URL)
 IMAGE_TAG ?= local
+PROMTOOL ?= promtool
 
-.PHONY: help install lint test security eval frontend check image web-image up
+.PHONY: help install lint test security eval frontend check monitoring-check image web-image up
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -44,6 +45,10 @@ frontend: ## The web client: contract types, lint, types, tests, build
 	cd frontend && npm run check
 
 check: lint test security frontend ## Everything a merge needs
+
+monitoring-check: ## Validate Prometheus configuration and firing/healthy rule fixtures
+	cd deploy/monitoring && $(PROMTOOL) check config prometheus.yml
+	cd deploy/monitoring && $(PROMTOOL) test rules alerts.test.yml
 
 image: ## Build the API image (the one image every host runs)
 	docker build -t friis-api:$(IMAGE_TAG) .

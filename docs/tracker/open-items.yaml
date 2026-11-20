@@ -27,8 +27,9 @@ items:
     kind: Key
     item: LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY and LANGFUSE_BASE_URL
     unblocks: "Traces in Langfuse (Task 20) and datasets there (uv run python -m friis.evaluation push)"
-    how: "Replace the template values in .env with your project's keys"
+    how: "Verified Nov 15 (Langfuse Cloud): request traces, generation/embedding usage and cost, tool attempts, datasets and per-item experiment scores. See docs/observability.md; deployment and alert notification delivery remain open"
     task: "20, 22"
+    status: Done
   - id: K5
     kind: Key
     item: FRIIS_FALLBACK_DATABASE_URL
@@ -45,10 +46,11 @@ items:
   # ---- Owner actions --------------------------------------------------------------------
   - id: A1
     kind: Action
-    item: Apply migrations 0003-0004 and ingest the documents on Neon
-    unblocks: "The API on Neon is ready again (it reports 2 migrations pending); threads work on Neon, and policy questions are answered there instead of escalating (E9: documents not indexed). The ingest also carries the CR-17 table fix"
-    how: "uv run python -m friis.db migrate && uv run python -m friis.retrieval ingest (a production change, so it waits for you)"
+    item: Refresh stale document text on Neon with the current parser
+    unblocks: "Completed Nov 15 after owner approval: 374/374 primary chunks match the current parser; 147 stale texts corrected. All four migration checksums and seven finance-v2 table contents also verified"
+    how: "See eval/reports/audit-2026-11-15/primary-database-readback.json and primary-before-refresh.json. Only document chunks were replaced; ticket/audit/memory counts unchanged. No local API was running; its next startup builds vectors from the refreshed corpus"
     task: "16, 18"
+    status: Done
   - id: A2
     kind: Action
     item: Review and sign the golden set (120 items)
@@ -86,6 +88,13 @@ items:
     how: "Create the repository, push, then Settings, Pages, Source: GitHub Actions. Set the repository variable FRIIS_API_URL to the deployed API"
     task: "30, 56"
 
+  - id: A8
+    kind: Action
+    item: Deploy monitoring and connect an alert notification receiver
+    unblocks: "Operational monitoring beyond the locally verified scrape and four alert rules"
+    how: "Use deploy/monitoring and docs/observability.md; choose and configure a notification destination"
+    task: "22, 56"
+
   # ---- Decisions ------------------------------------------------------------------------
   - id: D1
     kind: Decision
@@ -101,9 +110,10 @@ items:
     task: "7"
   - id: D3
     kind: Decision
-    item: Judge model for LLM-as-judge scoring (not gpt-5-mini)
+    item: Judge model for LLM-as-judge scoring
     unblocks: "SLOs 1, 2, 5, 7 (ADR-004)"
-    how: "Choose a model from a different family"
+    how: "Decided Nov 20 by the owner: gpt-5-mini, the same model as the writer. ADR-004 advised a different model, so a judge of its own model's answers may score them too kindly; reports must say so. The judge run is still to build"
+    status: Decided
     task: "21, 28"
   - id: D4
     kind: Decision
@@ -126,9 +136,9 @@ items:
     task: "19, 25"
   - id: D9
     kind: Decision
-    item: Latency target, SLO 4 (3 s single route, 6 s multi-agent)
-    unblocks: "Task 29. A policy answer needs two gpt-5-mini calls in a row, and each takes 2 to 3 s, so 3 s cannot be met by this design; lookups meet it easily"
-    how: "Choose with the mentor: run the classifier alongside the first steps (needs D1), or set a target the design can meet. Measure from the deployed region first: the laptop adds about 0.4 s per model call"
+    item: Verify latency after deployment, including cold startup
+    unblocks: "Task 29 meets 3 s single / 6 s multi-agent in the Nov 15 warm-index local-DB acceptance run: P95 2.103 s / 1.496 s. The default evidence writer removes the extra model call; the earlier design limitation no longer applies"
+    how: "Keep the targets and measure from the deployed region with its real database and traffic. Account separately for startup embedding of 374 chunks; Astra DB keys remain pending"
     task: "29, 40"
   - id: D10
     kind: Decision
@@ -139,7 +149,7 @@ items:
   - id: D11
     kind: Decision
     item: When A2 asks the model (config/agents.yaml, classify_with_model)
-    unblocks: "Latency and cost. Set to when_rules_do_not_settle: the model is not asked when a routing rule and the keyword classifier agree (47 of 120 golden questions). 'always' asks every time, 2 to 3 s more"
+    unblocks: "Latency and cost. Set to when_rules_do_not_settle: the model is not asked when a routing rule and the keyword classifier agree. 'always' asks every time, 2 to 3 s more"
     how: "Keep it, or set 'always' for a second opinion on every question"
     task: "29"
   - id: D8

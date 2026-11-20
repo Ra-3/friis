@@ -1,11 +1,12 @@
-"""A1 drafts the answer: with gpt-5-mini, or extractively without a key (Task 23).
+"""A1 renders cited evidence and calculated facts in a fixed order (F31).
 
 `compose_offline` writes no words of its own. It quotes the retrieved clauses and
 states the tools' findings, one claim per line, each with its sources, so A8 can
-check every claim and every number like any other draft. It is a stand-in that
-lets FRIIS run end to end before the model exists; its answers are labelled.
+check every claim and every number like any other draft. Without a model key its
+answers retain the offline label. With a live client the default writer is the
+versioned evidence renderer, not a free-form LLM summary.
 
-`compose_with_model` sends the same evidence to prompt a1_answer_writer and reads
+The optional experimental `compose_with_model` sends evidence to a1_answer_writer and reads
 back {claims, conflict, missing}. The answer is the claims read in order, so every
 sentence has its source and the model writes each sentence once (Task 29). A reply in
 any other shape, or one that says nothing, counts as a failed call (`LLMUnavailable`),
@@ -36,6 +37,8 @@ OFFLINE_LABEL = (
     " clause or a tool result."
 )
 LISTING = "database-listing"  # a lookup's answer: its rows, listed by code
+EVIDENCE = "evidence-renderer-v1"  # live answer: fixed clauses and computed facts
+EVIDENCE_LABEL = "Compiled from cited policy clauses and calculated findings."
 # Shown when the model answered but named a gap. The model's own description of the gap
 # is unchecked text, so the answer carries this fixed line and the trace keeps the rest.
 PARTIAL_NOTE = (
@@ -131,7 +134,8 @@ def compose_offline(
     if missing:
         lines.append("Not established: " + "; ".join(dict.fromkeys(missing)) + ".")
     if not refusal:
-        lines.append(LISTING_LABEL if writer == LISTING else OFFLINE_LABEL)
+        labels = {LISTING: LISTING_LABEL, EVIDENCE: EVIDENCE_LABEL}
+        lines.append(labels.get(writer, OFFLINE_LABEL))
     return Draft("\n".join(lines), claims, writer, list(missing))
 
 

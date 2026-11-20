@@ -1,0 +1,9 @@
+{
+  "prometheus_version": "3.16.0",
+  "target_up": true,
+  "query_request_scraped": true,
+  "model": "offline-stand-in",
+  "database": "in memory",
+  "rule_validation": "4 rules passed promtool; firing and healthy fixtures passed",
+  "scope": "temporary local processes; deployment and notification delivery not configured"
+}

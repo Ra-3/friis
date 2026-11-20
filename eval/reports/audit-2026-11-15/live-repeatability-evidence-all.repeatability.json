@@ -1,0 +1,38 @@
+{
+  "system": "graph:gpt-5-mini-2025-08-07:63611d11a0e8:finance-v2:corpus-eb98c77a7efc",
+  "repetitions": 3,
+  "items": 120,
+  "stable_items": 119,
+  "unstable_items": [
+    "GQ-101"
+  ],
+  "incomplete_items": [],
+  "differences": {
+    "GQ-101": {
+      "numbers": [
+        [
+          "$1"
+        ],
+        [],
+        []
+      ]
+    }
+  },
+  "rate": 0.9916666666666667,
+  "fields": [
+    "route",
+    "risk_level",
+    "escalation_required",
+    "triggers",
+    "citations",
+    "numbers"
+  ],
+  "scorer": "code; factual repeatability only; semantic equivalence not measured",
+  "answer_cache": "off",
+  "exact_answer_stable_items": 119,
+  "exact_answer_changed_items": [
+    "GQ-101"
+  ],
+  "target": 0.98,
+  "llm_cost_usd_all_runs": 0.0395785
+}

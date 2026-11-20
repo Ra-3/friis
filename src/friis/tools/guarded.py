@@ -21,6 +21,7 @@ import httpx
 import psycopg
 
 from friis.observability.metrics import Metrics
+from friis.observability.tracing import child_span
 from friis.tools.market_data import MarketDataError
 from friis.tools.web_search import WebSearchError
 
@@ -56,7 +57,10 @@ async def call_tool[T](
     error, outcome = "", "error"
     for attempt in range(1, retries + 2):
         try:
-            value = await asyncio.wait_for(call(), timeout_s)
+            with child_span(
+                f"tool.{tool}", observation_type="tool", attempt=attempt, timeout_s=timeout_s
+            ):
+                value = await asyncio.wait_for(call(), timeout_s)
         except TimeoutError:
             error, outcome = f"timed out after {timeout_s:g} s", "timeout"
         except TRANSIENT as exc:

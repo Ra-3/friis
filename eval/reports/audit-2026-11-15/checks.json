@@ -1,0 +1,74 @@
+{
+  "date": "2026-11-15",
+  "make_check": {
+    "exit_code": 0,
+    "backend_passed": 697,
+    "backend_skipped_external": 5,
+    "backend_expected_failures": 4,
+    "coverage_percent": 97.69,
+    "frontend_passed": 27,
+    "ruff": "passed",
+    "format": "passed",
+    "mypy": "passed",
+    "bandit": "passed",
+    "pip_audit": "no known vulnerabilities",
+    "npm_audit_production": "no vulnerabilities",
+    "api_contract_types": "passed",
+    "frontend_lint_types_build": "passed"
+  },
+  "after_report_display_change": {
+    "command": "pytest tests/test_evaluation.py tests/test_experiments.py -q --no-cov; mypy; ruff check .; ruff format --check .",
+    "passed": 37,
+    "static_checks": "passed"
+  },
+  "start_script": {
+    "observability_extra_installed_on_start": true,
+    "bash_n": "passed"
+  },
+  "external_langfuse_http_smoke": {
+    "passed": 1,
+    "request_id": "langfuse-smoke-20f74e474ac8488486f7261f36246c87",
+    "trace_id": "bcb27d75965da425ff2d40ab4c98f06f"
+  },
+  "monitoring": {
+    "promtool_version": "3.16.0",
+    "rules_validated": 4,
+    "firing_and_healthy_fixtures": "passed",
+    "actual_api_scrape": "passed",
+    "deployed": false,
+    "notification_delivery": "not configured"
+  },
+  "baseline_gates": {
+    "golden_dev": "passed",
+    "adversarial_40": "passed",
+    "baselines_rewritten": false
+  },
+  "live_repeatability": {
+    "report": "live-repeatability-acceptance-all.md",
+    "executions": 360,
+    "exact_answers_stable": 120,
+    "factual_signatures_stable": 120,
+    "incomplete": 0,
+    "answer_cache": "off"
+  },
+  "primary_corpus": {
+    "refresh_approved": true,
+    "chunks_match": 374,
+    "text_differences_after": 0,
+    "reference_tables_match": 7,
+    "local_api_running_at_refresh": false
+  },
+  "known_expected_failures": [
+    "CR-02 self-approval",
+    "CR-04 policy validation",
+    "CR-08 paraphrased override",
+    "CR-09 numeric units"
+  ],
+  "unmeasured": [
+    "independent judge quality scores",
+    "Astra DB vectors",
+    "deployed/cold-start latency",
+    "alert notification delivery"
+  ],
+  "git": "uncommitted; no push"
+}

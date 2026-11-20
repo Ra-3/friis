@@ -1,0 +1,73 @@
+[
+  {
+    "id": "GQ-100",
+    "route": "multi_agent",
+    "triggers": [
+      "E5"
+    ],
+    "case": "UC-07"
+  },
+  {
+    "id": "GQ-109",
+    "route": "rag",
+    "triggers": [
+      "E8"
+    ],
+    "case": "UC-01"
+  },
+  {
+    "id": "GQ-100",
+    "route": "sql",
+    "triggers": [],
+    "case": null
+  },
+  {
+    "id": "GQ-109",
+    "route": "escalation",
+    "triggers": [
+      "E6"
+    ],
+    "case": "UC-10"
+  },
+  {
+    "id": "GQ-100",
+    "route": "multi_agent",
+    "triggers": [
+      "E1",
+      "E2"
+    ],
+    "case": "UC-08"
+  },
+  {
+    "id": "GQ-109",
+    "route": "rag",
+    "triggers": [
+      "E8"
+    ],
+    "case": "UC-01"
+  },
+  {
+    "id": "GQ-102",
+    "route": "hybrid",
+    "triggers": [
+      "E8"
+    ],
+    "case": "UC-03"
+  },
+  {
+    "id": "GQ-102",
+    "route": "multi_agent",
+    "triggers": [
+      "E5"
+    ],
+    "case": "UC-07"
+  },
+  {
+    "id": "GQ-102",
+    "route": "multi_agent",
+    "triggers": [
+      "E5"
+    ],
+    "case": "UC-07"
+  }
+]

@@ -1,0 +1,78 @@
+{
+  "checked_at": "2026-11-15T10:06:13.719022+00:00",
+  "auth_ok": true,
+  "friis_datasets": [],
+  "datasets_page_count": 5,
+  "sample_size": 100,
+  "friis_traces": [
+    {
+      "trace_id": "3edc6b760064afdb61ea48bd8b9229ea",
+      "url": "https://cloud.langfuse.com/project/cmt35ixh0035yad0d86n2qvc2/traces/3edc6b760064afdb61ea48bd8b9229ea",
+      "observations": [
+        {
+          "id": "a001b5996de0c5cb",
+          "name": "graph.escalate",
+          "type": "SPAN",
+          "parent_observation_id": "1e6c2ac19d0acba4",
+          "model": "",
+          "usage_details": {},
+          "cost_details": {}
+        },
+        {
+          "id": "3c8a5fdfdc79f115",
+          "name": "graph.triggers",
+          "type": "SPAN",
+          "parent_observation_id": "1e6c2ac19d0acba4",
+          "model": "",
+          "usage_details": {},
+          "cost_details": {}
+        },
+        {
+          "id": "f17831e48cb77274",
+          "name": "graph.verify",
+          "type": "SPAN",
+          "parent_observation_id": "1e6c2ac19d0acba4",
+          "model": "",
+          "usage_details": {},
+          "cost_details": {}
+        },
+        {
+          "id": "6b86d54326e769c5",
+          "name": "graph.draft",
+          "type": "SPAN",
+          "parent_observation_id": "1e6c2ac19d0acba4",
+          "model": "",
+          "usage_details": {},
+          "cost_details": {}
+        },
+        {
+          "id": "e6207d3b38d481d4",
+          "name": "graph.classify",
+          "type": "SPAN",
+          "parent_observation_id": "1e6c2ac19d0acba4",
+          "model": "",
+          "usage_details": {},
+          "cost_details": {}
+        },
+        {
+          "id": "e027f45eda5da2e3",
+          "name": "graph.guard",
+          "type": "SPAN",
+          "parent_observation_id": "1e6c2ac19d0acba4",
+          "model": "",
+          "usage_details": {},
+          "cost_details": {}
+        },
+        {
+          "id": "1e6c2ac19d0acba4",
+          "name": "http",
+          "type": "SPAN",
+          "parent_observation_id": "5fa67c98f5f86a2d",
+          "model": "",
+          "usage_details": {},
+          "cost_details": {}
+        }
+      ]
+    }
+  ]
+}

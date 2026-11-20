@@ -966,7 +966,7 @@ requires-dist = [
     { name = "ddgs", specifier = ">=9.0" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "langfuse", marker = "extra == 'observability'", specifier = ">=2.50" },
+    { name = "langfuse", marker = "extra == 'observability'", specifier = ">=5.0.4,<6" },
     { name = "langgraph", specifier = ">=0.2" },
     { name = "mcp", specifier = ">=1.20" },
     { name = "numpy", specifier = ">=2.0" },

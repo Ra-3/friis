@@ -1,0 +1,1414 @@
+{
+  "checked_at": "2026-11-15T22:35:08.228445+00:00",
+  "mode": "read only; configured primary only; no fallback or mutations",
+  "primary_is_neon": true,
+  "tables_missing": [],
+  "row_counts": {
+    "dataset_versions": 1,
+    "document_chunks": 374,
+    "portfolios": 24,
+    "assets": 26,
+    "portfolio_holdings": 243,
+    "asset_risk_logs": 162,
+    "investment_decisions": 100,
+    "market_indicators": 87,
+    "portfolio_returns_monthly": 576
+  },
+  "dataset_versions": [
+    "finance-v2"
+  ],
+  "corpus_versions": {
+    "corpus-eb98c77a7efc": 374
+  },
+  "status": "read succeeded",
+  "content_comparison": {
+    "investment_decisions": {
+      "matches_generated_source": true,
+      "sha256": "2fb6c4f7a305c80eb16a7a951b5f0b4e11bfbe57754b2627ccd10893b948676b"
+    },
+    "portfolio_holdings": {
+      "matches_generated_source": true,
+      "sha256": "098fe4c28761fd91a2922d12acd69cc8a1c35c5e6397a7bb9bf91c9da0b2cc3d"
+    },
+    "asset_risk_logs": {
+      "matches_generated_source": true,
+      "sha256": "369c6b72ae60a2da3155039692bd1577be2eb9fbb9f714420e29ae9fda4cf3e0"
+    },
+    "market_indicators": {
+      "matches_generated_source": true,
+      "sha256": "d7dd53e15e698f48b88289be7b19b2f51f2ae4e537286391fb3d96e7709b6bef"
+    },
+    "portfolio_returns_monthly": {
+      "matches_generated_source": true,
+      "sha256": "c64ca7ea390b91b32fdd0ba9fccdf39b24f88f79521d565ce10f731f544bf7cb"
+    },
+    "portfolios": {
+      "matches_generated_source": true,
+      "sha256": "50b2cc7b02c345c690177eeb704279ee68b71f04628c0ea4a1f9116e8438a54d"
+    },
+    "assets": {
+      "matches_generated_source": true,
+      "sha256": "1af57fbad22e898c4bd77eaf918432095521e9d8498531bef156d2bf50538a5e"
+    },
+    "document_chunks": {
+      "matches_generated_source": false,
+      "sha256": "05165e405b73aa76e0baf2261556e124df226fbc67da3411f7a38b7a45b14220"
+    }
+  },
+  "dataset_checksum_matches_committed_sql": true,
+  "excluded_from_content_comparison": [
+    "created_at (load-time metadata)",
+    "search (derived tsvector)"
+  ],
+  "corpus_differences": [
+    {
+      "chunk_id": "FRIIS-DOC-001:5:row:1",
+      "fields": {
+        "text": {
+          "expected": "Trigger: Threshold Drift; Condition: Any asset class drifts >5% from target; Action: Rebalance to target \u00b11%; Approver: Portfolio Manager; SLA: 5 business days",
+          "actual": "Trigger: Threshold Drift; Condition: Any asset class drifts >5% from tar; Action: geRtebalance to target \u00b11%; Approver: Portfolio Manager; SLA: 5 business days"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-001:5:row:2",
+      "fields": {
+        "text": {
+          "expected": "Trigger: Calendar Review; Condition: Quarterly (Jan/Apr/Jul/Oct); Action: Full portfolio review; Approver: Investment Committee; SLA: 10 business days",
+          "actual": "Trigger: Calendar Review; Condition: Quarterly (Jan/Apr/Jul/Oct); Action: Full portfolio review; Approver: Investment Committe; SLA: e10 business days"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-001:5:row:3",
+      "fields": {
+        "text": {
+          "expected": "Trigger: Market Event; Condition: VIX > 30 or drawdown >10%; Action: Emergency rebalance review; Approver: CIO Approval; SLA: 24 hours",
+          "actual": "Trigger: Market Event; Condition: VIX > 30 or drawdown >10%; Action: Emergency rebalance revie; Approver: wCIO Approval; SLA: 24 hours"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-001:7:row:1",
+      "fields": {
+        "text": {
+          "expected": "Scenario: Tech sector rises from 22% to 27%; Portfolio: Global Growth Fund; Trigger: Threshold Drift (>25%); Action: Reduce tech 2\u20133%; Outcome: Rebalance executed; compliant",
+          "actual": "Scenario: Tech sector rises from 22%; Portfolio: tGo l2o7b%al Growth Fund; Trigger: Threshold Drift (>25%); Action: Reduce tech 2\u20133%; Outcome: Rebalance executed; compliant"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-001:7:row:2",
+      "fields": {
+        "text": {
+          "expected": "Scenario: EM ETF risk score reaches 78; Portfolio: Emerging Mkts Opp.; Trigger: Risk Score Breach (>70); Action: Reduce EM ETF exposure; Outcome: Flagged; holding under review",
+          "actual": "Scenario: EM ETF risk score reaches; Portfolio: 7E8merging Mkts Opp.; Trigger: Risk Score Breach (>7; Action: 0)Reduce EM ETF exposur; Outcome: eFlagged; holding under review"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-001:7:row:3",
+      "fields": {
+        "text": {
+          "expected": "Scenario: VIX spikes to 35; Portfolio: Balanced Income Fund; Trigger: Market Event; Action: Emergency review initiated; Outcome: CIO approved 3% equity cut",
+          "actual": "Scenario: VIX spikes to 35; Portfolio: Balanced Income Fun; Trigger: dMarket Event; Action: Emergency review initiate; Outcome: dCIO approved 3% equity cut"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-001:8:row:1",
+      "fields": {
+        "text": {
+          "expected": "Role: Portfolio Manager; Primary Responsibilities: Day-to-day allocation, trade execution, rebalancing; Approval Authority: < $1M standard trades; Reports To: Investment Committee",
+          "actual": "Role: Portfolio Manager; Primary Responsibilities: Day-to-day allocation, trade execution, re; Approval Authority: ba<la $n1cMin gstandard trades; Reports To: Investment Committ"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-001:8:row:2",
+      "fields": {
+        "text": {
+          "expected": "Role: Risk Manager; Primary Responsibilities: Risk score monitoring, breach detection, escalation; Approval Authority: Risk limit adjustments; Reports To: CRO",
+          "actual": "Role: Risk Manager; Primary Responsibilities: Risk score monitoring, breach detection, e; Approval Authority: sRcaislak tliiomnit adjustments; Reports To: CRO"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-001:8:row:3",
+      "fields": {
+        "text": {
+          "expected": "Role: Investment Committee; Primary Responsibilities: Strategy approval, quarterly review, oversight; Approval Authority: < $50M decisions; Reports To: Board",
+          "actual": "Role: Investment Committee; Primary Responsibilities: Strategy approval, quarterly review, overs; Approval Authority: ig<h t$50M decisions; Reports To: Board"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-001:8:row:6",
+      "fields": {
+        "text": {
+          "expected": "Role: AI System (FRIIS); Primary Responsibilities: Query processing, RAG retrieval, risk scoring; Approval Authority: Advisory \u2014 no auto-approval of Tier 4+; Reports To: Portfolio Manager",
+          "actual": "Role: AI System (FRIIS); Primary Responsibilities: Query processing, RAG retrieval, risk sco; Approval Authority: rinAgdvisory \u2014 no auto-appr; Reports To: ovPaol rotffo Tliioe rM 4a+nager"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-002:1:row:1",
+      "fields": {
+        "text": {
+          "expected": "Risk Type: Equity Risk; Definition: Exposure to equity price movements; Key Metric: Beta, Volatility; Measurement Method: Historical VaR (95%, 1-day); Score: 0\u2013100",
+          "actual": "Risk Type: Equity Risk; Definition: Exposure to equity price moveme; Key Metric: nBtseta, Volatility; Measurement Method: Historical VaR (95%, 1-day; Score: ) 0\u2013100"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-002:1:row:2",
+      "fields": {
+        "text": {
+          "expected": "Risk Type: Interest Rate Risk; Definition: Sensitivity to rate changes; Key Metric: Duration, DV01; Measurement Method: Parallel shift stress +200bps; Score: 0\u201380",
+          "actual": "Risk Type: Interest Rate Risk; Definition: Sensitivity to rate changes; Key Metric: Duration, DV01; Measurement Method: Parallel shift stress +200bp; Score: s0\u201380"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-002:1:row:3",
+      "fields": {
+        "text": {
+          "expected": "Risk Type: FX Risk; Definition: Exchange rate exposure on non-base FX; Key Metric: Net Open Position; Measurement Method: VaR + Spot Rate delta; Score: 0\u201370",
+          "actual": "Risk Type: FX Risk; Definition: Exchange rate exposure on non-; Key Metric: baNseet FOXpen Position; Measurement Method: VaR + Spot Rate delta; Score: 0\u201370"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-002:1:row:5",
+      "fields": {
+        "text": {
+          "expected": "Risk Type: Concentration Risk; Definition: Over-exposure to single asset or sector; Key Metric: Herfindahl Index; Measurement Method: HHI normalised 0\u2013100; Score: 0\u201390",
+          "actual": "Risk Type: Concentration Risk; Definition: Over-exposure to single asset or; Key Metric: seHcetrofrindahl Index; Measurement Method: HHI normalised 0\u2013100; Score: 0\u201390"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-002:1:row:6",
+      "fields": {
+        "text": {
+          "expected": "Risk Type: Liquidity Risk; Definition: Inability to liquidate without market impact; Key Metric: Bid-ask spread, Volume; Measurement Method: Days-to-liquidate metric; Score: 0\u201385",
+          "actual": "Risk Type: Liquidity Risk; Definition: Inability to liquidate without mark; Key Metric: etB imidp-aasckt spread, Volu; Measurement Method: meDays-to-liquidate metric; Score: 0\u201385"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-002:2:row:3",
+      "fields": {
+        "text": {
+          "expected": "Tier: 3 \u2014 Sub-Investment; Rating Range: BB+ \u2013 B-; Max Single Exposure: 2% per issuer; Portfolio Cap: Max 15%; Monitoring: Monthly; Downgrade Action: Reduce exposure within 30 days",
+          "actual": "Tier: 3 \u2014 Sub-Investme; Rating Range: ntBB+ \u2013 B-; Max Single Exposure: 2% per issuer; Portfolio Cap: Max 15%; Monitoring: Monthly; Downgrade Action: Reduce exposure within 30 days"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-002:2:row:5",
+      "fields": {
+        "text": {
+          "expected": "Tier: 5 \u2014 Distressed / NR; Rating Range: CC below / Unrated; Max Single Exposure: 0.5% per issuer; Portfolio Cap: Max 2%; Monitoring: Daily; Downgrade Action: Immediate mandatory escalation",
+          "actual": "Tier: 5 \u2014 Distressed / N; Rating Range: RCC below / Unrated; Max Single Exposure: 0.5% per issuer; Portfolio Cap: Max 2%; Monitoring: Daily; Downgrade Action: Immediate mandatory escalation"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-002:5:row:1",
+      "fields": {
+        "text": {
+          "expected": "Scenario: GFC 2008 Replay; Shock Parameters: Equity -40%, Credit +500bps, Rates; Expected Impact: -200bpsHigh portfolio loss expected; Freq.: Monthly; Breach Action: Reduce equity 10%",
+          "actual": "Scenario: GFC 2008 Replay; Shock Parameters: Equity -40%, Credit +500bps, Rates; Expected Impact: -2H0i0gbhp psortfolio loss expe; Freq.: ctMedonthly; Breach Action: Reduce equity 10%"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-002:5:row:3",
+      "fields": {
+        "text": {
+          "expected": "Scenario: Rate Shock +200bps; Shock Parameters: Parallel yield curve shift upwards; Expected Impact: Duration losses in bonds; Freq.: Monthly; Breach Action: Reduce duration",
+          "actual": "Scenario: Rate Shock +200bps; Shock Parameters: Parallel yield curve shift upwards; Expected Impact: Duration losses in bond; Freq.: sMonthly; Breach Action: Reduce duration"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-002:5:row:6",
+      "fields": {
+        "text": {
+          "expected": "Scenario: Geopolitical Shock; Shock Parameters: Energy +50%, Equity -15%, Gold +20%; Expected Impact: Sector rotation needed; Freq.: As needed; Breach Action: Review energy limits",
+          "actual": "Scenario: Geopolitical Shock; Shock Parameters: Energy +50%, Equity -15%, Gold +2; Expected Impact: 0S%ector rotation needed; Freq.: As needed; Breach Action: Review energy limits"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-002:6:row:2",
+      "fields": {
+        "text": {
+          "expected": "Risk Event: escalation_flag = TRUE in DB; Severity: High; Immediate Action: Halt new investment decisions; Escalate To: Risk Mgr + CRO; SLA: 24 hours",
+          "actual": "Risk Event: escalation_flag = TRUE in DB; Severity: High; Immediate Action: Halt new investment decisio; Escalate To: nRsisk Mgr + CRO; SLA: 24 hours"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-002:6:row:3",
+      "fields": {
+        "text": {
+          "expected": "Risk Event: VaR exceeded 2 consecutive days; Severity: High; Immediate Action: Reduce position size; Escalate To: Investment Committee; SLA: 24 hours",
+          "actual": "Risk Event: VaR exceeded 2 consecutive; Severity: dHaiygsh; Immediate Action: Reduce position size; Escalate To: Investment Committee; SLA: 24 hours"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-002:6:row:4",
+      "fields": {
+        "text": {
+          "expected": "Risk Event: Max drawdown limit breached; Severity: Critical; Immediate Action: Emergency committee convened; Escalate To: CRO + Board; SLA: Same day",
+          "actual": "Risk Event: Max drawdown limit breached; Severity: Critical; Immediate Action: Emergency committee conv; Escalate To: eCnRedO + Board; SLA: Same day"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-002:7:row:3",
+      "fields": {
+        "text": {
+          "expected": "Report: Stress Test Results; Frequency: Monthly; Owner: Risk Analyst; Recipients: CRO, Board Risk Committee; Key Metrics Included: Scenario P&L, tail risk",
+          "actual": "Report: Stress Test Results; Frequency: Monthly; Owner: Risk Analyst; Recipients: CRO, Board Risk Commit; Key Metrics Included: teSecenario P&L, tail risk"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:1:row:1",
+      "fields": {
+        "text": {
+          "expected": "Regulation: MiFID II; Jurisdiction: European Union; Applicable To: All EU-domiciled funds; Key Requirements: Best execution, suitability, product governance; Review: Annual",
+          "actual": "Regulation: MiFID II; Jurisdiction: European Union; Applicable To: All EU-domiciled funds; Key Requirements: Best execution, suitability, product governan; Review: ceAnnual"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:1:row:3",
+      "fields": {
+        "text": {
+          "expected": "Regulation: UCITS Directive; Jurisdiction: EU / Global; Applicable To: Retail-facing fund structures; Key Requirements: Diversification, risk limits, liquidity rules; Review: Monthly",
+          "actual": "Regulation: UCITS Directive; Jurisdiction: EU / Global; Applicable To: Retail-facing fund struct; Key Requirements: uDreisversification, risk limits, liquidity rules; Review: Monthly"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:1:row:4",
+      "fields": {
+        "text": {
+          "expected": "Regulation: SEBI Regulations; Jurisdiction: India; Applicable To: India-domiciled portfolios; Key Requirements: Disclosure norms, insider trading prevention; Review: Monthly",
+          "actual": "Regulation: SEBI Regulations; Jurisdiction: India; Applicable To: India-domiciled portfolio; Key Requirements: sDisclosure norms, insider trading prevention; Review: Monthly"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:1:row:5",
+      "fields": {
+        "text": {
+          "expected": "Regulation: Basel III / IV; Jurisdiction: Global (Banks); Applicable To: Bank-affiliated investment arms; Key Requirements: Capital adequacy, RWA, LCR, NSFR ratios; Review: Quarterly",
+          "actual": "Regulation: Basel III / IV; Jurisdiction: Global (Banks); Applicable To: Bank-affiliated investme; Key Requirements: nCt aarpmitasl adequacy, RWA, LCR, NSFR ratios; Review: Quarterly"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:1:row:6",
+      "fields": {
+        "text": {
+          "expected": "Regulation: AIFMD; Jurisdiction: European Union; Applicable To: Alternative investment funds; Key Requirements: Risk reporting, leverage limits, depositaries; Review: Semi-annual",
+          "actual": "Regulation: AIFMD; Jurisdiction: European Union; Applicable To: Alternative investment f; Key Requirements: unRdissk reporting, leverage limits, depositaries; Review: Semi-annual"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:1:row:8",
+      "fields": {
+        "text": {
+          "expected": "Regulation: FATF Guidelines; Jurisdiction: Global \u2014 All; Applicable To: All portfolios without exception; Key Requirements: AML, KYC, sanctions screening; Review: Ongoing",
+          "actual": "Regulation: FATF Guidelines; Jurisdiction: Global \u2014 All; Applicable To: All portfolios without ex; Key Requirements: ceApMtioLn, KYC, sanctions screening; Review: Ongoing"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:3:row:5",
+      "fields": {
+        "text": {
+          "expected": "Report Type: Annual Governance Review; Frequency: Annual; Recipient: Board of Directors; Format: Formal Annual Report; Retention: Permanent",
+          "actual": "Report Type: Annual Governance Review; Frequency: Annual; Recipient: Board of Directors; Format: Formal Annual Repor; Retention: t Permanent"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:3:row:6",
+      "fields": {
+        "text": {
+          "expected": "Report Type: AML/KYC Screening Log; Frequency: Ongoing / flagged events; Recipient: Compliance Officer; Format: System Log; Retention: 5 years (FATF)",
+          "actual": "Report Type: AML/KYC Screening Log; Frequency: Ongoing / flagged; Recipient: eCvoemntpsliance Officer; Format: System Log; Retention: 5 years (FATF)"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:4:row:4",
+      "fields": {
+        "text": {
+          "expected": "Decision Level: Board Level; Threshold: > $50M; Required Approvers: Full Board Approval; Documentation: Board paper + legal review; SLA: 5 business days; Audit Trail: Board resolution",
+          "actual": "Decision Level: Board Level; Threshold: > $50M; Required Approvers: Full Board Approval; Documentation: Board paper + legal review; SLA: 5 business day; Audit Trail: sBoard resolution"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:5:row:1",
+      "fields": {
+        "text": {
+          "expected": "Breach Type: Position limit breach; Severity: Medium; Initial Action: Halt new trades; log event; Escalation Path: PM fi Risk Mgr fi Compliance; Regulatory Notification: Within 24 hours if material",
+          "actual": "Breach Type: Position limit breach; Severity: Medium; Initial Action: Halt new trades; log even; Escalation Path: tPM fi Risk Mgr fi Compliance; Regulatory Notification: Within 24 hours if material"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:5:row:2",
+      "fields": {
+        "text": {
+          "expected": "Breach Type: Disclosure deadline missed; Severity: High; Initial Action: File late disclosure immediately; Escalation Path: PM fi Compliance fi Legal; Regulatory Notification: Immediate notification required",
+          "actual": "Breach Type: Disclosure deadline miss; Severity: eHdigh; Initial Action: File late disclosure imme; Escalation Path: diaPtMel yfi Compliance fi Legal; Regulatory Notification: Immediate notification require"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:5:row:3",
+      "fields": {
+        "text": {
+          "expected": "Breach Type: AML/KYC failure; Severity: Critical; Initial Action: Freeze account; suspend trading; Escalation Path: Compliance fi Legal fi Regulator; Regulatory Notification: Within 2 hours",
+          "actual": "Breach Type: AML/KYC failure; Severity: Critical; Initial Action: Freeze account; suspend; Escalation Path: trCaodminpgliance fi Legal fi Regula; Regulatory Notification: toWr ithin 2 hours"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:5:row:5",
+      "fields": {
+        "text": {
+          "expected": "Breach Type: Insider trading suspicion; Severity: Critical; Initial Action: Immediate trading halt; Escalation Path: Compliance fi Legal fi Regulator; Regulatory Notification: Immediate notification",
+          "actual": "Breach Type: Insider trading suspicion; Severity: Critical; Initial Action: Immediate trading halt; Escalation Path: Compliance fi Legal fi Regula; Regulatory Notification: toIrmmediate notification"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:5:row:6",
+      "fields": {
+        "text": {
+          "expected": "Breach Type: Sanctions violation; Severity: Critical; Initial Action: Block counterparty; escalate; Escalation Path: Compliance fi Legal fi Regulator; Regulatory Notification: Within 1 hour maximum",
+          "actual": "Breach Type: Sanctions violation; Severity: Critical; Initial Action: Block counterparty; escal; Escalation Path: atCeompliance fi Legal fi Regula; Regulatory Notification: toWr ithin 1 hour maximum"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:6:row:1",
+      "fields": {
+        "text": {
+          "expected": "Review Type: Trade Compliance Check; Scope: All trades > $500K vs policy limits; Conducted By: Risk Manager; Frequency: Daily; Output: Exception report",
+          "actual": "Review Type: Trade Compliance Check; Scope: All trades > $500K vs policy li; Conducted By: miRtsisk Manager; Frequency: Daily; Output: Exception report"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:6:row:2",
+      "fields": {
+        "text": {
+          "expected": "Review Type: Portfolio Limit Audit; Scope: All limit breaches in prior month; Conducted By: Compliance Officer; Frequency: Monthly; Output: Audit log + summary",
+          "actual": "Review Type: Portfolio Limit Audit; Scope: All limit breaches in prior mont; Conducted By: hCompliance Officer; Frequency: Monthly; Output: Audit log + summary"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:6:row:4",
+      "fields": {
+        "text": {
+          "expected": "Review Type: Governance Control Assessment; Scope: Full policy adherence review; Conducted By: Internal Audit Team; Frequency: Semi-annual; Output: Formal audit report",
+          "actual": "Review Type: Governance Control Asse; Scope: sFsmulle pnotlicy adherence review; Conducted By: Internal Audit Team; Frequency: Semi-annual; Output: Formal audit report"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:6:row:5",
+      "fields": {
+        "text": {
+          "expected": "Review Type: Annual Regulatory Examination; Scope: Full compliance programme review; Conducted By: External Regulator; Frequency: Annual; Output: Regulatory findings letter",
+          "actual": "Review Type: Annual Regulatory Exami; Scope: naFtuiolln compliance programme re; Conducted By: vEiexwternal Regulator; Frequency: Annual; Output: Regulatory findings letter"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-003:6:row:6",
+      "fields": {
+        "text": {
+          "expected": "Review Type: System Integrity Review; Scope: AI query routing & data accuracy; Conducted By: Technology + Risk; Frequency: Quarterly; Output: Technical compliance report",
+          "actual": "Review Type: System Integrity Review; Scope: AI query routing & data accura; Conducted By: cTyechnology + Risk; Frequency: Quarterly; Output: Technical compliance report"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:1:row:3",
+      "fields": {
+        "text": {
+          "expected": "Signal Type: Volume Confirmation; Indicator: On-Balance Volume (OBV); Bullish Signal: Rising OBV with rising price; Bearish Signal: OBV divergence from price; Relevance: Trend conviction",
+          "actual": "Signal Type: Volume Confirmation; Indicator: On-Balance Volume (OBV; Bullish Signal: )Rising OBV with rising price; Bearish Signal: OBV divergence from price; Relevance: Trend conviction"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:1:row:7",
+      "fields": {
+        "text": {
+          "expected": "Signal Type: Earnings Momentum; Indicator: EPS Revision Ratio; Bullish Signal: More upgrades than downgrades; Bearish Signal: Majority EPS downgrades; Relevance: Earnings cycle position",
+          "actual": "Signal Type: Earnings Momentum; Indicator: EPS Revision Ratio; Bullish Signal: More upgrades than downgra; Bearish Signal: dMesajority EPS downgrades; Relevance: Earnings cycle position"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:2:row:1",
+      "fields": {
+        "text": {
+          "expected": "Indicator: GDP Growth Rate; Source: World Bank / IMF; Key Threshold: > 3% strong; < 1% weak; Portfolio Implication: High: favour equities; Low: shift to bonds; Freq.: Quarterly",
+          "actual": "Indicator: GDP Growth Rate; Source: World Bank / IMF; Key Threshold: > 3% strong; < 1% weak; Portfolio Implication: High: favour equities; Low: shift to; Freq.: boQnudasrterly"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:2:row:2",
+      "fields": {
+        "text": {
+          "expected": "Indicator: CPI Inflation; Source: National Statistics; Key Threshold: < 2%: low; > 4%: high; Portfolio Implication: High inflation: reduce duration; add real assets; Freq.: Monthly",
+          "actual": "Indicator: CPI Inflation; Source: National Statistics; Key Threshold: < 2%: low; > 4%: high; Portfolio Implication: High inflation: reduce duration; add; Freq.: rMeaol natshslyet"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:2:row:3",
+      "fields": {
+        "text": {
+          "expected": "Indicator: Unemployment Rate; Source: BLS / ONS; Key Threshold: < 4%: full employment; Portfolio Implication: Low: positive for consumer discretionary stocks; Freq.: Monthly",
+          "actual": "Indicator: Unemployment Rate; Source: BLS / ONS; Key Threshold: < 4%: full employment; Portfolio Implication: Low: positive for consumer discreti; Freq.: onMaoryn tshtloyc"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:2:row:4",
+      "fields": {
+        "text": {
+          "expected": "Indicator: Manufacturing PMI; Source: Markit / ISM; Key Threshold: > 50: expansion; Portfolio Implication: Above 55: add industrials and materials; Freq.: Monthly",
+          "actual": "Indicator: Manufacturing PMI; Source: Markit / ISM; Key Threshold: > 50: expansion; Portfolio Implication: Above 55: add industrials and mate; Freq.: riMalosnthly"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:2:row:5",
+      "fields": {
+        "text": {
+          "expected": "Indicator: Consumer Confidence; Source: Conference Board; Key Threshold: > 100: positive; Portfolio Implication: Rising: consumer discretionary positive; Freq.: Monthly",
+          "actual": "Indicator: Consumer Confidenc; Source: eConference Board; Key Threshold: > 100: positive; Portfolio Implication: Rising: consumer discretionary pos; Freq.: itiMveonthly"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:2:row:6",
+      "fields": {
+        "text": {
+          "expected": "Indicator: Central Bank Policy Rate; Source: Fed / ECB / RBI; Key Threshold: Rising vs stable vs falling; Portfolio Implication: Rising rates: reduce bond duration; Freq.: As announced",
+          "actual": "Indicator: Central Bank Policy R; Source: aFteed / ECB / RBI; Key Threshold: Rising vs stable vs fallin; Portfolio Implication: gRising rates: reduce bond duration; Freq.: As annou"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:2:row:8",
+      "fields": {
+        "text": {
+          "expected": "Indicator: Housing Starts; Source: Census Bureau; Key Threshold: Rising trend positive; Portfolio Implication: Strong: positive for real estate & materials; Freq.: Monthly",
+          "actual": "Indicator: Housing Starts; Source: Census Bureau; Key Threshold: Rising trend positive; Portfolio Implication: Strong: positive for real estate & m; Freq.: atMeroianltshly"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:3:row:1",
+      "fields": {
+        "text": {
+          "expected": "Sector: Technology; Key Drivers: AI adoption, cloud growth, R&D spend; Primary Valuation Metric: P/E, EV/EBITDA, PEG ratio; Cycle Phase: Growth phase; Risk Sensitivity: High beta; rate-sensitive valuation",
+          "actual": "Sector: Technology; Key Drivers: AI adoption, cloud growth, R&D; Primary Valuation Metric: sPp/eEn, dEV/EBITDA, PEG ratio; Cycle Phase: Growth phase; Risk Sensitivity: High beta; rate-sensitive valuatio"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:3:row:2",
+      "fields": {
+        "text": {
+          "expected": "Sector: Financials; Key Drivers: Interest rates, credit demand, loan growth; Primary Valuation Metric: P/B, ROE, Net Interest Margin; Cycle Phase: Recovery / expansion; Risk Sensitivity: Credit cycle dependent",
+          "actual": "Sector: Financials; Key Drivers: Interest rates, credit demand, lo; Primary Valuation Metric: aPn/ Bgr, oRwOthE, Net Interest Marg; Cycle Phase: inRecovery / expa; Risk Sensitivity: nsCiornedit cycle dependent"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:3:row:3",
+      "fields": {
+        "text": {
+          "expected": "Sector: Energy; Key Drivers: Oil/gas prices, ESG transition, capex; Primary Valuation Metric: EV/EBITDA, FCF yield; Cycle Phase: Mature / transition; Risk Sensitivity: Geopolitical & commodity risk",
+          "actual": "Sector: Energy; Key Drivers: Oil/gas prices, ESG transition,; Primary Valuation Metric: caEpVe/xEBITDA, FCF yield; Cycle Phase: Mature / transitio; Risk Sensitivity: nGeopolitical & commodity risk"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:3:row:4",
+      "fields": {
+        "text": {
+          "expected": "Sector: Healthcare; Key Drivers: Demographics, R&D pipeline, drug pricing; Primary Valuation Metric: P/E, Pipeline Value (DCF); Cycle Phase: Defensive / secular growth; Risk Sensitivity: Regulatory & patent cliff",
+          "actual": "Sector: Healthcare; Key Drivers: Demographics, R&D pipeline, d; Primary Valuation Metric: ruPg/E p,r iPciipnegline Value (DCF); Cycle Phase: Defensive / secu; Risk Sensitivity: laRr eggrouwlatthory & patent cliff"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:3:row:5",
+      "fields": {
+        "text": {
+          "expected": "Sector: Consumer Disc.; Key Drivers: Consumer confidence, wage growth, GDP; Primary Valuation Metric: EV/Sales, P/E multiples; Cycle Phase: Expansion phase; Risk Sensitivity: GDP and employment sensitive",
+          "actual": "Sector: Consumer Disc.; Key Drivers: Consumer confidence, wage gr; Primary Valuation Metric: owEVth/,S GalDePs, P/E multiples; Cycle Phase: Expansion phase; Risk Sensitivity: GDP and employment sensitive"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:3:row:6",
+      "fields": {
+        "text": {
+          "expected": "Sector: Utilities; Key Drivers: Regulatory tariffs, interest rate environment; Primary Valuation Metric: EV/EBITDA, Dividend yield; Cycle Phase: Defensive allocation; Risk Sensitivity: High interest rate sensitivity",
+          "actual": "Sector: Utilities; Key Drivers: Regulatory tariffs, interest rate; Primary Valuation Metric: enEvVir/oEnBmITeDntA, Dividend yield; Cycle Phase: Defensive alloca; Risk Sensitivity: tioHnigh interest rate sensitivity"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:3:row:7",
+      "fields": {
+        "text": {
+          "expected": "Sector: Real Estate; Key Drivers: Interest rates, occupancy, supply/demand; Primary Valuation Metric: P/FFO, Capitalisation Rate; Cycle Phase: Rate-sensitive; Risk Sensitivity: Duration & refinancing risk",
+          "actual": "Sector: Real Estate; Key Drivers: Interest rates, occupancy, supp; Primary Valuation Metric: lyP/d/FeFmOa,n Cdapitalisation Rate; Cycle Phase: Rate-sensitive; Risk Sensitivity: Duration & refinancing risk"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:3:row:8",
+      "fields": {
+        "text": {
+          "expected": "Sector: Materials; Key Drivers: Commodity prices, global industrial demand; Primary Valuation Metric: EV/EBITDA, Price/Book; Cycle Phase: Early economic cycle; Risk Sensitivity: Raw commodity price exposure",
+          "actual": "Sector: Materials; Key Drivers: Commodity prices, global indus; Primary Valuation Metric: trEiaVl /dEeBmITaDndA, Price/Book; Cycle Phase: Early economic c; Risk Sensitivity: yRclaew commodity price exposure"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:4:row:2",
+      "fields": {
+        "text": {
+          "expected": "Scenario: Strong Growth; Probability: 20%; GDP: +4.0%; Inflation: 3.5%; Rates: Rising; Portfolio Impact: Equity +20%; bonds lose; Recommended Action: Reduce duration; add equity",
+          "actual": "Scenario: Strong Growth; Probability: 20%; GDP: +4.0%; Inflation: 3.5%; Rates: Rising; Portfolio Impact: Equity +20%; bonds lose; Recommended Action: Reduce duration; add equit"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:4:row:3",
+      "fields": {
+        "text": {
+          "expected": "Scenario: Stagflation; Probability: 20%; GDP: +0.5%; Inflation: 6.0%; Rates: Rising; Portfolio Impact: Equity -15%; bonds -10%; Recommended Action: Add real assets & commodities",
+          "actual": "Scenario: Stagflation; Probability: 20%; GDP: +0.5%; Inflation: 6.0%; Rates: Rising; Portfolio Impact: Equity -15%; bonds -10%; Recommended Action: Add real assets & commodi"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:4:row:5",
+      "fields": {
+        "text": {
+          "expected": "Scenario: Severe Recession; Probability: 5%; GDP: -4.0%; Inflation: 0.0%; Rates: Emergency cuts; Portfolio Impact: Equity -40%; credit blows out; Recommended Action: Cash, gold, defensives only",
+          "actual": "Scenario: Severe Recessio; Probability: n5%; GDP: -4.0%; Inflation: 0.0%; Rates: Emergency; Portfolio Impact: cEuqtsuity -40%; credit blows ou; Recommended Action: tCash, gold, defensives only"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:6:row:1",
+      "fields": {
+        "text": {
+          "expected": "Rating: Strong Buy; Score: 5/5; Meaning: High conviction; significant upside; Required Evidence: Full fundamental + quant + macro alignment; Action: Overweight position",
+          "actual": "Rating: Strong Buy; Score: 5/5; Meaning: High conviction; significant; Required Evidence: upFsuildl efundamental + quant + macro ali; Action: gnOmveenrwteight position"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:6:row:2",
+      "fields": {
+        "text": {
+          "expected": "Rating: Buy; Score: 4/5; Meaning: Positive outlook; moderate upside; Required Evidence: 2 of 3 methodologies align positively; Action: Add to position",
+          "actual": "Rating: Buy; Score: 4/5; Meaning: Positive outlook; moderate; Required Evidence: up2s oidf e3 methodologies align positively; Action: Add to position"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:6:row:3",
+      "fields": {
+        "text": {
+          "expected": "Rating: Hold; Score: 3/5; Meaning: Neutral; limited near-term catalyst; Required Evidence: Mixed or conflicting signals; Action: Maintain current weight",
+          "actual": "Rating: Hold; Score: 3/5; Meaning: Neutral; limited near-term c; Required Evidence: atMaliyxsetd or conflicting signals; Action: Maintain current we"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:6:row:4",
+      "fields": {
+        "text": {
+          "expected": "Rating: Reduce; Score: 2/5; Meaning: Negative trend forming; risk rising; Required Evidence: Risk score rising; fundamentals weakening; Action: Reduce position size",
+          "actual": "Rating: Reduce; Score: 2/5; Meaning: Negative trend forming; risk; Required Evidence: rRisiisnkg score rising; fundamentals weak; Action: eRniendguce position siz"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:6:row:5",
+      "fields": {
+        "text": {
+          "expected": "Rating: Sell / Avoid; Score: 1/5; Meaning: High conviction bearish or risk breach; Required Evidence: Multiple negative signals; breach triggered; Action: Exit or avoid entirely",
+          "actual": "Rating: Sell / Avoid; Score: 1/5; Meaning: High conviction bearish or r; Required Evidence: isMk ublrteipalech negative signals; breach trig; Action: geErxeidt or avoid entirel"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:7:row:1",
+      "fields": {
+        "text": {
+          "expected": "ESG Pillar: Environmental (E); Key Factors: Carbon emissions, energy use, water usage, waste; Data Source: MSCI ESG, Sustainalytics; Score Range: 0-100; Min Required: 40/100 for ESG funds",
+          "actual": "ESG Pillar: Environmental (E); Key Factors: Carbon emissions, energy use, wat; Data Source: eMr uSsCaIg Ee,S wGa, sSteustainalytic; Score Range: s0-100; Min Required: 40/100 for ESG funds"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:7:row:2",
+      "fields": {
+        "text": {
+          "expected": "ESG Pillar: Social (S); Key Factors: Labour practices, community impact, supply chain; Data Source: ISS ESG, Bloomberg; Score Range: 0-100; Min Required: 35/100 all portfolios",
+          "actual": "ESG Pillar: Social (S); Key Factors: Labour practices, community impac; Data Source: t,I SsSup EpSlyG c,h Balionomberg; Score Range: 0-100; Min Required: 35/100 all portfolios"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:7:row:3",
+      "fields": {
+        "text": {
+          "expected": "ESG Pillar: Governance (G); Key Factors: Board composition, exec pay, audit, transparency; Data Source: Corporate filings, proxy; Score Range: 0-100; Min Required: 50/100 minimum",
+          "actual": "ESG Pillar: Governance (G); Key Factors: Board composition, exec pay, audit; Data Source: , Ctraonrpsopraarteen fcilyings, proxy; Score Range: 0-100; Min Required: 50/100 minimum"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:7:row:4",
+      "fields": {
+        "text": {
+          "expected": "ESG Pillar: Composite ESG Score; Key Factors: Weighted: E=30%, S=30%, G=40%; Data Source: Combined sources; Score Range: 0-100; Min Required: 45/100 new investments",
+          "actual": "ESG Pillar: Composite ESG Scor; Key Factors: eWeighted: E=30%, S=30%, G=40%; Data Source: Combined sources; Score Range: 0-100; Min Required: 45/100 new investment"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:7:row:5",
+      "fields": {
+        "text": {
+          "expected": "ESG Pillar: ESG Controversy Score; Key Factors: Adverse news, regulatory incidents; Data Source: RepRisk, MSCI; Score Range: 0-10 (lower better); Min Required: Score above 7 = review",
+          "actual": "ESG Pillar: ESG Controversy Sco; Key Factors: reAdverse news, regulatory incidents; Data Source: RepRisk, MSCI; Score Range: 0-10 (lower bett; Min Required: erS)core above 7 = review"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:8:row:1",
+      "fields": {
+        "text": {
+          "expected": "Research Type: Equity Research Note; Required Components: Investment thesis, valuation, risks, catalysts, conviction rating; Approver: PM + Risk sign-off; Retention: 5 years",
+          "actual": "Research Type: Equity Research Note; Required Components: Investment thesis, valuation, risks, catalysts, c; Approver: onPvMic t+io Rn irsakt isniggn-off; Retention: 5 years"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:8:row:2",
+      "fields": {
+        "text": {
+          "expected": "Research Type: Fixed Income Credit Brief; Required Components: Issuer profile, financials, credit rating trend, covenant review; Approver: Credit analyst + PM; Retention: 7 years",
+          "actual": "Research Type: Fixed Income Credit Brief; Required Components: Issuer profile, financials, credit rating trend, co; Approver: veCnraendti tr eavniaelwyst + PM; Retention: 7 years"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:8:row:3",
+      "fields": {
+        "text": {
+          "expected": "Research Type: Macro Strategy Update; Required Components: Scenario probabilities, asset class implications, positioning; Approver: Investment Committee; Retention: 3 years",
+          "actual": "Research Type: Macro Strategy Update; Required Components: Scenario probabilities, asset class implications; Approver: , pInovseitsiotmnienngt Committee; Retention: 3 years"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:8:row:4",
+      "fields": {
+        "text": {
+          "expected": "Research Type: ESG Due Diligence Report; Required Components: ESG scores, controversies, engagement history, exclusion check; Approver: Compliance + PM; Retention: 5 years",
+          "actual": "Research Type: ESG Due Diligence Repo; Required Components: rtESG scores, controversies, engagement histor; Approver: y,C eoxmclpulsiaionnc ec h+e PcMk; Retention: 5 years"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-004:8:row:5",
+      "fields": {
+        "text": {
+          "expected": "Research Type: Sector Initiation Report; Required Components: Full sector framework, peer comparison, top picks and avoids; Approver: Head of Research; Retention: 5 years",
+          "actual": "Research Type: Sector Initiation Report; Required Components: Full sector framework, peer comparison, top pi; Approver: ckHse aandd o af vRoeidssearch; Retention: 5 years"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:3:row:1",
+      "fields": {
+        "text": {
+          "expected": "Technique: Historical Volatility; Method: Std dev of log daily returns; Parameters: Rolling 30/90-day window; Primary Use Case: Risk score input; VaR; Frequency: Daily",
+          "actual": "Technique: Historical Volatility; Method: Std dev of log daily returns; Parameters: Rolling 30/90-day windo; Primary Use Case: wRisk score input; VaR; Frequency: Daily"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:3:row:2",
+      "fields": {
+        "text": {
+          "expected": "Technique: EWMA; Method: Exponentially weighted moving average; Parameters: l = 0.94 (RiskMetrics standard); Primary Use Case: Short-term VaR calculation; Frequency: Daily",
+          "actual": "Technique: EWMA; Method: Exponentially weighted moving; Parameters: al v=e 0ra.9g4e (RiskMetrics stan; Primary Use Case: dSahrdo)rt-term VaR calculatio; Frequency: nDaily"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:3:row:3",
+      "fields": {
+        "text": {
+          "expected": "Technique: GARCH(1,1); Method: Volatility clustering autoregressive; Parameters: Rolling calibration window; Primary Use Case: 1\u20135 day vol forecasting; Frequency: Weekly",
+          "actual": "Technique: GARCH(1,1); Method: Volatility clustering autoregress; Parameters: ivReolling calibration windo; Primary Use Case: w1\u20135 day vol forecasting; Frequency: Weekly"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:3:row:4",
+      "fields": {
+        "text": {
+          "expected": "Technique: Implied Volatility; Method: Derived from options market pricing; Parameters: At-the-money options used; Primary Use Case: Market sentiment gauge; Frequency: Daily",
+          "actual": "Technique: Implied Volatility; Method: Derived from options market pr; Parameters: icAintg-the-money options us; Primary Use Case: edMarket sentiment gauge; Frequency: Daily"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:3:row:5",
+      "fields": {
+        "text": {
+          "expected": "Technique: Realised Volatility; Method: High-frequency intraday price data; Parameters: 5-min intervals, daily aggregate; Primary Use Case: Intraday risk monitoring; Frequency: Daily",
+          "actual": "Technique: Realised Volatility; Method: High-frequency intraday price d; Parameters: a5ta-min intervals, daily agg; Primary Use Case: reIngtarateday risk monitoring; Frequency: Daily"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:3:row:6",
+      "fields": {
+        "text": {
+          "expected": "Technique: Conditional VaR (CVaR); Method: Expected loss beyond VaR threshold; Parameters: 95% and 99% confidence levels; Primary Use Case: Tail risk assessment; Frequency: Monthly",
+          "actual": "Technique: Conditional VaR (CVaR; Method: )Expected loss beyond VaR thre; Parameters: s9h5o%ld and 99% confidenc; Primary Use Case: e Tleavile rlissk assessment; Frequency: Monthly"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:4:row:1",
+      "fields": {
+        "text": {
+          "expected": "Portfolio Type: Low Risk; Warning Threshold: 2.5%; Breach Threshold: 4%; Recovery Target: Within 90 days; Breach Action: Notify Risk Manager; review allocation; Review Authority: Portfolio Manager",
+          "actual": "Portfolio Type: Low Risk; Warning Threshold: 2.5%; Breach Threshold: 4%; Recovery Target: Within 90 days; Breach Action: Notify Risk Manager; review a; Review Authority: lloPcoarttifoonlio Manager"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:4:row:2",
+      "fields": {
+        "text": {
+          "expected": "Portfolio Type: Medium Risk; Warning Threshold: 5%; Breach Threshold: 8%; Recovery Target: Within 120 days; Breach Action: Rebalance; risk review; committee notified; Review Authority: Risk Manager + PM",
+          "actual": "Portfolio Type: Medium Risk; Warning Threshold: 5%; Breach Threshold: 8%; Recovery Target: Within 120 days; Breach Action: Rebalance; risk review; comm; Review Authority: ittReeis kn oMtiafineadger + PM"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:4:row:3",
+      "fields": {
+        "text": {
+          "expected": "Portfolio Type: High Risk; Warning Threshold: 10%; Breach Threshold: 15%; Recovery Target: Within 180 days; Breach Action: Emergency committee; strategy review; Review Authority: Investment Committee",
+          "actual": "Portfolio Type: High Risk; Warning Threshold: 10%; Breach Threshold: 15%; Recovery Target: Within 180 days; Breach Action: Emergency committee; strateg; Review Authority: yI nrevveisetwment Committee"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:5:row:1",
+      "fields": {
+        "text": {
+          "expected": "Effect: Allocation Effect; Definition: Return from over/underweighting sectors; Formula: (wp-wb) \u00d7 (Rb_sector - Rb_total); Positive Signal: Overweight winning sectors; Reported: Monthly",
+          "actual": "Effect: Allocation Effect; Definition: Return from over/underweigh; Formula: tin(wg ps-webct)o \u00d7rs (Rb_sector - Rb_total); Positive Signal: Overweight winning sec; Reported: toMrsonthly"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:5:row:2",
+      "fields": {
+        "text": {
+          "expected": "Effect: Selection Effect; Definition: Return from picking securities within sectors; Formula: wb \u00d7 (Rp_sector - Rb_sector); Positive Signal: Outperforming benchmark within sector; Reported: Monthly",
+          "actual": "Effect: Selection Effect; Definition: Return from picking securities; Formula: wwibth \u00d7in ( sRepc_tosersctor - Rb_sector); Positive Signal: Outperforming benchm; Reported: arMk ownitthhilny sector"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:5:row:3",
+      "fields": {
+        "text": {
+          "expected": "Effect: Interaction Effect; Definition: Combined impact of allocation & selection; Formula: (wp-wb) \u00d7 (Rp_sector - Rb_sector); Positive Signal: Both active bets align positively; Reported: Monthly",
+          "actual": "Effect: Interaction Effect; Definition: Combined impact of allocatio; Formula: n (&w pse-wlbe)c t\u00d7io (nRp_sector - Rb_sector); Positive Signal: Both active bets align p; Reported: osMitoivnetlhyly"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:5:row:4",
+      "fields": {
+        "text": {
+          "expected": "Effect: Currency Effect; Definition: Return from FX movements on foreign assets; Formula: FX-hedged vs unhedged return diff; Positive Signal: Favourable currency movements; Reported: Monthly",
+          "actual": "Effect: Currency Effect; Definition: Return from FX movements o; Formula: nF fXor-ehiegdng aesds vests unhedged return d; Positive Signal: iffFavourable currency m; Reported: ovMemonetnhtlys"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:5:row:5",
+      "fields": {
+        "text": {
+          "expected": "Effect: Timing Effect; Definition: Return from tactical rebalancing timing; Formula: Actual vs systematic rebalance return; Positive Signal: Timely risk reduction or addition; Reported: Quarterly",
+          "actual": "Effect: Timing Effect; Definition: Return from tactical rebalanci; Formula: nAg ctitmuainl gvs systematic rebalance re; Positive Signal: tuTrinmely risk reduction or; Reported: aQdduiatirotenrly"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:6:row:1",
+      "fields": {
+        "text": {
+          "expected": "Alert Type: Sharpe Ratio Alert; Trigger Condition: Sharpe < target for 2 consecutive months; Automatic Action: Flag on risk dashboard; Human Review Required: PM submits PIP within 10 days",
+          "actual": "Alert Type: Sharpe Ratio Alert; Trigger Condition: Sharpe < target for 2 consecutive m; Automatic Action: oFnlathgs on risk dashboard; Human Review Required: PM submits PIP within 10 days"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:6:row:2",
+      "fields": {
+        "text": {
+          "expected": "Alert Type: Drawdown Warning; Trigger Condition: Portfolio declines past warning threshold; Automatic Action: Email to PM and Risk Manager; Human Review Required: Review within 48 hours",
+          "actual": "Alert Type: Drawdown Warning; Trigger Condition: Portfolio declines past warning thre; Automatic Action: shEomldail to PM and Risk Manager; Human Review Required: Review within 48 hours"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:6:row:3",
+      "fields": {
+        "text": {
+          "expected": "Alert Type: Drawdown Breach; Trigger Condition: Portfolio exceeds hard breach threshold; Automatic Action: Emergency alert to committee; Human Review Required: Meeting within 24 hours",
+          "actual": "Alert Type: Drawdown Breach; Trigger Condition: Portfolio exceeds hard breach thre; Automatic Action: shEomldergency alert to committee; Human Review Required: Meeting within 24 hours"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:6:row:4",
+      "fields": {
+        "text": {
+          "expected": "Alert Type: Alpha Decay Alert; Trigger Condition: Rolling 3M alpha < 0% vs benchmark; Automatic Action: Watchlist flag generated; Human Review Required: Attribution analysis required",
+          "actual": "Alert Type: Alpha Decay Alert; Trigger Condition: Rolling 3M alpha < 0% vs benchma; Automatic Action: rkWatchlist flag generated; Human Review Required: Attribution analysis required"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:6:row:5",
+      "fields": {
+        "text": {
+          "expected": "Alert Type: Benchmark Deviation; Trigger Condition: Tracking error exceeds defined limit; Automatic Action: System warning message generated; Human Review Required: Rebalance review initiated",
+          "actual": "Alert Type: Benchmark Deviation; Trigger Condition: Tracking error exceeds defined limi; Automatic Action: tSystem warning message gener; Human Review Required: aRteedbalance review initiated"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:6:row:6",
+      "fields": {
+        "text": {
+          "expected": "Alert Type: Volatility Spike; Trigger Condition: 30-day vol 50% above historical average; Automatic Action: Risk score auto-adjusted upward; Human Review Required: PM notified within 2 hours",
+          "actual": "Alert Type: Volatility Spike; Trigger Condition: 30-day vol 50% above historical av; Automatic Action: erRaigsek score auto-adjusted upwar; Human Review Required: dPM notified within 2 hours"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:7:row:1",
+      "fields": {
+        "text": {
+          "expected": "KPI: Portfolio Total Return; SQL Source: portfolio_holdings + market data; Target Range: Per mandate target; Alert Threshold: Below benchmark 3M+; Update Freq.: Daily",
+          "actual": "KPI: Portfolio Total Return; SQL Source: portfolio_holdings + market data; Target Range: Per mandate target; Alert Threshold: Below benchmark 3; Update Freq.: M+Daily"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:7:row:2",
+      "fields": {
+        "text": {
+          "expected": "KPI: Aggregate Risk Score; SQL Source: asset_risk_logs.risk_score (weighted avg); Target Range: < 55 for medium portfolios; Alert Threshold: Score > 70; Update Freq.: Daily",
+          "actual": "KPI: Aggregate Risk Score; SQL Source: asset_risk_logs.risk_score (weighted a; Target Range: vg<) 55 for medium portfoli; Alert Threshold: oSscore > 70; Update Freq.: Daily"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:7:row:4",
+      "fields": {
+        "text": {
+          "expected": "KPI: Sector Concentration; SQL Source: SUM(allocation%) GROUP BY sector; Target Range: < 25% per sector; Alert Threshold: Breach of sector limit; Update Freq.: Daily",
+          "actual": "KPI: Sector Concentration; SQL Source: SUM(allocation%) GROUP BY sector; Target Range: < 25% per sector; Alert Threshold: Breach of sector limi; Update Freq.: t Daily"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:7:row:5",
+      "fields": {
+        "text": {
+          "expected": "KPI: Approved Decisions %; SQL Source: investment_decisions.approval_status; Target Range: 100% approved; Alert Threshold: Any 'Under Review' >5 days; Update Freq.: Daily",
+          "actual": "KPI: Approved Decisions %; SQL Source: investment_decisions.approval_status; Target Range: 100% approved; Alert Threshold: Any 'Under Review'; Update Freq.: >5D daailyys"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:7:row:6",
+      "fields": {
+        "text": {
+          "expected": "KPI: Drawdown Level; SQL Source: Derived from market_value changes; Target Range: Within mandate limit; Alert Threshold: Warning threshold hit; Update Freq.: Daily",
+          "actual": "KPI: Drawdown Level; SQL Source: Derived from market_value changes; Target Range: Within mandate limit; Alert Threshold: Warning threshold hi; Update Freq.: tDaily"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-005:7:row:7",
+      "fields": {
+        "text": {
+          "expected": "KPI: Market Indicator Trend; SQL Source: market_indicators.trend_direction; Target Range: Stable or improving; Alert Threshold: 2+ rising risk indicators; Update Freq.: Weekly",
+          "actual": "KPI: Market Indicator Trend; SQL Source: market_indicators.trend_direction; Target Range: Stable or improving; Alert Threshold: 2+ rising risk indicato; Update Freq.: rsWeekly"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:1:row:1",
+      "fields": {
+        "text": {
+          "expected": "Capital Component: Common Equity Tier 1 (CET1); Qualifying Instruments: Ordinary shares, retained earnings, disclosed reserves; Min Ratio (of RWA): 4.5%; Quality Tier: Highest \u2014 going concern; Loss Absorption: First to absorb losses",
+          "actual": "Capital Component: Common Equity Tier 1 (CE; Qualifying Instruments: T1O)rdinary shares, retained earni; Min Ratio (of RWA): ng4s.5, %disclosed reser; Quality Tier: veHsighest \u2014 goin; Loss Absorption: g Fcoirnsct etorn absorb losses"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:1:row:2",
+      "fields": {
+        "text": {
+          "expected": "Capital Component: Additional Tier 1 (AT1); Qualifying Instruments: Perpetual bonds, non-cumulative preference shares; Min Ratio (of RWA): 1.5%; Quality Tier: High \u2014 going concern; Loss Absorption: Going-concern loss absorption",
+          "actual": "Capital Component: Additional Tier 1 (AT1); Qualifying Instruments: Perpetual bonds, non-cumulati; Min Ratio (of RWA): ve1 p.5re%ference shares; Quality Tier: High \u2014 going c; Loss Absorption: onGcoeirnng-concern loss absorpt"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:1:row:3",
+      "fields": {
+        "text": {
+          "expected": "Capital Component: Tier 2 Capital; Qualifying Instruments: Subordinated debt, general loan loss provisions; Min Ratio (of RWA): 2.0%; Quality Tier: Medium \u2014 gone concern; Loss Absorption: Gone-concern absorption",
+          "actual": "Capital Component: Tier 2 Capital; Qualifying Instruments: Subordinated debt, general loa; Min Ratio (of RWA): n 2lo.0ss% provisions; Quality Tier: Medium \u2014 gon; Loss Absorption: e cGoonncee-rcnoncern absorption"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:1:row:4",
+      "fields": {
+        "text": {
+          "expected": "Capital Component: Total Minimum Capital; Qualifying Instruments: CET1 + AT1 + Tier 2 combined; Min Ratio (of RWA): 8.0%; Quality Tier: Combined minimum; Loss Absorption: Full loss coverage",
+          "actual": "Capital Component: Total Minimum Capital; Qualifying Instruments: CET1 + AT1 + Tier 2 combined; Min Ratio (of RWA): 8.0%; Quality Tier: Combined mini; Loss Absorption: muFmull loss coverage"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:1:row:5",
+      "fields": {
+        "text": {
+          "expected": "Capital Component: Conservation Buffer; Qualifying Instruments: Additional CET1 above minimum required; Min Ratio (of RWA): 2.5%; Quality Tier: CET1 quality only; Loss Absorption: Builds reserves in good times",
+          "actual": "Capital Component: Conservation Buffer; Qualifying Instruments: Additional CET1 above minimu; Min Ratio (of RWA): m2 r.e5q%uired; Quality Tier: CET1 quality on; Loss Absorption: lyBuilds reserves in good tim"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:1:row:6",
+      "fields": {
+        "text": {
+          "expected": "Capital Component: Countercyclical Buffer (CCyB); Qualifying Instruments: Jurisdiction-specific; regulator-activated; Min Ratio (of RWA): 0\u20132.5%; Quality Tier: CET1 quality only; Loss Absorption: Systemic risk dampener",
+          "actual": "Capital Component: Countercyclical Buffer (CCy; Qualifying Instruments: BJ)urisdiction-specific; regulator-a; Min Ratio (of RWA): c0ti\u2013v2a.t5e%d; Quality Tier: CET1 quality on; Loss Absorption: lySystemic risk dampener"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:1:row:7",
+      "fields": {
+        "text": {
+          "expected": "Capital Component: G-SIB Surcharge; Qualifying Instruments: Additional buffer for systemically important banks; Min Ratio (of RWA): 1.0\u20133.5%; Quality Tier: CET1 quality only; Loss Absorption: Too-big-to-fail buffer",
+          "actual": "Capital Component: G-SIB Surcharge; Qualifying Instruments: Additional buffer for systemicall; Min Ratio (of RWA): y 1im.0p\u2013o3r.t5a%nt banks; Quality Tier: CET1 quality on; Loss Absorption: lyToo-big-to-fail buffer"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:2:row:4",
+      "fields": {
+        "text": {
+          "expected": "Asset Class: Rated corporate bonds; Standardised Risk Weight: 20\u2013100% (credit rating-based); IRB Approach: Own model (PD, LGD, EAD); Example Assets: Investment grade corporates",
+          "actual": "Asset Class: Rated corporate bonds; Standardised Risk Weight: 20\u2013100% (credit rating-based); IRB Approach: Own model (PD, LGD, EA; Example Assets: DIn)vestment grade corporates"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:3:row:1",
+      "fields": {
+        "text": {
+          "expected": "Risk Component: Equity Risk; FRTB Approach: Sensitivity-based (SbM) / IMA; Key Measurement: Delta, vega, curvature sensitivities; Capital Charge Basis: 8% of net equity exposure; Desk-Lev el: Yes \u2014 per trading desk",
+          "actual": "Risk Component: Equity Risk; FRTB Approach: Sensitivity-based (SbM) / IM; Key Measurement: ADelta, vega, curvature sen; Capital Charge Basis: si8ti%vit ioefs net equity exposur; Desk-Lev el: eYes \u2014 per t"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:3:row:2",
+      "fields": {
+        "text": {
+          "expected": "Risk Component: Interest Rate Risk; FRTB Approach: DV01 / Expected Shortfall (IMA); Key Measurement: Parallel shift stress scenarios; Capital Charge Basis: Duration \u00d7 DV01 \u00d7 shock factor; Desk-Lev el: Yes \u2014 per desk",
+          "actual": "Risk Component: Interest Rate Risk; FRTB Approach: DV01 / Expected Shortfall (I; Key Measurement: MPAa)rallel shift stress scenar; Capital Charge Basis: ioDsuration \u00d7 DV01 \u00d7 shoc; Desk-Lev el: k Yfaecsto \u2014r per d"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:3:row:3",
+      "fields": {
+        "text": {
+          "expected": "Risk Component: FX Risk; FRTB Approach: Net Open Position / SbM; Key Measurement: VaR + Spot Rate sensitivity; Capital Charge Basis: 8% of net long or short; Desk-Lev el: Portfolio level",
+          "actual": "Risk Component: FX Risk; FRTB Approach: Net Open Position / SbM; Key Measurement: VaR + Spot Rate sensitivit; Capital Charge Basis: y8% of net long or short; Desk-Lev el: Portfolio lev"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:3:row:4",
+      "fields": {
+        "text": {
+          "expected": "Risk Component: Commodity Risk; FRTB Approach: SbM / simplified approach; Key Measurement: Spot and term structure risk; Capital Charge Basis: 15% of net notional; Desk-Lev el: Yes \u2014 per desk",
+          "actual": "Risk Component: Commodity Risk; FRTB Approach: SbM / simplified approach; Key Measurement: Spot and term structure ris; Capital Charge Basis: k15% of net notional; Desk-Lev el: Yes \u2014 per d"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:3:row:5",
+      "fields": {
+        "text": {
+          "expected": "Risk Component: Credit Spread Risk; FRTB Approach: Jump-to-default + spread sensitivities; Key Measurement: Bond spread DV01; Capital Charge Basis: Spread \u00d7 sensitivity factor; Desk-Lev el: Yes \u2014 per desk",
+          "actual": "Risk Component: Credit Spread Risk; FRTB Approach: Jump-to-default + spread se; Key Measurement: nsBitoivnidti esspread DV01; Capital Charge Basis: Spread \u00d7 sensitivity fact; Desk-Lev el: orYes \u2014 per d"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:3:row:6",
+      "fields": {
+        "text": {
+          "expected": "Risk Component: CVA Risk; FRTB Approach: BA-CVA or SA-CVA model; Key Measurement: Credit valuation adjustment calculation; Capital Charge Basis: Counterparty credit exposure; Desk-Lev el: Portfolio level",
+          "actual": "Risk Component: CVA Risk; FRTB Approach: BA-CVA or SA-CVA model; Key Measurement: Credit valuation adjustmen; Capital Charge Basis: t Ccaolucnutlaetripoanrty credit expo; Desk-Lev el: sPuroertfolio lev"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:4:row:1",
+      "fields": {
+        "text": {
+          "expected": "Ratio: LCR; Full Name: Liquidity Coverage Ratio; Minimum: \u2021 100%; Formula: HQLA / Net Cash Outflows (30-day stress); Purpose: 30-day stress survival; Monitoring: Daily",
+          "actual": "Ratio: LCR; Full Name: Liquidity Coverage Ratio; Minimum: \u2021 100%; Formula: HQLA / Net Cash Outflows (30-; Purpose: d3a0y- sdtarey ssst)ress survival; Monitoring: Daily"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:4:row:2",
+      "fields": {
+        "text": {
+          "expected": "Ratio: NSFR; Full Name: Net Stable Funding Ratio; Minimum: \u2021 100%; Formula: Available Stable Funding / Required SF; Purpose: 1-year stable funding profile; Monitoring: Monthly",
+          "actual": "Ratio: NSFR; Full Name: Net Stable Funding Ratio; Minimum: \u2021 100%; Formula: Available Stable Funding / Req; Purpose: ui1re-yde SaFr stable funding prof; Monitoring: ileMonthly"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:4:row:3",
+      "fields": {
+        "text": {
+          "expected": "Ratio: LR; Full Name: Leverage Ratio; Minimum: \u2021 3%; Formula: Tier 1 Capital / Total Exposure Measure; Purpose: Non-risk-based backstop cap; Monitoring: Quarterly",
+          "actual": "Ratio: LR; Full Name: Leverage Ratio; Minimum: \u2021 3%; Formula: Tier 1 Capital / Total Exposure; Purpose: MNeoansu-rriesk-based backstop; Monitoring: caQpuarterly"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:4:row:4",
+      "fields": {
+        "text": {
+          "expected": "Ratio: CCyB; Full Name: Countercyclical Buffer; Minimum: 0\u20132.5%; Formula: Set by national macroprudential regulator; Purpose: Macro-prudential dampening tool; Monitoring: As adjusted",
+          "actual": "Ratio: CCyB; Full Name: Countercyclical Buffer; Minimum: 0\u20132.5%; Formula: Set by national macroprudentia; Purpose: l rMegaucrlaot-oprrudential dampen; Monitoring: inAgs t oaodljusted"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:4:row:5",
+      "fields": {
+        "text": {
+          "expected": "Ratio: G-SIB Buffer; Full Name: Systemically Important Inst.; Minimum: 1.0\u20133.5%; Formula: Based on systemic importance score; Purpose: Too-big-to-fail buffer; Monitoring: Annual review",
+          "actual": "Ratio: G-SIB Buf; Full Name: feSrystemically Important Ins; Minimum: t.1.0\u20133.5%; Formula: Based on systemic importance; Purpose: scTooroe-big-to-fail buffer; Monitoring: Annual review"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:5:row:1",
+      "fields": {
+        "text": {
+          "expected": "Basel III Concept: Capital Adequacy; FRIIS Application: Portfolio risk score thresholds and approval levels; Relevant DB Field: asset_risk_logs.risk_score; Query Type: Hybrid: Risk + Policy",
+          "actual": "Basel III Concept: Capital Adequacy; FRIIS Application: Portfolio risk score thresholds and appr; Relevant DB Field: oavsasl elet_verilssk_logs.risk_score; Query Type: Hybrid: Risk + Polic"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:5:row:2",
+      "fields": {
+        "text": {
+          "expected": "Basel III Concept: Risk-Weighted Assets; FRIIS Application: Risk-adjusted portfolio valuation model; Relevant DB Field: portfolio_holdings \u00d7 risk weight factor; Query Type: SQL + RAG",
+          "actual": "Basel III Concept: Risk-Weighted Assets; FRIIS Application: Risk-adjusted portfolio valuation model; Relevant DB Field: portfolio_holdings \u00d7 risk wei; Query Type: ghSt QfaLc t+o rRAG"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:5:row:3",
+      "fields": {
+        "text": {
+          "expected": "Basel III Concept: Liquidity Coverage; FRIIS Application: Minimum liquid asset requirement in portfolio; Relevant DB Field: portfolio_holdings.asset_type; Query Type: SQL Lookup",
+          "actual": "Basel III Concept: Liquidity Coverage; FRIIS Application: Minimum liquid asset requirement in po; Relevant DB Field: rtpfoolritofolio_holdings.asset_typ; Query Type: eSQL Lookup"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:5:row:4",
+      "fields": {
+        "text": {
+          "expected": "Basel III Concept: Stress Testing; FRIIS Application: Monthly scenario analysis across all portfolios; Relevant DB Field: market_indicators + asset_risk_logs; Query Type: Multi-Agent",
+          "actual": "Basel III Concept: Stress Testing; FRIIS Application: Monthly scenario analysis across all po; Relevant DB Field: rtmfoalirokset_indicators + asset_ri; Query Type: skM_uloltgi-sAgent"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:5:row:5",
+      "fields": {
+        "text": {
+          "expected": "Basel III Concept: Pillar 3 Disclosure; FRIIS Application: Regulatory reporting and transparency requirements; Relevant DB Field: investment_decisions.approval_status; Query Type: Escalation Query",
+          "actual": "Basel III Concept: Pillar 3 Disclosure; FRIIS Application: Regulatory reporting and transparency; Relevant DB Field: reinqvueirsetmmeenntt_sdecisions.appro; Query Type: vaEl_ssctaaltautsion Query"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:5:row:6",
+      "fields": {
+        "text": {
+          "expected": "Basel III Concept: Countercyclical Buffer; FRIIS Application: Dynamic risk limit adjustment during market cycles; Relevant DB Field: market_indicators.trend_direction; Query Type: Hybrid Query",
+          "actual": "Basel III Concept: Countercyclical Buffer; FRIIS Application: Dynamic risk limit adjustment during m; Relevant DB Field: armkeatr kceytc_leinsdicators.trend_dire; Query Type: cHtioynbrid Query"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-006:5:row:7",
+      "fields": {
+        "text": {
+          "expected": "Basel III Concept: Leverage Ratio; FRIIS Application: Portfolio leverage monitoring and cap enforcement; Relevant DB Field: portfolio holdings + borrowings; Query Type: SQL + Policy RAG",
+          "actual": "Basel III Concept: Leverage Ratio; FRIIS Application: Portfolio leverage monitoring and cap e; Relevant DB Field: npfoorrctfeomlioe nhtoldings + borrowin; Query Type: gsSQL + Policy RAG"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:1:row:2",
+      "fields": {
+        "text": {
+          "expected": "Risk Dimension: Credit Quality; Weight: 25%; Data Source: Rating agency / internal model; Scoring Method: Rating-to-score mapping (AAA=2, D=25); Max Score: 25",
+          "actual": "Risk Dimension: Credit Quality; Weight: 25%; Data Source: Rating agency / internal mod; Scoring Method: elRating-to-score mapping (AAA=2, D=; Max Score: 2255)"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:1:row:3",
+      "fields": {
+        "text": {
+          "expected": "Risk Dimension: Liquidity Profile; Weight: 20%; Data Source: Exchange volume / bid-ask spread; Scoring Method: Bid-ask spread + average daily volume score; Max Score: 20",
+          "actual": "Risk Dimension: Liquidity Profile; Weight: 20%; Data Source: Exchange volume / bid-ask s; Scoring Method: prBeiadd-ask spread + average daily volum; Max Score: e2 0score"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:1:row:4",
+      "fields": {
+        "text": {
+          "expected": "Risk Dimension: Regulatory Exposure; Weight: 15%; Data Source: Compliance database / jurisdiction flags; Scoring Method: Jurisdiction risk matrix \u00d7 exposure %; Max Score: 15",
+          "actual": "Risk Dimension: Regulatory Exposure; Weight: 15%; Data Source: Compliance database / jurisd; Scoring Method: icJtiuornis fdlaicgtsion risk matrix \u00d7 exposure %; Max Score: 15"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:1:row:5",
+      "fields": {
+        "text": {
+          "expected": "Risk Dimension: Concentration Risk; Weight: 10%; Data Source: Portfolio holdings database; Scoring Method: Herfindahl-Hirschman Index normalised; Max Score: 10",
+          "actual": "Risk Dimension: Concentration Risk; Weight: 10%; Data Source: Portfolio holdings database; Scoring Method: Herfindahl-Hirschman Index normalis; Max Score: e1d0"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:2:row:4",
+      "fields": {
+        "text": {
+          "expected": "Tier: 4; Score Range: 66 \u2013 80; Risk Level: High; Colour Code: Orange; Monitoring Regime: Weekly monitoring + escalation flag set; Max Position Size: 5% of portfolio",
+          "actual": "Tier: 4; Score Range: 66 \u2013 80; Risk Level: High; Colour Code: Orange; Monitoring Regime: Weekly monitoring + escalation flag s; Max Position Size: et5% of portfolio"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:2:row:5",
+      "fields": {
+        "text": {
+          "expected": "Tier: 5; Score Range: 81 \u2013 100; Risk Level: Critical; Colour Code: Red; Monitoring Regime: Daily monitoring + mandatory escalation; Max Position Size: 2% of portfolio (hard cap)",
+          "actual": "Tier: 5; Score Range: 81 \u2013 100; Risk Level: Critical; Colour Code: Red; Monitoring Regime: Daily monitoring + mandatory escalati; Max Position Size: on2% of portfolio (hard cap)"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:3:row:2",
+      "fields": {
+        "text": {
+          "expected": "Risk Score: 26\u201345; Investment Size: < $5M; Required Approver: Portfolio Manager; SLA: 24 hours; Documentation Required: Risk note; asset summary brief; System Flag: Yellow flag",
+          "actual": "Risk Score: 26\u201345; Investment Size: < $5M; Required Approver: Portfolio Manager; SLA: 24 hours; Documentation Required: Risk note; asset summary bri; System Flag: efYellow flag"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:3:row:4",
+      "fields": {
+        "text": {
+          "expected": "Risk Score: 46\u201365; Investment Size: Any amount; Required Approver: Investment Committee; SLA: 3 business days; Documentation Required: Risk assessment + stress test results; System Flag: Amber flag",
+          "actual": "Risk Score: 46\u201365; Investment Size: Any amount; Required Approver: Investment Committee; SLA: 3 business day; Documentation Required: sRisk assessment + stress tes; System Flag: t rAemsubletsr flag"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:3:row:5",
+      "fields": {
+        "text": {
+          "expected": "Risk Score: 66\u201380; Investment Size: Any amount; Required Approver: CRO + Inv. Committee; SLA: 5 business days; Documentation Required: Board risk memo + legal review; System Flag: Orange flag",
+          "actual": "Risk Score: 66\u201380; Investment Size: Any amount; Required Approver: CRO + Inv. Committee; SLA: 5 business day; Documentation Required: sBoard risk memo + legal revi; System Flag: ewOrange flag"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:3:row:6",
+      "fields": {
+        "text": {
+          "expected": "Risk Score: 81\u2013100; Investment Size: Any amount; Required Approver: Board Approval or Reject; SLA: 10 business days; Documentation Required: Full regulatory review + external audit; System Flag: Red flag \u2014 escalate",
+          "actual": "Risk Score: 81\u2013100; Investment Size: Any amount; Required Approver: Board Approval or Reject; SLA: 10 business da; Documentation Required: yFsull regulatory review + exter; System Flag: naRl eadu dfliatg \u2014 escalate"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:6:row:1",
+      "fields": {
+        "text": {
+          "expected": "Table: asset_risk_logs; Field: risk_score; Data Type: INTEGER (0\u2013100); Description: Composite risk score computed daily by scoring engine; Query Type: SQL",
+          "actual": "Table: asset_risk_logs; Field: risk_score; Data Type: INTEGER (0\u2013100); Description: Composite risk score computed daily by sc; Query Type: oSrinQgL engine"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:6:row:2",
+      "fields": {
+        "text": {
+          "expected": "Table: asset_risk_logs; Field: risk_level; Data Type: VARCHAR(50); Description: Tier label: Low / Moderate / Medium / High / Critical; Query Type: SQL + RAG",
+          "actual": "Table: asset_risk_logs; Field: risk_level; Data Type: VARCHAR(50); Description: Tier label: Low / Moderate / Medium / High; Query Type: / SCQriLtic +a lRA"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:6:row:3",
+      "fields": {
+        "text": {
+          "expected": "Table: asset_risk_logs; Field: escalation_flag; Data Type: BOOLEAN; Description: TRUE if mandatory human review is required; Query Type: SQL filter",
+          "actual": "Table: asset_risk_logs; Field: escalation_flag; Data Type: BOOLEAN; Description: TRUE if mandatory human review is requir; Query Type: edSQL filter"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:6:row:4",
+      "fields": {
+        "text": {
+          "expected": "Table: asset_risk_logs; Field: risk_description; Data Type: TEXT; Description: Narrative description of current risk drivers; Query Type: RAG \u2014 vector search",
+          "actual": "Table: asset_risk_logs; Field: risk_description; Data Type: TEXT; Description: Narrative description of current risk drivers; Query Type: RAG \u2014 ve"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:6:row:5",
+      "fields": {
+        "text": {
+          "expected": "approval_status: decision_reason; VARCHAR(50): TEXT; Approved / Under Review / Rejected values: Full rationale for the investment decision made; SQL lookup: RAG \u2014 vector search",
+          "actual": "approval_status: decision_reason; VARCHAR(50): TEXT; Approved / Under Review / Rejected value: Full rationale for the investment decision m; sSQL looku: aRdeAG \u2014 ve"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:6:row:6",
+      "fields": {
+        "text": {
+          "expected": "investment_decisions: portfolio_holdings; approval_status: allocation_percentage; VARCHAR(50): FLOAT; Approved / Under Review / Rejected values: Percentage of total portfolio in this holding; SQL lookup: SQL + Hybrid",
+          "actual": "investment_decisions: portfolio_holdings; approval_status: allocation_percentage; VARCHAR(50): FLOAT; Approved / Under Review / Rejected value: Percentage of total portfolio in this holding; sSQL looku: SQL + Hyb"
+        }
+      }
+    },
+    {
+      "chunk_id": "FRIIS-DOC-007:6:row:7",
+      "fields": {
+        "text": {
+          "expected": "investment_decisions: market_indicators; approval_status: trend_direction; Approved / Under Review / Rejected values: Rising / Stable / Falling directional label; SQL lookup: SQL + Hybrid",
+          "actual": "investment_decisions: market_indicators; approval_status: trend_direction; Approved / Under Review / Rejected value: Rising / Stable / Falling directional label; sSQL looku: SQL + Hyb"
+        }
+      }
+    }
+  ],
+  "migrations": [
+    {
+      "version": 1,
+      "name": "core_schema",
+      "applied": true,
+      "checksum_matches": true
+    },
+    {
+      "version": 2,
+      "name": "data_quality",
+      "applied": true,
+      "checksum_matches": true
+    },
+    {
+      "version": 3,
+      "name": "document_chunks",
+      "applied": true,
+      "checksum_matches": true
+    },
+    {
+      "version": 4,
+      "name": "conversation_turns",
+      "applied": true,
+      "checksum_matches": true
+    }
+  ]
+}

@@ -22,6 +22,9 @@ graph:
   # classifier names the same one, the route is settled and the model is not asked;
   # it is asked when they disagree or no rule matches. "always" asks every time.
   classify_with_model: when_rules_do_not_settle
+  # Render cited clauses and calculated facts in code. Free-form summaries vary
+  # their numeric coverage and can truncate at the output cap (live finding F31).
+  answer_writer: evidence     # "model" is an experimental, non-repeatable writer
   timeout_s:
     single_route: 3.0          # P95 target, SLO 4
     multi_agent: 6.0           # P95 target, SLO 4

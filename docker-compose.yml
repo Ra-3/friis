@@ -45,7 +45,7 @@ services:
       FRIIS_DATABASE_URL: ${FRIIS_DATABASE_URL:-postgresql://friis:friis@db:5432/finance_risk_db}
       FRIIS_FALLBACK_DATABASE_URL: postgresql://friis:${FRIIS_DB_PASSWORD:-friis}@db:5432/finance_risk_db
       FRIIS_TICKET_STORE: postgres
-      LANGFUSE_BASE_URL: http://langfuse-web:3000
+      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-http://langfuse-web:3000}
       # The web client's origins: the container below, and `npm run dev`.
       FRIIS_CORS_ORIGINS: '["http://localhost:8080", "http://localhost:5173"]'
     ports:

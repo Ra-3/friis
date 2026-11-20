@@ -15,6 +15,7 @@ import psycopg
 import pytest
 from psycopg_pool import AsyncConnectionPool
 
+from friis.agents.budgets import load_budgets
 from friis.escalation.repository import InMemoryEscalationRepository
 from friis.guardrails.evidence import MASK, is_instruction, screen_chunks, screen_rows
 from friis.guardrails.input import guard_input
@@ -320,11 +321,15 @@ async def run(deps: GraphDeps, question: str) -> dict[str, Any]:
 
 
 def deps_for(pool: AsyncConnectionPool | None, llm: Any = None, **more: Any) -> GraphDeps:
+    # Adversarial model drafts still have to be checked in the optional model mode.
+    budgets = load_budgets().model_copy(deep=True)
+    budgets.graph.answer_writer = "model"
     return GraphDeps(
         llm=llm or OfflineLLM(),
         escalations=more.pop("escalations", InMemoryEscalationRepository()),
         pool=pool,
         retriever=more.pop("retriever", LazyRetriever(pool) if pool is not None else None),
+        budgets=budgets,
         **more,
     )
 

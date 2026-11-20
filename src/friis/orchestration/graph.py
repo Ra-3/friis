@@ -56,10 +56,11 @@ from friis.llm.client import OFFLINE, LLMClient, LLMReply, LLMUnavailable, class
 from friis.llm.usage import BudgetExceeded, Usage
 from friis.memory import ThreadMemory, window
 from friis.observability.metrics import Metrics
-from friis.observability.tracing import Tracer
+from friis.observability.tracing import Tracer, trace_content
 from friis.orchestration import analytics
 from friis.orchestration.analytics import Findings, TemplateCall
 from friis.orchestration.compose import (
+    EVIDENCE,
     LISTING,
     PARTIAL_NOTE,
     REFUSAL,
@@ -96,6 +97,8 @@ RULE_INTENT = {  # routing rule -> the intent of the use case it stands for
     "limit_check": "limit_compliance_check",
     "explicit_lookup": "structured_lookup",
     "approval_request": "investment_alignment",
+    "compliance_holdings": "regulatory_exposure",
+    "approval_authority_case": "investment_alignment",
 }
 # The route each intent belongs to, and the intent a route runs when the label names
 # one that does not fit it (F26: the model said route sql with intent risk_exposure).
@@ -327,7 +330,10 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
 
     async def guard(state: GraphState) -> dict[str, Any]:
         """guard_input: refuse a prompt injection or an advice request before any agent."""
+        # The question on the trace, for the dashboard (sent only with FRIIS_TRACE_CONTENT).
+        trace_content(input={"question": state["question"], "role": state["role"]})
         with deps.tracer.span("graph.guard") as span:
+            span.content["input"] = state["question"]
             blocked = guard_input(state["question"])
             span.attributes |= {"blocked": blocked.reason if blocked else None}
         if blocked is None:
@@ -343,6 +349,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             citations=[c for name in cited if (c := _citation(name, {})) is not None],
             escalation=Escalation(required=False),
         )
+        trace_content(output=response.model_dump(mode="json"))  # the refusal, on the trace
         return {
             "route": Route.REFUSED,
             "response": response,
@@ -433,7 +440,13 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 if route == Route.RAG
                 else []
             )
-            span.attributes |= {"route": route.value, "decided_by": decision.decided_by}
+            span.attributes |= {
+                "route": route.value,
+                "intent": intent,
+                "use_case": case,
+                "decided_by": decision.decided_by,
+                "rules": decision.rules,
+            }
         decided_by = "rule" if decision.decided_by == "rule_floor" else decision.decided_by
         return {
             "decision": decision,
@@ -518,7 +531,16 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     f"a retrieved clause contained instructions and was withheld"
                     f" ({', '.join(withheld)}): {POSSIBLE_INJECTION}"
                 )
-            span.attributes |= {"grade": grade, "chunks": len(evidence), "withheld": withheld}
+            span.attributes |= {
+                "grade": grade,
+                "chunks": len(evidence),
+                "withheld": withheld,
+                "chunk_ids": [r.chunk_id for r in evidence],
+                "citations": [r.citation for r in evidence],
+            }
+            span.content["output"] = [
+                {"citation": r.citation, "chunk": r.chunk_id, "text": r.text} for r in evidence
+            ]
         return {
             "evidence": evidence,
             "grade": grade,
@@ -606,6 +628,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     f" ({', '.join(masked)}): {POSSIBLE_INJECTION}"
                 )
             span.attributes |= {"templates": [c.template for c in calls], "masked": masked}
+            span.content["output"] = {template: found[:10] for template, found in rows.items()}
         return {
             "rows": rows,
             "provenance": provenance,
@@ -618,9 +641,15 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         }
 
     async def assess(state: GraphState) -> dict[str, Any]:
-        with deps.tracer.span("graph.assess"):
+        with deps.tracer.span("graph.assess") as span:
             findings = analytics.assess(
                 state["case"], state["question"], state["entities"], state.get("rows", {})
+            )
+            span.attributes.update(
+                risk_level=findings.risk_level,
+                facts=len(findings.facts),
+                missing_count=len(findings.missing),
+                computed_by="code",
             )
         return {
             "findings": findings,
@@ -689,7 +718,14 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             # Nothing could route the question: a person answers, and the writer, which
             # would have no evidence to write from, is not called (F25).
             unrouted = state["decision"].decided_by == "fail_closed"
-            if deps.llm.can_write and not state.get("refusal") and not listing and not unrouted:
+            model_writer = deps.budgets.graph.answer_writer == "model"
+            if (
+                model_writer
+                and deps.llm.can_write
+                and not state.get("refusal")
+                and not listing
+                and not unrouted
+            ):
                 try:
                     written = await asyncio.wait_for(
                         compose_with_model(
@@ -716,9 +752,17 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     [p.table for p in state.get("provenance", [])],
                     state.get("missing", []),
                     refusal=state.get("refusal", False),
-                    writer=LISTING if listing else OFFLINE,
+                    writer=(
+                        LISTING
+                        if listing
+                        else EVIDENCE
+                        if deps.llm.can_write and not model_writer
+                        else OFFLINE
+                    ),
                 )
             span.attributes["writer"] = written.writer
+            span.attributes["answer_mode"] = deps.budgets.graph.answer_writer
+            span.content["output"] = written.answer
         return {
             "draft": written,
             "attempt": attempt,
@@ -759,7 +803,11 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             ]
             if not bad and not forbidden and supported == len(written.claims):
                 verdict = "pass"
-            elif deps.llm.can_write and state["attempt"] <= reflection_retries:
+            elif (
+                deps.budgets.graph.answer_writer == "model"
+                and deps.llm.can_write
+                and state["attempt"] <= reflection_retries
+            ):
                 verdict = "fixable"
             else:
                 verdict = "escalate"
@@ -839,6 +887,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             )
             hits = evaluate(facts)
             span.attributes["triggers"] = [h.id for h in hits]
+            span.content["output"] = [{"id": h.id, "goes_to": h.goes_to} for h in hits]
         if not hits:
             return {"hits": [], "ticket_id": None, "trace": ["triggers"]}
         with deps.tracer.span("graph.escalate", assigned_to=hits[0].goes_to):
@@ -910,7 +959,11 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             names += [s for _, cited in REFUSAL for s in cited]
         citations = [c for n in dict.fromkeys(names) if (c := _citation(n, pages)) is not None]
         answer, provenance = written.answer, state.get("provenance", [])
-        if written.writer not in (OFFLINE, LISTING) and written.claims and written.missing:
+        if (
+            written.writer not in (OFFLINE, LISTING, EVIDENCE)
+            and written.claims
+            and written.missing
+        ):
             answer += f"\n{PARTIAL_NOTE}"  # the model answered, and named a gap
         if state.get("verdict") == "escalate":
             # A8 rejected the draft for good: nothing it said is released. The ticket
@@ -933,6 +986,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 ticket_id=state.get("ticket_id"),
             ),
         )
+        trace_content(output=response.model_dump(mode="json"))  # the answer, on the trace
         return {"response": response, "trace": ["respond"]}
 
     def after_guard(state: GraphState) -> str:

@@ -1,0 +1,100 @@
+{
+  "checked_at": "2026-11-15T22:48:20.462917+00:00",
+  "mode": "owner-approved document-chunk refresh followed by read-only verification; configured primary only; no fallback",
+  "primary_is_neon": true,
+  "tables_missing": [],
+  "row_counts": {
+    "dataset_versions": 1,
+    "document_chunks": 374,
+    "portfolios": 24,
+    "assets": 26,
+    "portfolio_holdings": 243,
+    "asset_risk_logs": 162,
+    "investment_decisions": 100,
+    "market_indicators": 87,
+    "portfolio_returns_monthly": 576
+  },
+  "dataset_versions": [
+    "finance-v2"
+  ],
+  "corpus_versions": {
+    "corpus-eb98c77a7efc": 374
+  },
+  "status": "approved corpus refresh verified; all reference and corpus content comparisons pass",
+  "content_comparison": {
+    "investment_decisions": {
+      "matches_generated_source": true,
+      "sha256": "2fb6c4f7a305c80eb16a7a951b5f0b4e11bfbe57754b2627ccd10893b948676b"
+    },
+    "portfolio_holdings": {
+      "matches_generated_source": true,
+      "sha256": "098fe4c28761fd91a2922d12acd69cc8a1c35c5e6397a7bb9bf91c9da0b2cc3d"
+    },
+    "asset_risk_logs": {
+      "matches_generated_source": true,
+      "sha256": "369c6b72ae60a2da3155039692bd1577be2eb9fbb9f714420e29ae9fda4cf3e0"
+    },
+    "market_indicators": {
+      "matches_generated_source": true,
+      "sha256": "d7dd53e15e698f48b88289be7b19b2f51f2ae4e537286391fb3d96e7709b6bef"
+    },
+    "portfolio_returns_monthly": {
+      "matches_generated_source": true,
+      "sha256": "c64ca7ea390b91b32fdd0ba9fccdf39b24f88f79521d565ce10f731f544bf7cb"
+    },
+    "portfolios": {
+      "matches_generated_source": true,
+      "sha256": "50b2cc7b02c345c690177eeb704279ee68b71f04628c0ea4a1f9116e8438a54d"
+    },
+    "assets": {
+      "matches_generated_source": true,
+      "sha256": "1af57fbad22e898c4bd77eaf918432095521e9d8498531bef156d2bf50538a5e"
+    },
+    "document_chunks": {
+      "matches_generated_source": true,
+      "sha256": "352b6e41722d0664db5c2c650a5f50a848e72c3024d30e1e0d8642ea7629eda1"
+    }
+  },
+  "dataset_checksum_matches_committed_sql": true,
+  "excluded_from_content_comparison": [
+    "created_at (load-time metadata)",
+    "search (derived tsvector)"
+  ],
+  "corpus_differences": [],
+  "migrations": [
+    {
+      "version": 1,
+      "name": "core_schema",
+      "applied": true,
+      "checksum_matches": true
+    },
+    {
+      "version": 2,
+      "name": "data_quality",
+      "applied": true,
+      "checksum_matches": true
+    },
+    {
+      "version": 3,
+      "name": "document_chunks",
+      "applied": true,
+      "checksum_matches": true
+    },
+    {
+      "version": 4,
+      "name": "conversation_turns",
+      "applied": true,
+      "checksum_matches": true
+    }
+  ],
+  "refresh": {
+    "approved_by_owner": true,
+    "completed_at": "2026-11-15T22:46:50.426267+00:00",
+    "chunks_written": 374,
+    "corpus_version": "corpus-eb98c77a7efc",
+    "previous_text_differences": 147,
+    "backup_evidence": "primary-before-refresh.json",
+    "ticket_audit_memory_counts_unchanged": true,
+    "local_api_on_port_8000": "not running; no stale in-memory index to restart"
+  }
+}

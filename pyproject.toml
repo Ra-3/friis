@@ -23,7 +23,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-observability = ["langfuse>=2.50"]
+observability = ["langfuse>=5.0.4,<6"]
 eval = ["ragas>=0.2"]
 
 [dependency-groups]

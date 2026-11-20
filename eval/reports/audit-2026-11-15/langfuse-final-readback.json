@@ -1,0 +1,95 @@
+{
+  "checked_at": "2026-11-15T22:41:11.039203+00:00",
+  "datasets": {
+    "friis-golden-v1": {
+      "items": 120,
+      "exact_source_match": true,
+      "reviewed": 0
+    },
+    "friis-adversarial-v1": {
+      "items": 40,
+      "exact_source_match": true,
+      "reviewed": 0
+    }
+  },
+  "experiments": [
+    {
+      "id": "0699bb01c12d48e2",
+      "name": "live-repeatability-acceptance-all-1",
+      "items": 120,
+      "scores": 1301,
+      "repeatability_scores": {
+        "code.exact_answer_repeatability": 1.0,
+        "code.factual_repeatability": 1.0
+      },
+      "all_item_scores_match_local": true,
+      "sample_trace_id": "416f292f144b0d393b11891840e3c49a",
+      "graph_under_experiment_task": true,
+      "generation_under_graph": true,
+      "generation_model": "gpt-5-mini-2025-08-07",
+      "generation_usage": {
+        "input": 382,
+        "input_cached": 0,
+        "output": 57,
+        "total": 439
+      },
+      "generation_cost": {
+        "total": 0.0002095
+      }
+    },
+    {
+      "id": "247606f87d9005c3",
+      "name": "live-repeatability-acceptance-all-2",
+      "items": 120,
+      "scores": 1301,
+      "repeatability_scores": {
+        "code.factual_repeatability": 1.0,
+        "code.exact_answer_repeatability": 1.0
+      },
+      "all_item_scores_match_local": true,
+      "sample_trace_id": "63aa20b30ec79bce2d5595a633bee189",
+      "graph_under_experiment_task": true,
+      "generation_under_graph": true,
+      "generation_model": "gpt-5-mini-2025-08-07",
+      "generation_usage": {
+        "input": 382,
+        "input_cached": 0,
+        "output": 57,
+        "total": 439
+      },
+      "generation_cost": {
+        "total": 0.0002095
+      }
+    },
+    {
+      "id": "c76d34963c37a60f",
+      "name": "live-repeatability-acceptance-all-3",
+      "items": 120,
+      "scores": 1301,
+      "repeatability_scores": {
+        "code.exact_answer_repeatability": 1.0,
+        "code.factual_repeatability": 1.0
+      },
+      "all_item_scores_match_local": true,
+      "sample_trace_id": "0e864d8e9bd12ce10e86634b4f13259f",
+      "graph_under_experiment_task": true,
+      "generation_under_graph": true,
+      "generation_model": "gpt-5-mini-2025-08-07",
+      "generation_usage": {
+        "input": 382,
+        "input_cached": 0,
+        "output": 57,
+        "total": 439
+      },
+      "generation_cost": {
+        "total": 0.0002095
+      }
+    }
+  ],
+  "api_smoke": {
+    "request_id": "langfuse-smoke-20f74e474ac8488486f7261f36246c87",
+    "trace_id": "bcb27d75965da425ff2d40ab4c98f06f",
+    "request_derived_id_matches": true,
+    "observations": 7
+  }
+}

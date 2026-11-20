@@ -54,11 +54,15 @@ async def pool(finance_database: str) -> AsyncIterator[AsyncConnectionPool]:
 
 
 def make_graph(pool: AsyncConnectionPool | None, llm: Any = None, **kwargs: Any) -> Any:
+    # These historical tests exercise the optional model writer explicitly.
+    budgets = kwargs.pop("budgets", load_budgets()).model_copy(deep=True)
+    budgets.graph.answer_writer = "model"
     deps = GraphDeps(
         llm=llm or OfflineLLM(),
         escalations=kwargs.pop("escalations", InMemoryEscalationRepository()),
         pool=pool,
         retriever=LazyRetriever(pool) if pool is not None else None,
+        budgets=budgets,
         **kwargs,
     )
     return build_graph(deps)

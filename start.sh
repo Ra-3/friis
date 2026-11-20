@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Start the FRIIS API and open Swagger UI, to try the endpoints by hand.
+# Start FRIIS for a demo: the API (:8000) and the React web client (:5173), then open
+# the web client in the browser. Swagger stays at /docs.
 #
+#   ./start.sh --demo       the local demo database (finance-v2 and the policy documents)
 #   ./start.sh              tickets in Neon; the local PostgreSQL only as a failover
 #                           (with a warning first); in memory if neither answers
 #   ./start.sh --memory     no database at all
@@ -12,6 +14,14 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 PORT="${PORT:-8000}"
+WEB_PORT=5173
+# --demo: a local database that already holds finance-v2 and the indexed documents, so
+# policy questions are answered. Override with DEMO_DATABASE_URL.
+if [[ "${1:-}" == "--demo" ]]; then
+    export FRIIS_DATABASE_URL="${DEMO_DATABASE_URL:-postgresql://localhost:5432/friis_rag_check}"
+    unset FRIIS_FALLBACK_DATABASE_URL
+    shift
+fi
 URL="http://localhost:${PORT}"
 
 command -v uv >/dev/null 2>&1 || {
@@ -28,13 +38,14 @@ if [[ ! -f .env ]]; then
 fi
 
 echo "Installing dependencies..."
-# --inexact: add what is missing, never remove packages installed for other work
-# (a plain `uv sync` would uninstall the optional UI and observability extras).
-uv sync --inexact --quiet
+# Install the tracing SDK for a fresh checkout. --inexact preserves other extras.
+uv sync --inexact --extra observability --quiet
+command -v npm >/dev/null 2>&1 || { echo "npm is needed for the web client" >&2; exit 1; }
+[[ -d frontend/node_modules ]] || (cd frontend && npm ci --silent)
 
 # Neon (FRIIS_DATABASE_URL) first. If it does not answer, the local PostgreSQL in
 # FRIIS_FALLBACK_DATABASE_URL: the warning prints here, live, before anything touches it.
-if [[ "${1:-}" != "--memory" ]] && DB_REPORT="$(uv run python -m friis.db migrate seed status)"; then
+if [[ "${1:-}" != "--memory" ]] && DB_REPORT="$(uv run --env-file .env python -m friis.db migrate seed status)"; then
     export FRIIS_TICKET_STORE=postgres
     echo "Tickets: PostgreSQL"
     echo "${DB_REPORT}" | sed 's/^/  /'
@@ -53,8 +64,8 @@ fi
 (
     for _ in $(seq 1 60); do
         if curl -sf "${URL}/health" >/dev/null 2>&1; then
-            if command -v open >/dev/null 2>&1; then open "${URL}/docs"
-            elif command -v xdg-open >/dev/null 2>&1; then xdg-open "${URL}/docs" >/dev/null 2>&1
+            if command -v open >/dev/null 2>&1; then open "http://localhost:${WEB_PORT}"
+            elif command -v xdg-open >/dev/null 2>&1; then xdg-open "http://localhost:${WEB_PORT}" >/dev/null 2>&1
             fi
             exit 0
         fi
@@ -62,8 +73,14 @@ fi
     done
 ) &
 
+# The web client, stopped with the API (Ctrl+C).
+(cd frontend && npm run dev -- --port "${WEB_PORT}" --strictPort >/dev/null 2>&1) &
+WEB_PID=$!
+trap 'kill "${WEB_PID}" 2>/dev/null || true' EXIT INT TERM
+
 cat <<EOF
 
+  Web client   http://localhost:${WEB_PORT}   (choose a role in the page)
   Swagger UI   ${URL}/docs     (click Authorize and enter a role, e.g. risk_manager)
   ReDoc        ${URL}/redoc
   Health       ${URL}/ready
@@ -72,4 +89,5 @@ cat <<EOF
   Smoke test   uv run python scripts/smoke_test.py   (in another terminal)
 
 EOF
-exec uv run uvicorn friis.api.main:app --port "${PORT}" --reload
+# --env-file: the model key is read from the environment, not from .env directly.
+uv run --env-file .env uvicorn friis.api.main:app --port "${PORT}"

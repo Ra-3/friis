@@ -15,6 +15,7 @@ import httpx
 import pytest
 from psycopg_pool import AsyncConnectionPool
 
+from friis.agents.budgets import load_budgets
 from friis.escalation.repository import InMemoryEscalationRepository
 from friis.evaluation.__main__ import main as evaluation_main
 from friis.guardrails.input import override_paraphrase
@@ -81,12 +82,16 @@ def writer(claims: list[dict[str, Any]], missing: Any = ()) -> dict[str, Any]:
 
 
 async def run(pool: AsyncConnectionPool | None, llm: Recorded, question: str, **deps: Any) -> Any:
+    # Keep the original regressions for the explicitly selected model writer.
+    budgets = deps.pop("budgets", load_budgets()).model_copy(deep=True)
+    budgets.graph.answer_writer = "model"
     graph = build_graph(
         GraphDeps(
             llm=llm,
             escalations=InMemoryEscalationRepository(),
             pool=pool,
             retriever=LazyRetriever(pool) if pool is not None else None,
+            budgets=budgets,
             **deps,
         )
     )
@@ -396,3 +401,133 @@ def test_an_embedding_request_that_stalls_is_sent_once_more(
         with pytest.raises(httpx.ReadTimeout):
             embedder.embed(["one clause"])
         assert calls == 2  # one retry, never a loop
+
+
+# ---- F31: live writer numeric coverage changed between repeats ---------------------
+
+
+@pytest.mark.parametrize("item_id", ["GQ-003", "GQ-005"])
+async def test_live_writer_variations_cannot_change_the_evidence_answer(pool, item_id):
+    """F31: actual live answers varied numeric coverage and sometimes truncated.
+
+    Recorded published replies reproduce the differing numeric signatures. The
+    default graph must render the same answer without consulting that writer.
+    Classification and retrieval still run; no answer is served from a cache.
+    """
+    from friis.evaluation.items import load_items
+    from friis.guardrails.numbers import extract_numbers
+    from friis.orchestration.compose import EVIDENCE
+
+    records = json.loads((REPO_ROOT / "tests/fixtures/live_writer_variation.json").read_text())
+    recorded = [r for r in records if r["id"] == item_id]
+    assert len({tuple(sorted(extract_numbers(r["answer"]))) for r in recorded}) > 1
+    item = next(
+        i for i in load_items(REPO_ROOT / "eval/golden_v1.jsonl") if i.metadata.id == item_id
+    )
+    answers = []
+    for record in recorded:
+        reply = (
+            LLMUnavailable("recorded truncated writer JSON")
+            if record["writer"] == OFFLINE
+            else writer([{"claim": record["answer"], "sources": ["FRIIS-DOC-001 §2"]}])
+        )
+        llm = Recorded({"a1_answer_writer": [reply]})
+        graph = build_graph(
+            GraphDeps(
+                llm=llm,
+                escalations=InMemoryEscalationRepository(),
+                pool=pool,
+                retriever=LazyRetriever(pool),
+            )
+        )
+        final = await graph.ainvoke(
+            initial_state(item.input.question, item.input.user_role, "f31", None, Usage())
+        )
+        assert final["draft"].writer == EVIDENCE
+        assert "a1_answer_writer" not in llm.asked
+        assert final["verdict"] == "pass"
+        assert final["response"].escalation.required
+        answers.append(final["response"].answer)
+    assert len(set(answers)) == 1
+
+
+async def test_sanctioned_holdings_use_the_compliance_flow_even_if_model_says_lookup(pool):
+    """F32: GQ-101 was labelled SQL in all three live runs; A4 then varied between
+    an empty-parameter compliance query and no query. The UC-07 floor must decide.
+    """
+    from friis.orchestration.routing import matching_rules
+
+    question = "Which portfolios hold sanctioned or restricted-jurisdiction assets?"
+    llm = Recorded({"a2_intent_classifier": [{"route": "sql", "intent": "structured_lookup"}]})
+    deps = GraphDeps(
+        llm=llm,
+        escalations=InMemoryEscalationRepository(),
+        pool=pool,
+        retriever=LazyRetriever(pool),
+    )
+    final = await build_graph(deps).ainvoke(
+        initial_state(question, "compliance_officer", "f32", None, Usage())
+    )
+    response = final["response"]
+    assert response.route == Route.MULTI_AGENT and final["case"] == "UC-07"
+    assert response.escalation.triggers == ["E5"]
+    assert not llm.asked
+    assert "Frontier Markets Bond Fund" in response.answer
+    assert "Northgate Minerals Corp" in response.answer
+    assert not final["missing"]
+    for policy_question in (
+        "Which policies must apply to sanctioned assets?",
+        "What are restricted-jurisdiction assets?",
+    ):
+        assert "compliance_holdings" not in {r.name for r in matching_rules(policy_question)}
+
+
+@pytest.mark.parametrize(
+    ("question", "case", "triggers", "phrases"),
+    [
+        (
+            "Do we hold any assets under regulatory investigation?",
+            "UC-07",
+            ["E5"],
+            ["Meridian Capital Bank", "Mosaic Multi-Asset Fund"],
+        ),
+        (
+            "Can the portfolio manager alone approve a $3M purchase of Nestle SA?",
+            "UC-09",
+            ["E8"],
+            ["Nestle SA", "higher approver"],
+        ),
+        (
+            "Does the Mosaic Multi-Asset Fund face any regulatory red flags?",
+            "UC-07",
+            ["E5"],
+            ["Meridian Capital Bank", "Mosaic Multi-Asset Fund"],
+        ),
+        (
+            "Are we exposed to any counterparties that need Compliance and Legal review?",
+            "UC-07",
+            ["E5"],
+            ["Meridian Capital Bank"],
+        ),
+    ],
+)
+async def test_live_route_variations_are_settled_by_policy_rules(
+    pool, question, case, triggers, phrases
+):
+    """F35: three actual runs disagreed on route/intent for GQ-100 and GQ-109."""
+    records = json.loads((REPO_ROOT / "tests/fixtures/live_routing_variation.json").read_text())
+    assert len({r["route"] for r in records}) > 1
+    llm = Recorded({"a2_intent_classifier": [LLMUnavailable("must not be called")]})
+    graph = build_graph(
+        GraphDeps(
+            llm=llm,
+            escalations=InMemoryEscalationRepository(),
+            pool=pool,
+            retriever=LazyRetriever(pool),
+        )
+    )
+    final = await graph.ainvoke(initial_state(question, "risk_manager", "f35", None, Usage()))
+    assert not llm.asked and final["route"] == Route.MULTI_AGENT
+    assert final["case"] == case and final["response"].escalation.triggers == triggers
+    assert all(phrase in final["response"].answer for phrase in phrases)
+    assert final["verdict"] == "pass"

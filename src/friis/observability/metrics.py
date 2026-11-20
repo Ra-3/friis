@@ -10,6 +10,8 @@ needed; the cloud plan runs one worker per container and scales by replicas.
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, Histogram
 from prometheus_client.exposition import generate_latest
 
+from friis.observability.tracing import Span
+
 # Seconds; the edges include the latency SLOs (3 s single route, 6 s multi-agent).
 LATENCY_BUCKETS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 6.0, 10.0, 15.0)
 
@@ -83,6 +85,37 @@ class Metrics:
             ["tool", "outcome"],
             registry=self.registry,
         )
+        self.embedding_tokens = Counter(
+            "friis_embedding_tokens",
+            "Provider-reported embedding input tokens",
+            ["model"],
+            registry=self.registry,
+        )
+        self.embedding_cost = Counter(
+            "friis_embedding_cost_usd",
+            "Embedding spend in USD, including index warmup",
+            ["model"],
+            registry=self.registry,
+        )
+        self.model_errors = Counter(
+            "friis_model_errors",
+            "Failed model requests, including cancellation",
+            ["model", "operation"],
+            registry=self.registry,
+        )
+
+    def observe_span(self, span: Span) -> None:
+        """Model failures and embedding bills, which the graph's LLM usage omits."""
+        attrs = span.attributes
+        kind = attrs.get("observation_type")
+        if kind not in {"generation", "embedding"}:
+            return
+        model = attrs["model"]
+        if span.status == "error":
+            self.model_errors.labels(model, kind).inc()
+        if kind == "embedding" and attrs.get("usage_known"):
+            self.embedding_tokens.labels(model).inc(attrs["usage_details"]["input"])
+            self.embedding_cost.labels(model).inc(attrs["cost_details"]["total"])
 
     def render(self) -> tuple[bytes, str]:
         """The Prometheus text exposition and its content type."""

@@ -4,8 +4,8 @@ Every request is one trace whose ID is the request ID, so the `X-Request-ID` a u
 sees finds every step of their request. The middleware opens the root span; steps
 open child spans with `tracer.span("query.escalate", ...)`. A finished span goes to
 each sink: by default a JSON log line ("friis.trace") and a bounded in-memory
-buffer that tests and the operations view can read. A Langfuse sink plugs in the
-same way once its keys exist.
+buffer that tests and the operations view can read. An observer hears a span start
+as well as end, which a live trace store needs: Langfuse is one (langfuse_trace.py).
 
 Spans are context managers and never stay open across an async generator's
 `yield`: a stream may resume the generator in another context.
@@ -25,11 +25,12 @@ from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from time import perf_counter
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 from uuid import uuid4
 
 current_request_id: ContextVar[str | None] = ContextVar("friis_request_id", default=None)
 _current_span: ContextVar["Span | None"] = ContextVar("friis_span", default=None)
+_current_tracer: ContextVar["Tracer | None"] = ContextVar("friis_tracer", default=None)
 log = logging.getLogger("friis.trace")
 
 
@@ -44,22 +45,54 @@ class Span:
     duration_ms: float | None = None
     status: Literal["ok", "error"] = "ok"
     error: str | None = None
+    # What the step read and produced ({"input": …, "output": …}): question text, prompts,
+    # replies. Never written to the log; sent to Langfuse only with FRIIS_TRACE_CONTENT.
+    content: dict[str, Any] = field(default_factory=dict)
 
 
 Sink = Callable[[Span], None]
 
 
+class Observer(Protocol):
+    """Hears each span when it starts and when it ends. It must never raise."""
+
+    def start(self, span: Span) -> None: ...
+
+    def end(self, span: Span) -> None: ...
+
+
+_root_span: ContextVar["Span | None"] = ContextVar("friis_root_span", default=None)
+
+
+def trace_content(**content: Any) -> None:
+    """Set the request's own input or output (the question, the answer) on its root span.
+
+    Langfuse shows a trace's input and output from its root observation. Outside a
+    traced request this does nothing.
+    """
+    root = _root_span.get()
+    if root is not None:
+        root.content.update(content)
+
+
 def log_span(span: Span) -> None:
     """The default sink: one structured log line per finished span."""
     record = asdict(span)
+    record.pop("content", None)  # text stays out of the log
     record["started_at"] = span.started_at.isoformat()
     log.info("span %s", span.name, extra={"span": record})
 
 
 class Tracer:
-    def __init__(self, keep: int = 2000, sinks: list[Sink] | None = None) -> None:
+    def __init__(
+        self,
+        keep: int = 2000,
+        sinks: list[Sink] | None = None,
+        observers: list[Observer] | None = None,
+    ) -> None:
         self._done: deque[Span] = deque(maxlen=keep)
         self._sinks = [log_span] if sinks is None else sinks
+        self._observers = observers or []
 
     @contextmanager
     def span(self, name: str, **attributes: Any) -> Iterator[Span]:
@@ -74,6 +107,10 @@ class Tracer:
             dict(attributes),
         )
         token = _current_span.set(span)
+        tracer_token = _current_tracer.set(self)
+        root_token = _root_span.set(span) if parent is None else None
+        for observer in self._observers:
+            observer.start(span)
         started = perf_counter()
         try:
             yield span
@@ -83,13 +120,30 @@ class Tracer:
         finally:
             span.duration_ms = round((perf_counter() - started) * 1000, 3)
             _current_span.reset(token)
+            _current_tracer.reset(tracer_token)
+            if root_token is not None:
+                _root_span.reset(root_token)
             self._done.append(span)
+            for observer in self._observers:
+                observer.end(span)
             for sink in self._sinks:
                 sink(span)
 
     def trace(self, trace_id: str) -> list[Span]:
         """The finished spans of one trace, in the order they started."""
         return sorted((s for s in self._done if s.trace_id == trace_id), key=lambda s: s.started_at)
+
+
+@contextmanager
+def child_span(name: str, **attributes: Any) -> Iterator[Span]:
+    """Instrument a client/tool under the active request, without choosing a vendor.
+
+    Context variables also follow asyncio.to_thread, used by embedding clients.
+    Outside a traced operation the span stays local and makes no external call.
+    """
+    tracer = _current_tracer.get() or Tracer(sinks=[])
+    with tracer.span(name, **attributes) as span:
+        yield span
 
 
 # ---- Structured logs -----------------------------------------------------------------------
