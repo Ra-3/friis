@@ -18,7 +18,7 @@ rows:
   - row: 20
     starts: "Docs-as-code"
     status: In Progress
-    evidence: "ADR-001 to ADR-010 and Mermaid diagrams in docs/. Open: board cards linked to issues/PRs"
+    evidence: "ADR-001 to ADR-013 and Mermaid diagrams in docs/. Nov 25: the 25 documents were merged into 11, one concern each, with one PDF for each (README, Documents; scripts/build_pdfs.py). Open: board cards linked to issues/PRs"
   - row: 22
     starts: "ADR-002 policy-conflict rule"
     status: Done
@@ -54,7 +54,7 @@ rows:
   - row: 41
     starts: "Structured logs + tracing"
     status: Done
-    evidence: "Span per graph node, mirrored to Langfuse with tokens and cost per model call. Nov 24 (F47): each trace is filed by name, user, session and tags and carries confidence, verified and escalated scores; probes are not sent; evaluation runs are traced with their scores (docs/observability.md)"
+    evidence: "Span per graph node, mirrored to Langfuse with tokens and cost per model call. Nov 24 (F47): each trace is filed by name, user, session and tags and carries confidence, verified and escalated scores; probes are not sent; evaluation runs are traced with their scores. Nov 25 (F59, F60): only a question and a reviewer's decision are traces; in Langfuse a question reads as the request, one LangGraph chain and each step by its agent (A2 classify, ChatModel <prompt>), typed, with LangGraph's own node and step number; a refusal, withheld text, a weak search and a failed check are warnings (docs/observability.md)"
   - row: 44
     starts: "Graph skeleton router"
     status: Done
@@ -82,7 +82,7 @@ rows:
   - row: 58
     starts: "Supervisor + specialist agents"
     status: Done
-    evidence: "ADR-013, Nov 25 (owner decision D1): A1 supervises A3 to A6. GPT-5 Mini proposes the specialists once, code completes the plan and holds it to the rules' floor, and A3 runs with A4, then A5 with A6 (tests/test_orchestration.py, test_plan.py). Live, 3 x 120: the same facts in 120 of 120 (eval/reports/sprint9-2026-11-25/live-golden-plan-hybrid-repeat3-judged.md). The mentor's confirmation of the pattern is still open (D1)"
+    evidence: "ADR-013, Nov 25 (owner decision D1): A1 supervises A3 to A6. GPT-5 Mini proposes the specialists once, code completes the plan and holds it to the rules' floor, and A3 runs with A4, then A5 with A6 (tests/test_orchestration.py, test_plan.py). Live, 3 x 120: the same facts in 120 of 120 (eval/reports/sprint9-2026-11-25/live-golden-plan-hybrid-repeat3-judged.md). On the dev split the same evening: 49 of 52, because GPT-5 Mini named a different plan between runs for two questions and one failed closed on a dropping connection (F61, open item D17). The mentor's confirmation of the pattern is still open (D1)"
   - row: 60
     starts: "Reflection loop"
     status: Done
@@ -102,7 +102,7 @@ rows:
   - row: 70
     starts: "SLO dashboard"
     status: In Progress
-    evidence: "Prometheus rules with tests in deploy/monitoring (P95, cost per question); Langfuse charts traces by route, user and score since Nov 24. Dashboard and notifications not deployed (A8)"
+    evidence: "Prometheus rules with tests in deploy/monitoring (P95, cost per question); Langfuse charts traces by route, user and score since Nov 24, and filters them by trigger and by warning level since Nov 25. Dashboard and notifications not deployed (A8)"
   - row: 71
     starts: "Latency and cost tuning"
     status: In Progress
