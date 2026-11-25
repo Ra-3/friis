@@ -109,10 +109,10 @@ items:
     task: "43"
   - id: A10
     kind: Action
-    status: Open
-    item: Confirm migrations 0005 and 0006 on Neon production, and apply them to the local failover
+    status: Done
+    item: Confirm migrations 0005 and 0006 on Neon production
     unblocks: "Users, thread owners, and Auth0 subjects as thread owners"
-    how: "On Nov 24 a migration command was run by mistake without naming the throwaway database, so it used FRIIS_DATABASE_URL: it most likely applied 0005 and 0006 to Neon production. This was not verified (no further connection to production was made). Check with: uv run --env-file .env python -m friis.db status. Both add structure and change no existing row: 0005 adds the users table and conversation_turns.owner_id; 0006 makes owner_id text and drops its link to users. To undo: ALTER TABLE conversation_turns DROP COLUMN owner_id; DROP TABLE users; DELETE FROM schema_migrations WHERE version IN (5, 6). The local failover (finance_risk_db) is still at 0004; ./start.sh migrates whichever database it uses"
+    how: "Confirmed Nov 25 with python -m friis.db status: Neon production has nothing pending, so 0005 and 0006 are applied there and match the files in db/migrations/. They were applied on Nov 24 by a migration command run by mistake without naming the throwaway database. They add the users table and conversation_turns.owner_id (text) and change no existing row. Consequence: a checkout from before commit 0bff895 has four migration files and cannot start on Neon (its check stops at 'migration 5 is applied but missing on disk'), so main was moved forward to include them on Nov 25. To undo instead: ALTER TABLE conversation_turns DROP COLUMN owner_id; DROP TABLE users; DELETE FROM schema_migrations WHERE version IN (5, 6). The local failover is still at 0004; ./start.sh migrates it the first time FRIIS fails over to it"
     task: "43"
 
   # ---- Decisions ------------------------------------------------------------------------
