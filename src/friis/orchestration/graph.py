@@ -155,7 +155,7 @@ ROUTE_INTENT = {
     Route.HYBRID: "limit_compliance_check",
     Route.MULTI_AGENT: "risk_exposure",
 }
-# A6 retrieves the regulatory duties for these use cases (docs/use-cases.md main flows).
+# A6 retrieves the regulatory duties for these use cases (docs/requirements.md, section 4).
 REGULATORY_CASES = {"UC-05", "UC-07", "UC-09"}
 # What the caller gets when A8 rejects the draft for good: never the draft itself.
 WITHHELD_ANSWER = "FRIIS could not verify its draft, so no answer is released."

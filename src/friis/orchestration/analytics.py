@@ -10,7 +10,7 @@
 Each finding carries the escalation facts its step established (the fields of
 `EscalationFacts`), so A7 applies the E1-E9 definitions in config/policy_limits.yaml
 to facts, never to the question's wording. A step establishes only what its use
-case's main flow computes (docs/use-cases.md): a lookup never escalates (UC-02).
+case's main flow computes (docs/requirements.md, section 4): a lookup never escalates (UC-02).
 """
 
 import json

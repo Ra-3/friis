@@ -279,7 +279,7 @@ html.print .wrap { max-width: none; padding: 0; }
       <tr><th>Drawings</th><td>A-01 Architecture · A-02 Workflow</td></tr>
       <tr><th>Tracker</th><td>Tasks 6 + 10 · Sprints 2–3</td></tr>
       <tr><th>Status as of</th><td>1 Nov 2026 · Rev 5</td></tr>
-      <tr><th>Source</th><td>docs/solution-architecture.md</td></tr>
+      <tr><th>Source</th><td>docs/architecture.md</td></tr>
     </table>
   </div>
   <div class="legend" aria-label="Legend">
@@ -358,12 +358,11 @@ html.print .wrap { max-width: none; padding: 0; }
       <div class="note">
         <h3>Related documents</h3>
         <ul>
-          <li><code>docs/solution-architecture.md</code>: the engineering design, patterns, RAG strategies, budgets.</li>
-          <li><code>docs/component-reference.md</code>: how each agent, service and component does its work, with real outputs.</li>
-          <li><code>docs/api.md</code> and <code>docs/prompt-engineering.md</code>: endpoints and prompting techniques.</li>
-          <li><code>docs/evaluation-plan.md</code>: how the 20 SLOs are measured.</li>
+          <li><code>docs/architecture.md</code>: the design, the agents and their budgets, prompts, patterns.</li>
+          <li><code>docs/rag-pipeline.md</code> and <code>docs/api.md</code>: retrieval, and the endpoints.</li>
+          <li><code>docs/evaluation.md</code>: how the 20 SLOs are measured.</li>
           <li><code>docs/adr/</code>: ADR-001 (LangGraph) and ADR-002 (policy conflicts), drafts; ADR-003 (API design) and ADR-004 (LLM: gpt-5-mini), accepted.</li>
-          <li><code>docs/api.md</code> §1.1: which endpoints talk to the LLM.</li>
+          <li><code>docs/api.md</code>, section 3: which endpoints reach the model.</li>
           <li>PDF of this page: <code>docs/architecture/FRIIS_Solution_Architecture_Diagrams.pdf</code>.</li>
         </ul>
       </div>
@@ -484,7 +483,7 @@ const NODES = {
   langfuse: { x: 928, y: 528, w: 320, h: 56, st: "partial", t: "Langfuse (self-hosted)", s: "tokens · cost · latency · prompt version",
     layer: "Observability", code: "docker/langfuse.yml", what: "One span per graph step. A per-query cost cap of $0.05 stops and escalates (E9).", now: "Partly built: compose profile configured, not yet run." },
   datasets: { x: 928, y: 604, w: 320, h: 56, st: "planned", t: "Langfuse datasets + experiments", s: "golden 120 · evaluation 230 · reviewer feedback",
-    layer: "Evaluation", code: "docs/evaluation-datasets-plan.md", what: "350 versioned items in eight datasets; every prompt, model or config change runs as an experiment against them; reviewer decisions become new candidate items.", now: "Planned; built on go-ahead (plan written)." },
+    layer: "Evaluation", code: "docs/evaluation.md", what: "350 versioned items in eight datasets; every prompt, model or config change runs as an experiment against them; reviewer decisions become new candidate items.", now: "Planned; built on go-ahead (plan written)." },
   eval: { x: 928, y: 680, w: 320, h: 56, st: "partial", t: "Evaluation harness", s: "code + judge scorers · repeatability × 3",
     layer: "Evaluation", code: "eval/", what: "Scores route, triggers, citations, numbers and SQL rows in code, faithfulness and relevance with a judge model, and repeatability over three runs.", now: "Partly built: 10 golden queries drafted; harness in Sprint 3–4." },
   gates: { x: 928, y: 752, w: 320, h: 122, st: "built", t: "SLO targets", s: "config/slos.yaml · 20 targets",

@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     prompts_dir: Path = REPO_ROOT / "src" / "friis" / "prompts"
     glossary_path: Path = REPO_ROOT / "config" / "glossary.yaml"
 
-    # Short-term memory (Task 18, docs/memory-strategy.md).
+    # Short-term memory (Task 18, docs/architecture.md, section 7).
     memory_window_exchanges: int = 5
     memory_max_chars: int = 6000  # about 1,500 tokens
     memory_retention_days: int = 30

@@ -1,7 +1,7 @@
 """Prototype 1, the agent graph (Tracker Tasks 23-25), on dataset finance-v2.
 
 Each route runs on the real data and the indexed corpus, with the offline stand-in
-for the LLM. Expectations come from the use cases (docs/use-cases.md) and are
+for the LLM. Expectations come from the use cases (docs/requirements.md, section 4) and are
 computed here from the rows, never copied from FRIIS's output. Tickets stay in
 memory. The model's path (classify, rewrite, template choice, draft, redraft) is
 tested with recorded replies, so no test needs a key or the network.

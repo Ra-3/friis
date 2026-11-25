@@ -1,6 +1,6 @@
 """Short-term memory per conversation thread (Tracker Task 18, FR-11, Course 5).
 
-Strategy (docs/memory-strategy.md):
+Strategy (docs/architecture.md, section 7):
 - Every question and answer in a thread is kept as a turn, in PostgreSQL
   (`conversation_turns`, migration 0004) or in memory for tests.
 - The prompt sees a window: the latest 5 exchanges (question plus answer), cut

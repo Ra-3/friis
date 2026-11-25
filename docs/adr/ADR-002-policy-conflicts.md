@@ -1,7 +1,7 @@
 # ADR-002: Resolving conflicting policy rules
 
 Status: Accepted · Sprint 2, accepted Nov 12, 2026 · mentor sign-off at Gate 1
-**Source:** [Project Approach Document](../FRIIS_Project_Approach_Document.md), section 8
+**Source:** the Project Approach Document of Oct 30, now part of the [requirements](../requirements.md), section 8
 
 ## Decision
 
@@ -28,4 +28,4 @@ FRIIS never chooses between the documents silently, and it never approves anythi
 
 - [`config/policy_limits.yaml`](../../config/policy_limits.yaml) stores each document's values as written, tagged with the clause. It does not pre-resolve conflicts, so a change to one document changes one line.
 - `tools.limit_check` returns every applicable limit, strictest first, and flags `sources_disagree` when some pass and others fail; that raises E8. `tools.approval_route` takes the higher approver.
-- Conflicting answers always reach a person. That costs some autonomy but keeps escalation recall at 100% (SLO 12). `friis-conflicts-v1` (10 items, [datasets plan](../evaluation-datasets-plan.md)) tests each conflict.
+- Conflicting answers always reach a person. That costs some autonomy but keeps escalation recall at 100% (SLO 12). `friis-conflicts-v1` (10 items, [datasets plan](../evaluation.md)) tests each conflict.

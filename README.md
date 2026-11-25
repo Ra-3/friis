@@ -10,25 +10,25 @@ Latest SLO evaluation on Nov 25, 2026 ([report](eval/reports/sprint9-2026-11-25/
 
 | Task | Deliverable | State |
 | --- | --- | --- |
-| 1–2 Project Approach, Use Case & Success Definition | [Project Approach Document](docs/FRIIS_Project_Approach_Document.md) ([PDF](docs/pdf/FRIIS_Project_Approach_Document.pdf)) | Done |
-| 3 Initial System Blueprint | [Blueprint](docs/blueprint.md) ([PDF](docs/pdf/FRIIS_Blueprint.pdf)) | Done |
-| 4 Evaluation & Measurement Plan | [Evaluation plan](docs/evaluation-plan.md) ([PDF](docs/pdf/FRIIS_Evaluation_Plan.pdf)) | Done |
+| 1–2 Project Approach, Use Case & Success Definition | [Requirements and use cases](docs/requirements.md), sections 1 to 5 ([PDF](docs/pdf/FRIIS_Requirements.pdf)) | Done |
+| 3 Initial System Blueprint | [Architecture](docs/architecture.md) ([PDF](docs/pdf/FRIIS_Architecture.pdf)) | Done |
+| 4 Evaluation & Measurement Plan | [Evaluation plan](docs/evaluation.md) ([PDF](docs/pdf/FRIIS_Evaluation_Plan.pdf)) | Done |
 | 5 Project Setup Readiness | Docker Compose, pre-commit, CI, [contributing guide](CONTRIBUTING.md) | Done (`docker compose up` not yet run) |
 | 6 High Level Architecture Diagram | [Animated architecture page](docs/architecture/index.html) ([PDF](docs/architecture/FRIIS_Solution_Architecture_Diagrams.pdf)) | Done |
 | 7 ADRs | [ADR-001](docs/adr/ADR-001-orchestration-framework.md) orchestration, [ADR-002](docs/adr/ADR-002-policy-conflicts.md) policy conflicts, [ADR-003](docs/adr/ADR-003-api-design.md) API design, [ADR-004](docs/adr/ADR-004-llm-model.md) LLM (gpt-5-mini), [ADR-005](docs/adr/ADR-005-protocols-and-cloud.md) protocols, [ADR-006](docs/adr/ADR-006-neon-database.md) Neon and failover, [ADR-007](docs/adr/ADR-007-astra-db-vectors.md) Astra DB vectors, [ADR-008](docs/adr/ADR-008-external-tools.md) external tools: all accepted | Done |
-| 10–11 Detailed Solution Design, Query Categories | [Solution Architecture](docs/solution-architecture.md) ([PDF](docs/pdf/FRIIS_Solution_Architecture.pdf)) | Done |
-| 13 Prompt Engineering Framework | [Framework](docs/prompt-engineering.md) ([PDF](docs/pdf/FRIIS_Prompt_Engineering.pdf)) and [versioned prompts](src/friis/prompts) | Done |
-| 14 FastAPI Service Setup | [API Reference](docs/api.md) ([PDF](docs/pdf/FRIIS_API_Reference.pdf)): 15 live endpoints, Swagger at `/docs` | Done |
+| 10–11 Detailed Solution Design, Query Categories | [Architecture](docs/architecture.md) ([PDF](docs/pdf/FRIIS_Architecture.pdf)) | Done |
+| 13 Prompt Engineering Framework | [Architecture, section 6](docs/architecture.md#6-prompts) and [versioned prompts](src/friis/prompts) | Done |
+| 14 FastAPI Service Setup | [API Reference](docs/api.md) ([PDF](docs/pdf/FRIIS_API_Reference.pdf)): 25 operations, Swagger at `/docs` | Done |
 | 8 Project dashboard | [FRIIS Project Board](https://claude.ai/artifact/AmjMZZF7mXNkd5x2nu6oQz): all 56 tasks as a Kanban (done, batch in review, next batches, later sprints), a shared whiteboard in place of Miro/Trello | Done |
-| 9 Use case specification & SLO definition | [Use Case Specification](docs/use-cases.md) and [Requirements](docs/requirements.md) ([PDF](docs/pdf/FRIIS_Requirements.pdf)): 10 use cases, 34 FRs, 12 NFRs; 20 SLOs defined in the [evaluation plan §3](docs/evaluation-plan.md#3-how-each-slo-is-measured) | Done |
-| 12 Evaluation dataset & test strategy | Harness [`friis.evaluation`](src/friis/evaluation) (item schema, code scorers, `rules` and `api` systems, result cache, SLO report, Langfuse push); test strategy in [Testing Framework](docs/testing.md) and [evaluation plan §4](docs/evaluation-plan.md#4-the-harness) | Done |
+| 9 Use case specification & SLO definition | [Requirements and use cases](docs/requirements.md) ([PDF](docs/pdf/FRIIS_Requirements.pdf)): 10 use cases, 34 FRs, 12 NFRs; 20 SLOs defined in the [evaluation plan, section 1](docs/evaluation.md#1-the-slos-and-how-each-is-measured) | Done |
+| 12 Evaluation dataset & test strategy | Harness [`friis.evaluation`](src/friis/evaluation) (item schema, code scorers, `rules`, `api` and `graph` systems, SLO report, Langfuse push); test strategy in [Testing Framework](docs/testing.md) and [evaluation plan, section 3](docs/evaluation.md#3-the-harness) | Done |
 | 17 SQL schema deployed with scaled data | Migration [0002](db/migrations/0002_data_quality.sql) (DOC-007 vocabulary, `asset_id` keys, flag from Tier 4) and dataset [finance-v2](db/seed/finance_data_v2.sql) from the [fixed generator](data/generator/generate_friis_data.py): D1–D9 fixed, 24 portfolios, 243 holdings, 162 assessments, 576 monthly returns; `python -m friis.db load-data` | Done; deployed to Neon |
 | 15 Golden dataset ready | [`eval/golden_v1.jsonl`](eval/golden_v1.jsonl): 120 items (36 policy, 24 lookup, 24 hybrid, 24 high-risk, 12 escalation), ground truth from the documents and finance-v2 by [`eval/build_golden.py`](eval/build_golden.py); awaiting a second reviewer | Built; review pending |
 | 16 Vector DB indexed & retrieval validated | [Ingestion](src/friis/retrieval/ingest.py) (374 chunks: sections, clauses, table rows), chunks in PostgreSQL (migration 0003), vectors in Astra DB or the in-memory stand-in ([ADR-007](docs/adr/ADR-007-astra-db-vectors.md)), [hybrid search](src/friis/retrieval/search.py); [baseline report](eval/reports) with stand-in embeddings | Real OpenAI embeddings verified with in-memory vectors; Astra keys/validation pending |
-| 18 Memory management strategy | [Memory Strategy](docs/memory-strategy.md): turns per thread (migration 0004), a 5-exchange, 6,000-character window, 30-day retention; `GET /api/v1/threads/{thread_id}` | Done |
+| 18 Memory management strategy | [Architecture, section 7](docs/architecture.md#7-memory): turns per thread (migration 0004), a 5-exchange, 6,000-character window, 30-day retention; `GET /api/v1/threads/{thread_id}` | Done |
 | 19 MCP / tool integration | Calculator, Yahoo Finance benchmark returns, web search (DuckDuckGo; Tavily/Serper with keys) ([ADR-008](docs/adr/ADR-008-external-tools.md)); 2–3 tools per agent enforced; [MCP server](src/friis/mcp_server.py) `friis-tools` in `.mcp.json` | Done |
 | 20 Logging & tracing | JSON logs with the request ID; one trace per request, spans per step ([tracing](src/friis/observability/tracing.py)); mirrored to [Langfuse](src/friis/observability/langfuse_trace.py) when its keys are set (one trace per request, found by its request ID; no question or answer text) | Verified in Langfuse Cloud Nov 15: generations, embedding usage/cost, tool attempts and linked experiment scores |
-| 21 Baseline metrics (TSR, latency, grounding) | [Baseline](eval/README.md#baseline-tracker-task-21-nov-12-2026) of Prototype 1 on all 120 golden items: routing 1.000, escalation recall 1.000, triggers 1.000, SQL rows 1.000, numbers grounded 1.000, P95 0.85 s single route / 1.12 s multi-agent; live task success judged by code; independent judge metrics remain **not measured** (D3); CI gate `eval` on the dev split | Offline and live code baselines measured; judge-dependent metrics pending |
+| 21 Baseline metrics (TSR, latency, grounding) | [Baseline](eval/README.md#earlier-runs) of Prototype 1 on all 120 golden items: routing 1.000, escalation recall 1.000, triggers 1.000, SQL rows 1.000, numbers grounded 1.000, P95 0.85 s single route / 1.12 s multi-agent; live task success judged by code; independent judge metrics remain **not measured** (D3); CI gate `eval` on the dev split | Offline and live code baselines measured; judge-dependent metrics pending |
 | 22 Cost tracking / observability | Per-question [usage and cost](src/friis/llm/usage.py) against the 8-call, $0.05 budget; Prometheus `friis_llm_calls`, `friis_llm_tokens`, `friis_llm_cost_usd`, `friis_question_cost_usd`, `friis_tool_calls`; a span per graph node | Live model/embedding usage verified; local Prometheus scrape and alert rules verified; deployed monitoring pending |
 | 23 Prototype 1 | The [agent graph](src/friis/orchestration/graph.py) in LangGraph: sequential routes for RAG, SQL, hybrid, multi-agent and escalation; A8 checks every number and claim, A7 opens the ticket with its context packet; gpt-5-mini, or an [offline stand-in](src/friis/llm/client.py) that drafts extractively and says so | Live graph verified; default answers rendered from cited evidence and calculations |
 | 24 RAG + SQL + hybrid routing stable | Routing rules refined (requests vs questions about the rules, named procedures vs scenarios); 13 allow-listed templates added; [entities](src/friis/orchestration/entities.py) and [template rules](src/friis/orchestration/analytics.py) per use case; 120/120 routes offline, an upper bound (CR-18) | Done |
@@ -71,10 +71,10 @@ Latest SLO evaluation on Nov 25, 2026 ([report](eval/reports/sprint9-2026-11-25/
 | Escalation triggers E1–E9; ticket store in PostgreSQL (`FRIIS_TICKET_STORE=postgres`) or in memory for tests; audit log | Done, tested on a real database |
 | Agent budgets (steps, LLM calls, tool calls, tokens) in [`config/agents.yaml`](config/agents.yaml) | Done, tested; the graph enforces the recursion limit, the call and cost caps, per-agent LLM timeouts and a 15 s hard stop |
 | Versioned prompts for model interpretation (A2 v4: few-shot, strict JSON Schema), corrective steps and the optional A1 v3 writer; A8 verifies in code | Done, tested |
-| Deterministic building blocks: rules-then-model router, rank fusion + one hit per section + small-to-big + corrective grade, numeric grounding check, confidence formula, glossary query understanding | Done, tested; current checks and live measurements are in the [task audit](docs/task-30-audit-2026-11-15.md), historical pressure/mutation evidence in [Testing Framework](docs/testing.md) |
-| Evaluation datasets in Langfuse | 120 golden + 40 adversarial uploaded and compared to local sources; independent reviews and the remaining planned sets pending ([audit](docs/task-30-audit-2026-11-15.md)) |
+| Deterministic building blocks: rules-then-model router, rank fusion + one hit per section + small-to-big + corrective grade, numeric grounding check, confidence formula, glossary query understanding | Done, tested; current checks and live measurements are in the [tracker audit](docs/review-log.md#tracker-audit-through-task-30-nov-15), historical pressure/mutation evidence in [Testing Framework](docs/testing.md) |
+| Evaluation datasets in Langfuse | 120 golden + 40 adversarial uploaded and compared to local sources; independent reviews and the remaining planned sets pending ([audit](docs/review-log.md#tracker-audit-through-task-30-nov-15)) |
 | Streams and metrics: `POST /api/v1/queries/stream` (SSE), `GET /api/v1/ops/stream` (live operations feed, SSE), `GET /metrics` (Prometheus), `scripts/load_test.py` | Done, tested under load |
-| LLM: OpenAI gpt-5-mini for every LLM call ([ADR-004](docs/adr/ADR-004-llm-model.md)); only the question endpoints (`/queries`, `/queries/stream`) reach it ([API Reference §1.1](docs/api.md#11-which-endpoints-talk-to-the-llm)) | Client built (Responses API, JSON output); live on Azure OpenAI since Nov 13; tests and CI use recorded replies and never call it |
+| LLM: OpenAI gpt-5-mini for every LLM call ([ADR-004](docs/adr/ADR-004-llm-model.md)); only the question endpoints (`/queries`, `/queries/stream`) reach it ([API Reference §1.1](docs/api.md#3-which-endpoints-reach-the-model)) | Client built (Responses API, JSON output); live on Azure OpenAI since Nov 13; tests and CI use recorded replies and never call it |
 | Policy limits with source clauses; 20 SLO targets (SLO 20: repeatability) | Done |
 | Database: versioned migrations (`python -m friis.db migrate`), starter-data seed, async connection pool, 503 when the database is down; Neon (PostgreSQL 18) first, a local PostgreSQL as failover with a warning before the switch; one round trip per operation | Done; load-tested on Neon (50 users: P95 1.8 s, no errors) and tested on PostgreSQL 15 locally; CI uses the PostgreSQL 16 + pgvector image |
 | LangGraph workflow (Prototype 1), retrieval, tracing and guardrails | Done (Tasks 16, 20, 23, 27); the ingestion endpoint is Task 43 |
@@ -92,26 +92,46 @@ Latest SLO evaluation on Nov 25, 2026 ([report](eval/reports/sprint9-2026-11-25/
 
 ## Documents
 
-| Document | What it gives you |
+Eleven documents, one concern each. Read them in this order.
+
+| Document | Its one concern | PDF |
+| --- | --- | --- |
+| [Requirements and use cases](docs/requirements.md) | What FRIIS must do: the problem, the scope, UC-01 to UC-10, triggers E1–E9, 34 functional and 12 non-functional requirements | [PDF](docs/pdf/FRIIS_Requirements.pdf) |
+| [Architecture](docs/architecture.md) | How it is designed: layers, agents and their budgets, the plan, tools, prompts, memory, determinism, patterns | [PDF](docs/pdf/FRIIS_Architecture.pdf) |
+| [RAG pipeline](docs/rag-pipeline.md) | How policy text is ingested, stored in Astra DB and PostgreSQL, retrieved, quoted and checked | [PDF](docs/pdf/FRIIS_RAG_Pipeline.pdf) |
+| [Backend walkthrough](docs/backend-walkthrough.md) | One question from the browser to the answer, written to be presented | [PDF](docs/pdf/FRIIS_Backend_Walkthrough.pdf) |
+| [API reference](docs/api.md) | The 25 operations, streams, conventions, schemas, and how to check them by hand | [PDF](docs/pdf/FRIIS_API_Reference.pdf) |
+| [Testing framework](docs/testing.md) | How software defects are caught: the layers, the gates, the smoke test, CI | [PDF](docs/pdf/FRIIS_Testing_Framework.pdf) |
+| [Evaluation plan](docs/evaluation.md) | How answer quality is measured: the 20 SLOs, the datasets, the harness, the rules for a number | [PDF](docs/pdf/FRIIS_Evaluation_Plan.pdf) |
+| [Observability](docs/observability.md) | Tracing in Langfuse, metrics, the operations dashboard, and the demo script | [PDF](docs/pdf/FRIIS_Observability.pdf) |
+| [Production readiness](docs/production-readiness.md) | The measured SLO values and what stops a go-live | [PDF](docs/pdf/FRIIS_Production_Readiness.pdf) |
+| [Review log](docs/review-log.md) | Every finding (CR-01 to CR-18, F1 to F58), its reproduction and its state; the Nov 15 tracker audit | [PDF](docs/pdf/FRIIS_Code_Review_Log.pdf) |
+| [Mentor reviews](docs/mentor-reviews.md) | The three mentor sessions (Nov 6, 13, 15), their answers and what has changed since | [PDF](docs/pdf/FRIIS_Mentor_Reviews.pdf) |
+
+Beside them:
+
+| Where | What |
 | --- | --- |
-| [Memory Strategy](docs/memory-strategy.md) | Short-term memory per thread: what is stored, the prompt window, retention, who can read it |
-| [Use Case Specification](docs/use-cases.md) | UC-01 to UC-10 in detail: actors, preconditions, main and alternate flows agent by agent, escalation triggers, postconditions, governing clauses, SLOs, traceability |
-| [Requirements](docs/requirements.md) | 34 functional requirements (with acceptance criteria, priority, traces and build status) and 12 non-functional requirements |
-| [Solution Architecture](docs/solution-architecture.md) | The engineering design: C4 views, dependency rule, naming conventions, design patterns, multi-agent framework, RAG strategies, advanced features, determinism, agent budgets, libraries, handoff checklist |
-| [Evaluation Datasets Plan](docs/evaluation-datasets-plan.md) | 350 Langfuse dataset items: targets, schema, scorers, determinism protocol, build order |
-| [API Reference](docs/api.md) | Endpoints grouped by what they process, conventions, schemas, examples, decisions for mentor approval |
-| [Codebase Guide](docs/codebase-guide.md) | Every Python file, how they import each other, startup and a request traced file by file, patterns, reviewer questions |
-| [Component Reference](docs/component-reference.md) | How each agent (A1–A8), service, tool, retrieval step and guardrail does its work, with real outputs from the code |
-| [ADRs](docs/adr) | ADR-001 orchestration (LangGraph), ADR-002 policy conflicts P1–P7, ADR-003 API design, ADR-004 LLM (gpt-5-mini, text-embedding-3-small), ADR-005 protocols, ADR-006 Neon with local failover, ADR-007 Astra DB for vectors, ADR-008 external tools and 2–3 tools per agent |
-| [Mentor brief, Nov 6](docs/mentor-brief-2026-11-06.md) | Today's backend wiring in diagrams: plan progress, the system now, one question end to end, testing and CI, findings, decisions to confirm, demo script |
-| [Testing Framework](docs/testing.md) | The test layers (property, model-based, fuzzing, database, chaos, load, mutation, security), the gates CI enforces, how to run each, and what they have found |
-| [Code Review Log](docs/review-log.md) | Open review findings with reproductions (`tests/test_review_findings.py`), proposed fixes and decisions |
-| [Prompt Engineering Framework](docs/prompt-engineering.md) | Technique per LLM call, prompt anatomy, versioning, injection defence |
-| [Architecture page](docs/architecture/index.html) | Animated architecture and workflow, six question walkthroughs |
-| [Blueprint](docs/blueprint.md), [Evaluation plan](docs/evaluation-plan.md), [Approach Document](docs/FRIIS_Project_Approach_Document.md) | Sprint 1 deliverables (Rev 2 names) |
-| [`docs/pdf/`](docs/pdf) | PDF of every document, rebuilt with `uv run --no-project --with markdown --with websocket-client python scripts/build_pdfs.py` |
+| [ADRs](docs/adr) | Thirteen decisions, one file each ([one PDF](docs/pdf/FRIIS_ADRs.pdf)) |
+| [Architecture page](docs/architecture/index.html) | The animated architecture drawing ([PDF](docs/architecture/FRIIS_Solution_Architecture_Diagrams.pdf)) |
+| [eval/README.md](eval/README.md), [deploy/README.md](deploy/README.md), [frontend/README.md](frontend/README.md) | How to run an evaluation, deploy, and work on the web client |
 | [Progress tracker](docs/tracker/FinalProgressTracker_Finance.xlsx) | Tasks 1–56, sprint plan and gates, scope register, SLO sheet |
-| Capstone pack | [master brief](docs/capstone-pack/master-capstone-overview.md), [finance brief](docs/capstone-pack/finance-project-brief.md), [dataset package](docs/capstone-pack/finance-dataset-package.md) |
+| Capstone pack | The course's own briefs: [master brief](docs/capstone-pack/master-capstone-overview.md), [finance brief](docs/capstone-pack/finance-project-brief.md), [dataset package](docs/capstone-pack/finance-dataset-package.md) |
+
+Rebuild the PDFs with `uv run --no-project --with markdown --with websocket-client python scripts/build_pdfs.py`.
+
+**Where each tracker deliverable is now** (the documents were merged on Nov 25; the earlier files are in git history up to commit `787c2a3`):
+
+| Tracker deliverable | Now in |
+| --- | --- |
+| Project approach, success definition (Tasks 1–2) | [Requirements](docs/requirements.md), sections 1, 2 and 8 |
+| Initial system blueprint (Task 3), solution design (Tasks 10–11) | [Architecture](docs/architecture.md) |
+| Evaluation and measurement plan (Task 4), dataset strategy (Task 12) | [Evaluation plan](docs/evaluation.md) |
+| Use case specification (Task 9) | [Requirements](docs/requirements.md), section 4 |
+| Prompt engineering framework (Task 13) | [Architecture](docs/architecture.md), section 6 |
+| Memory management strategy (Task 18) | [Architecture](docs/architecture.md), section 7 |
+| Smoke test and Swagger validation | [Testing](docs/testing.md), section 4, and [API reference](docs/api.md), section 7 |
+| Mentor brief and Q&As | [Mentor reviews](docs/mentor-reviews.md) |
 
 ## Layout
 
@@ -119,7 +139,7 @@ Latest SLO evaluation on Nov 25, 2026 ([report](eval/reports/sprint9-2026-11-25/
 config/            policy_limits.yaml (limits + source clauses) · agents.yaml (budgets) · slos.yaml
 data/documents/    FRIIS-DOC-001..007 PDFs (RAG corpus)
 db/migrations/     versioned schema (0001_core_schema.sql …) · db/seed/ starter data
-docs/              solution architecture, API, prompts, blueprint, evaluation plan, ADRs, PDFs
+docs/              requirements, architecture, RAG, API, testing, evaluation, observability, ADRs, PDFs
 eval/              golden query set
 scripts/           build_pdfs.py (Markdown + Mermaid → PDF)
 src/friis/
@@ -147,7 +167,7 @@ To try the endpoints in Swagger, one command:
 ./start.sh --memory    # no database
 ```
 
-Swagger marks what is still to be completed: those endpoints answer 501 Not Implemented and name the step that builds them. With the server running, `uv run python scripts/smoke_test.py` calls every endpoint once ([Backend, Swagger and smoke test](docs/smoke-test.md)).
+Swagger marks what is still to be completed: those endpoints answer 501 Not Implemented and name the step that builds them. With the server running, `uv run python scripts/smoke_test.py` calls every endpoint once ([the smoke test](docs/testing.md#4-the-smoke-test)).
 
 For development, requires [uv](https://docs.astral.sh/uv/) and Docker.
 

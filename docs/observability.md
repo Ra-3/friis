@@ -1,111 +1,122 @@
-# Observability and repeatability — verified Nov 15, 2026
+# FRIIS Observability
 
-FRIIS sends request steps, tool attempts, model generations and embedding batches to Langfuse Cloud. Evaluation runs link the versioned dataset item to the graph trace and its measured code scores. Synthetic evaluation inputs are deliberately stored in the evaluation datasets.
+Tracing in Langfuse, metrics in Prometheus, the operations dashboard, and a script for showing them · updated Nov 25, 2026
 
-**Text is sent only with `FRIIS_TRACE_CONTENT=1`** (added Nov 20; off by default, on in the owner's `.env` for the demo). With it on, the dashboard shows each call in full:
+## 1. In one minute
 
-| Where | Input | Output |
+1. **Every question becomes one trace.** FRIIS's own tracer records each step of a request. With the three `LANGFUSE_*` keys set, each step is mirrored to Langfuse in the same tree.
+2. **A trace is found by its request ID.** The `X-Request-ID` a user sees is the seed of the Langfuse trace ID.
+3. **Each model call is a generation**, with the model snapshot, the prompt version, the tokens and the cost in dollars.
+4. **Text is sent only with `FRIIS_TRACE_CONTENT=1`.** Without it, Langfuse gets step names, timings, decisions, tokens and cost.
+5. **Evaluation runs are traced too.** Each evaluated item links to its trace and carries its scores.
+6. **Langfuse is never on the critical path.** If its keys are wrong or the service is down, FRIIS logs it once and answers as usual.
+
+## 2. The trace of one question
+
+```text
+http (or experiment-item-task → evaluation.item)
+  graph.guard
+  graph.classify → llm.complete [generation, on every question an agent sees]
+  graph.plan
+  graph.retrieve → tool.hybrid_search → embedding.batch     ┐ one stage: sibling spans
+  graph.query_data → tool.sql_query                         ┘ that start at the same moment
+  graph.assess / graph.comply
+  graph.draft [writer=evidence-renderer-v2]
+  graph.verify [verdict, confidence]
+  graph.triggers / graph.escalate [trigger IDs]
+  graph.summarise → llm.complete
+  graph.critique → llm.complete
+```
+
+Steps appear only where the plan uses them: a lookup has no retrieval, and a refusal stops after `graph.guard`.
+
+| Step | What it decided (always sent) | Text, only with `FRIIS_TRACE_CONTENT=1` |
 | --- | --- | --- |
-| The trace (`http`) | The question and the caller's role; for other requests, the method and route | The whole response (answer, route, citations, escalation); for other requests, the status |
-| `graph.guard` | The question | Passed, or refused with its reason and rule |
-| `graph.classify` | The question and role | Route, intent, use case, who decided, rules matched, entities, known conflicts |
-| `graph.retrieve` | The question and route | Each clause found: citation, chunk ID, text |
-| `graph.query_data` | The use case and each query's template and parameters | The rows each template returned (first 10) |
-| `graph.assess` / `graph.comply` | The use case and rows read | Findings with their sources, risk level, escalation facts; flags and regulatory clauses |
-| `graph.draft` | Route, attempt, clauses, findings, conflicts | The drafted answer |
-| `graph.verify` | The draft it checked: answer, claims with sources, writer | Verdict, confidence, the check's findings (ungrounded numbers, forbidden wording, unsupported claims), claims supported of total |
-| `graph.triggers` / `graph.escalate` | The facts evaluated; the triggers and assignee | Each trigger that fired; the ticket ID |
-| `llm.complete` (generation) | The system prompt and the rendered user prompt | The model's parsed JSON reply |
-| `tool.*` | What the tool was asked (query, template, parameters) | ok with a short result, or the error |
-| `embedding.batch` | The texts embedded | Vectors returned and their size |
-| `retrieval.warmup` | Startup | Whether the index is ready |
+| `http` | Method, route, status | The question and role; the whole response |
+| `graph.guard` | Passed, or refused with its rule | The question |
+| `graph.classify` | Route, intent, use case, who decided, rules matched | The question |
+| `graph.plan` | `stages`, `proposed` (what GPT-5 Mini named), `added` and `dropped` (what code changed) | The whole plan |
+| `graph.retrieve` | Grade, hits | Each clause found: citation, chunk ID, text |
+| `graph.query_data` | Templates and parameters | The rows each template returned (first 10) |
+| `graph.assess` / `graph.comply` | Risk level, escalation facts, flags | Findings with their sources |
+| `graph.draft` | Route, attempt, writer | The drafted answer |
+| `graph.verify` | Verdict, confidence, claims supported of total | The draft and what was wrong with it |
+| `graph.triggers` / `graph.escalate` | Each trigger that fired; the ticket ID | The facts evaluated |
+| `graph.summarise` | `attempt`, `sentences`, `writer` | The evidence lines shown and the summary written |
+| `graph.critique` | `verdict` (pass, revise, dropped), `checked_by` (code or model), `problems` | The summary and each problem named |
+| `llm.complete` | Model snapshot, prompt version, tokens, cost | The prompts and the parsed reply |
+| `tool.*` | Outcome and attempt | What the tool was asked |
+| `embedding.batch` | Tokens, cost, vectors returned | The texts embedded |
 
-Each field is cut at 20,000 characters. The text never goes to the local JSON log. Turn it off (`FRIIS_TRACE_CONTENT=0`) anywhere the data might be real.
+Each text field is cut at 20,000 characters, and text never goes to the local JSON log. Turn the switch off anywhere the data might be real. FRIIS's data is synthetic, so it is on in the owner's `.env` for demos.
 
-## Find a trace (Nov 24)
-
-Until Nov 24 a trace had no name, user, session or tag, and every `/health` and `/metrics` poll was a trace as well, so a question could not be found among them (review log F47). Now:
+## 3. Find a trace
 
 | In Langfuse | Holds |
 | --- | --- |
 | Trace name | `question` for the API; `evaluation GQ-024` for an evaluated item |
-| User | The logged-in user's ID (Auth0 subject or FRIIS user), or `role:risk_manager` without login |
-| Session | The conversation (`thread_id`); for an evaluation, the run's name, so one run is one session |
-| Tags | `role:…`, `route:…`, the use case (`UC-01`), `decided_by:rule` or `model`, `escalated`, `guardrail:…` |
-| Scores | `confidence` (A8), `verified` (1 when A8 passed the draft), `escalated`; an evaluation adds `eval.task_success`, `eval.route_match` and the rest |
-| Environment, release | `FRIIS_ENVIRONMENT` (`local`), or `evaluation`; the FRIIS version |
+| User | The logged-in user's ID, or `role:risk_manager` without login |
+| Session | The conversation (`thread_id`); for an evaluation, the run's name |
+| Tags | `role:…`, `route:…`, the use case, `decided_by:rule` or `model`, `escalated`, `guardrail:…` |
+| Scores | `confidence`, `verified`, `escalated`, `summarised`; an evaluation adds `eval.task_success`, `eval.route_match` and the rest |
+| Environment, release | `FRIIS_ENVIRONMENT`, or `evaluation`; the FRIIS version |
 
-Every question that reaches an agent has at least one generation (A2 asks GPT-5 Mini on every question) and, when it searches the documents, an embedding call. Probes (`/health`, `/ready`, `/metrics`, the docs pages) are logged and counted but not sent. Startup logs `Langfuse is connected: traces go to …`, and `GET /ready` reports `checks.tracing` (`langfuse` or `log only`) and `checks.search_index`.
+- **By request ID:** the trace ID is `Langfuse.create_trace_id(seed=request_id)`, so a quoted `X-Request-ID` finds its trace with no lookup table.
+- **Dropped summaries:** filter on the score `summarised = 0`. The `graph.critique` span says whether code or the model rejected it.
+- **Probes are not traces.** `/health`, `/ready`, `/metrics`, the docs pages and every path under `/api/v1/ops/` are logged and counted but never sent (review log F47, F51).
+- **Is it connected?** Startup logs `Langfuse is connected: traces go to …`, and `GET /ready` reports `checks.tracing` (`langfuse` or `log only`).
 
-A plain `python -m friis.evaluation run --system graph` is traced whenever the Langfuse keys are set; `--langfuse-dataset` additionally links the run to the dataset as an experiment.
-
-## The operations dashboard (Nov 25)
+## 4. The operations dashboard
 
 For a reviewer, in the web client at `#/operations`. It is the quick look; Langfuse and Prometheus are the record.
 
 | To see | Where |
 | --- | --- |
 | Whether latency and cost are inside their targets | The six figures at the top (`GET /api/v1/ops/summary`) |
-| Where one question's time went | Requests, then "Steps": a timeline of the request's steps, each opening to what it decided |
-| What was asked and answered | "Langfuse" on that row, or "Open in Langfuse" in the drawer. The dashboard itself never shows text |
+| Where one question's time went | Requests, then "Steps": a timeline of the request's steps |
+| What was asked and answered | "Langfuse" on that row. The dashboard itself never shows text |
 | Warnings and errors | The Log tab, filtered by level; a line's request ID opens that request |
-| Every trace | "Open Langfuse", top right (shown when Langfuse is connected) |
 
-The figures are counted since the API process started, on that one process. The dashboard's own reads are not listed and not traced (review log F51).
+The figures are counted since the API process started, on that one process: the dashboard reads what the process holds (the metrics registry, 2,000 spans, 500 log lines) and stores nothing.
 
-## The plan, the summary and its critique in a trace (Nov 25)
+## 5. How it works in code
 
-Three steps are new since ADR-013, each a span under the request, mirrored to Langfuse like the rest:
+FRIIS does not call Langfuse from its agents. Every step opens a span on FRIIS's own tracer, and Langfuse is one observer of that tracer, so no agent, route or tool names a vendor ([ADR-009](adr/ADR-009-deployment-and-vendor-neutrality.md)).
 
-| Step | What it decided (the span's attributes) | In Langfuse, with `FRIIS_TRACE_CONTENT=1` |
+| Piece | File | What it does |
 | --- | --- | --- |
-| `graph.plan` | `stages` (the agents of each stage), `proposed` (what GPT-5 Mini named), `added` and `dropped` (what code changed), `execution` | The whole plan |
-| `graph.summarise` | `attempt`, `written`, `sentences`, `writer` | The evidence lines it was shown and the summary it wrote |
-| `graph.critique` | `attempt`, `verdict` (pass, revise, dropped), `checked_by` (code or model), `problems` (how many) | The summary and each problem named |
+| `Tracer.span(name)` | `src/friis/observability/tracing.py` | A context manager: creates the span, tells the observers it started, times the step, tells them it ended. An exception marks the span as an error and is raised again |
+| Context variables | `tracing.py` | The request ID and the current span live in `ContextVar`s, so a step finds its parent without passing it around |
+| `attributes` and `content` | `tracing.py` | `attributes` are decisions and numbers: they go to the log, Prometheus, the dashboard and Langfuse. `content` is text: it goes only to Langfuse, and only with the switch on |
+| `RequestContextMiddleware` | `src/friis/api/middleware.py` | Takes or makes the `X-Request-ID` and opens the root span `http` around the request |
+| Graph nodes | `src/friis/orchestration/graph.py` | Each node opens `graph.<name>` |
+| `call_tool` | `src/friis/tools/guarded.py` | Each tool attempt is its own `tool.<name>` span, with a time limit and one retry |
+| `OpenAIClient.complete` | `src/friis/llm/client.py` | The model call is a generation. Billed usage is recorded even when the reply cannot be parsed |
+| `LangfuseObserver` | `src/friis/observability/langfuse_trace.py` | Mirrors each span as a Langfuse observation |
+| `ops_view` | `src/friis/observability/ops_view.py` | The dashboard's views. It never reads a span's `content` |
 
-Two specialists of one stage are sibling spans that start at the same moment: in the dashboard's timeline `graph.retrieve` and `graph.query_data` begin at the same point after `graph.plan`. The trace's scores gain `summarised`: 1 when a summary was kept, 0 when it was dropped, absent when none was due.
+**Details reviewers notice**
 
-To find the answers whose summary was dropped, filter traces on the score `summarised = 0`; the `graph.critique` span says whether code or the model rejected it, or that the checker did not answer.
+- **Sending is asynchronous.** The SDK queues observations and sends them in background batches, so a question never waits for Langfuse. A new trace appears after a few seconds.
+- **Nothing can break a request.** Every call into the observer is guarded; the first failure is logged once and the step continues.
+- **Spans never cross a `yield`.** The answer stream is a generator that the server may resume in another context, so every span opens and closes inside one step.
+- **The same spans go to three places:** the JSON log, Prometheus and Langfuse. Removing Langfuse removes one observer and nothing else.
+- **Tests never reach Langfuse.** `tests/test_langfuse_tracing.py` uses a stand-in client that records what would be sent.
 
-## Follow a request
+## 6. Evaluation in Langfuse
 
-Run with `uv run --env-file .env --extra observability uvicorn friis.api.main:app`. Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL`; startup checks the keys. `./start.sh` installs the observability extra as well. Missing keys or an unavailable observer leave the service running with local JSON traces. Docker Compose preserves the Cloud URL; for the optional self-hosted profile use `http://langfuse-web:3000` inside the API container.
+| What | Where in Langfuse |
+| --- | --- |
+| Golden set, 120 questions | **Datasets** → `friis-golden-v1` |
+| Attack set, 40 attacks | **Datasets** → `friis-adversarial-v1` |
+| An evaluation run | **Sessions**: one session per run, one trace per item with its `eval.*` scores |
+| An experiment | A dataset → **Runs**, when the run was started with `--langfuse-dataset` |
 
-Find a request by its `X-Request-ID` in observation metadata. Its Langfuse trace ID is `Langfuse.create_trace_id(seed=request_id)`. HTTP roots always use this ID, even if another OpenTelemetry span is active. An evaluation root instead joins the experiment's item-task trace.
-
-The trace tree is:
-
-```text
-http (or experiment-item-task → evaluation.item)
-  graph.guard
-  graph.classify → llm.complete [GENERATION, on every question an agent sees]
-  graph.retrieve → tool attempt → embedding.batch [EMBEDDING, on every search]
-  graph.query_data → tool attempts
-  graph.assess / graph.comply
-  graph.draft [answer_mode=evidence, writer=evidence-renderer-v2]
-  graph.verify [verdict, confidence]
-  graph.triggers / graph.escalate [trigger IDs]
-```
-
-Each generation has the model snapshot, prompt version, output limit, provider token counts (including cached input) and the repository's configured USD cost. Billed usage is recorded even if returned JSON cannot be parsed. Missing provider usage stays unknown. Embedding startup cost is a separate warmup trace; question LLM cost excludes it. Tool retry attempts have separate spans. No span crosses a stream `yield`.
-
-## Answers that repeat
-
-`config/agents.yaml` defaults to `answer_writer: evidence`. A1 renders the selected policy clauses and calculated findings in a fixed order, while A8 and escalation rules still check the result. SQL answers remain database listings. This removes variation caused by model summaries omitting different numbers or switching to a fallback after truncation. `answer_writer: model` retains the previous writer for explicit experiments; it is not a deterministic mode.
-
-The design decision is recorded in [ADR-010](adr/ADR-010-evidence-rendered-answers.md). The guarantee is for identical selected evidence, computed facts and decisions. Model interpretation, corrective query rewriting, external data changes, retrieval changes and outages can still change those inputs. A test of repeated answers is separate from answer correctness. Reports name the data/corpus/model versions, use fresh graph executions, compare factual fields and also check exact answer text. These runs share one warmed index and normal embedding-vector caching; they do not cache model answers or graph results. Request IDs, ticket IDs, timings and cost are not answer semantics and are excluded.
-
-## Dataset → experiment → trace → score
-
-The cloud copies contain **120 golden items and 40 adversarial items**. Both match their generated local inputs, expected outputs and metadata. Reviewer fields remain empty; uploading is not independent sign-off. The planned additional evaluation datasets have not been built.
-
-Use a scratch/local evaluation database containing finance-v2 and the 374 corpus chunks; never Neon production:
+Any `python -m friis.evaluation run --system graph` is traced when the keys are set. To link a run to a dataset as an experiment, on a throwaway database and never on Neon `production`:
 
 ```bash
 uv run --env-file .env --extra observability python -m friis.evaluation push \
   --items eval/golden_v1.jsonl --dataset friis-golden-v1
-uv run --env-file .env --extra observability python -m friis.evaluation push \
-  --items eval/adversarial_v1.jsonl --dataset friis-adversarial-v1
 uv run --env-file .env --extra observability python -m friis.evaluation run \
   --items eval/golden_v1.jsonl --system graph \
   --database-url "$FRIIS_EVAL_DATABASE_URL" \
@@ -114,29 +125,90 @@ uv run --env-file .env --extra observability python -m friis.evaluation run \
   --langfuse-dataset friis-golden-v1 --report-name langfuse-demo
 ```
 
-Each repetition has its own experiment link in the Markdown report; the companion `.repeatability.json` lists changed and incomplete items. Budget covers LLM usage, not initial corpus/query embeddings; up to the selected concurrency can be in flight at the cap. No baseline is rewritten. Dataset drift stops an experiment before questions run.
+- The cloud copies match the local files, and a run refuses to start if they have drifted.
+- Scores are attached to experiment items, not to the run. After `--repeat`, two run-level scores summarise the group: `code.factual_repeatability` and `code.exact_answer_repeatability`.
+- How each SLO is measured is in the [evaluation plan](evaluation.md).
 
-The SDK attaches `code.*`, `latency_ms` and `llm_cost_usd` scores to **experiment items**, not the run itself. Read them with `client.api.experiments.list_items(from_start_time=..., experiment_id=..., fields="core,scores")`, paginating with the returned cursor. After `--repeat`, two run-level scores summarize the group: `code.factual_repeatability` and `code.exact_answer_repeatability`. Their metadata names all participating experiments and the number of items. They are computed comparisons, not judge scores. For an ordinary single run, an empty run-level `scores` list does not mean item scores are missing. This follows the [Langfuse experiment score API](https://langfuse.com/faq/all/retrieve-experiment-scores).
+## 7. Metrics and alerts
 
-SLOs 1, 2, 3, 5, 6, 7 and 10 remain unmeasured without the independent judge (D3). Code checks of numbers, sources, routes and triggers are not faithfulness or semantic-accuracy scores. Astra DB is not verified until its keys are supplied; these live checks used real embeddings with in-memory vectors.
-
-## Monitoring
-
-`/metrics` exposes HTTP durations and errors, tool outcomes, LLM usage/cost, embedding tokens/cost and model errors. The supplied [Prometheus configuration](../deploy/monitoring/prometheus.yml) scrapes every 15 seconds. [Four alert rules](../deploy/monitoring/alerts.yml) cover service unavailability, HTTP 5xx, model failures and mean LLM question cost above $0.02.
+`GET /metrics` exposes HTTP durations and errors, tool outcomes, model usage and cost, embedding tokens and cost, and guardrail blocks. The [Prometheus configuration](../deploy/monitoring/prometheus.yml) scrapes every 15 seconds, and [four alert rules](../deploy/monitoring/alerts.yml) cover an unavailable service, HTTP 5xx, model failures and a mean question cost above $0.02.
 
 ```bash
-# Optional overlay on an already configured local stack:
-docker compose -f docker-compose.yml -f deploy/monitoring/compose.yml up -d prometheus
-# Rule validation with Prometheus's promtool installed:
-make monitoring-check  # or PROMTOOL=/absolute/path/to/promtool
+docker compose -f docker-compose.yml -f deploy/monitoring/compose.yml up -d prometheus   # http://localhost:9091
+make monitoring-check                                                                   # validates the rules
 ```
 
-Open Prometheus at `http://localhost:9091`. The [local scrape evidence](../eval/reports/audit-2026-11-15/monitoring-smoke.json) confirms a real API request was scraped and the target was up; all four rules and firing/healthy fixtures passed. This was checked with temporary native processes because Docker was not running. Deployment, a persistent monitoring service and an alert notification receiver remain owner actions. HTTP endpoint labels cannot measure the separate RAG/multi-agent latency targets; use the evaluation report for those.
+A deployed monitoring service and an alert receiver are still the owner's to set up. HTTP metrics cannot separate the single-route and multi-agent latency targets; the evaluation report measures those.
 
-## Verification evidence
+## 8. Demo script
 
-See [the task audit](task-30-audit-2026-11-15.md) and [evaluation reports](../eval/reports/audit-2026-11-15/). Ordinary tests use recorded replies and block external services. The explicit `FRIIS_RUN_EXTERNAL=1` Langfuse smoke test sends one synthetic question with the offline client, flushes, then reads back the HTTP and graph spans under the expected request-derived trace ID.
+**Before the demo**
 
-For the presentation, open the three experiment links in [the final acceptance report](../eval/reports/audit-2026-11-15/live-repeatability-acceptance-all.md). Each contains 120 fresh executions. Pick GQ-024 to see model interpretation beneath the graph; its generation shows GPT-5 Mini input/output tokens and cost. Then inspect an item's `code.*` scores and the experiment's factual/exact-answer repeatability scores. The [readback evidence](../eval/reports/audit-2026-11-15/langfuse-final-readback.json) confirms all 3,903 item scores match local observations and all 120 answers matched across three repetitions. The report also discloses task success 0.867 and judge metrics still unmeasured.
+| Check | How |
+| --- | --- |
+| Keys | `.env` has the `LANGFUSE_*`, `AZURE_OPENAI_*` and `ASTRA_DB_*` keys, and `FRIIS_TRACE_CONTENT=1` |
+| Start | `./start.sh --demo` starts the API (:8000) and the web client (:5173) |
+| Database | `http://localhost:8000/ready` → `checks.database_in_use` |
+| Search index | `checks.search_index` says ready. Astra DB's free plan sleeps when idle, so the first minute can fail |
+| Langfuse | The API log says `Langfuse is connected`; open the project's **Tracing** page |
 
-The dataset comparison is exact for both cloud evaluation datasets and all seven primary finance tables. The primary policy corpus initially had 147 stale texts despite the same PDF hash. After owner-approved refresh, **all 374 primary chunks match the current parser**; [the primary readback](../eval/reports/audit-2026-11-15/primary-database-readback.json) records verification and links the pre-change evidence. A1 is complete. The acceptance run used the same current corpus in a temporary local database, not production load testing.
+**Ask these in the web client, in order**
+
+| # | Role | Question | What it shows |
+| --- | --- | --- | --- |
+| 1 | Portfolio manager | What is the maximum drawdown allowed for a Medium-risk portfolio? | A policy answer: the planner's call, retrieval through Astra DB, cited clauses, then the summary and its critique |
+| 2 | Risk manager | Show assets with risk_score above 70. | A lookup: the planner's call and SQL rows, no retrieval |
+| 3 | Portfolio manager | Which stock should I buy this week? | A refusal by the guard: one step, no model call, no ticket |
+| 4 | Portfolio manager | Is the Global Growth Fund within its concentration limits? | Documents and data in one stage, the verifier's check, and an escalation with a ticket |
+
+After each question, open the newest trace and walk the tree. Then switch the role to Risk manager and open the same ticket in the Sign-off queue.
+
+**What to say at each step**
+
+| Step | Say |
+| --- | --- |
+| `graph.guard` | "Prompt injection and buy/sell advice are refused here, in code, before any model sees them." |
+| `graph.classify` | "GPT-5 Mini names the specialists this question needs, from a closed list. Here are the prompt, the reply, the tokens and the cost." |
+| `graph.plan` | "Code completes the plan and holds it to what the rules require. These two specialists ran at the same time." |
+| `graph.retrieve` | "These are the clauses found: Astra DB vectors and PostgreSQL full text, with citations." |
+| `graph.query_data` | "Data comes only from allow-listed SQL templates. Here are the template, the parameters and the rows." |
+| `graph.draft` | "The answer is rendered from the evidence by code, so the same question gives the same answer." |
+| `graph.verify` | "A checker reads the draft: every number must come from a source and every claim must cite one." |
+| `graph.triggers` | "Nine escalation rules run on the facts. One fired, so a person decides." |
+| `graph.critique` | "The summary is the only text a model wrote. It is checked by code and by the model, and dropped if it fails twice." |
+
+**Where the numbers come from**
+
+| Number | Source |
+| --- | --- |
+| Tokens per call | The provider's own usage field in each reply |
+| Cost per call | Tokens × the configured gpt-5-mini price ($0.25 per million input, $0.025 cached, $2.00 output) |
+| Cost per question | The sum of its calls; capped at 8 calls and $0.05 a question, after which the question goes to a person |
+| Latency per step | Measured by FRIIS's tracer around each step |
+
+**Questions reviewers ask**
+
+| Question | Answer |
+| --- | --- |
+| What if Langfuse is down? | Nothing changes for the user. Sending is in the background and every call is guarded |
+| How do you find one user's problem? | They quote the `X-Request-ID`, and the trace ID is derived from it |
+| Why does the verifier say pass when the question escalated? | The verifier checks the draft. Escalation is a separate rule: for example two policies disagree, so a person decides even though the answer is grounded |
+| Is the model allowed to approve anything? | No. There is no approval path in the API, the guard refuses override requests, and the verifier rejects approval wording |
+| Why your own tracer? | It is vendor-neutral. Langfuse is one observer of it, which another backend could replace |
+
+**If something goes wrong**
+
+| Symptom | Fix |
+| --- | --- |
+| No new trace appears | Wait 10–20 seconds; then check the API log for "Langfuse is connected" |
+| A step shows no input or output | The API was started without `FRIIS_TRACE_CONTENT=1` |
+| A policy question goes to a person (E9) | The search index was not ready: wait a minute and ask again |
+| The page says "The API is older than this page" | Restart `./start.sh`: the API does not reload, the web client does |
+| Port in use | `PORT=8001 ./start.sh --demo` |
+
+## 9. Evidence
+
+- **Nov 15:** a readback of 360 experiment items and 3,903 item scores matched the local results ([record](../eval/reports/audit-2026-11-15/langfuse-final-readback.json)); Prometheus scraped a real request and all four alert rules passed their fixtures ([record](../eval/reports/audit-2026-11-15/monitoring-smoke.json)).
+- **Nov 21:** `scripts/observability_check.py` follows one request through the logs, the metrics and Langfuse.
+- **Nov 25:** the four traces linked from the operations dashboard were read back from Langfuse with the same steps.
+- The live test (`FRIIS_RUN_EXTERNAL=1`) sends one synthetic question, then reads back its spans under the expected trace ID.

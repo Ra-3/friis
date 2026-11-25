@@ -20,7 +20,7 @@ router = APIRouter(tags=["threads"])
         "Every question and answer asked with this `thread_id`, oldest first. "
         "`in_prompt` and `omitted` show the memory window: the next answer sees the latest "
         "5 exchanges, cut to about 1,500 tokens, and counts the rest as omitted "
-        "(docs/memory-strategy.md). With login (JWT mode) a thread is read only by the "
+        "(docs/architecture.md, section 7). With login (JWT mode) a thread is read only by the "
         "user who started it or a reviewer; anyone else gets 404, as if it did not exist "
         "(review log F42). Header mode (development) has no users, so no owner check."
     ),

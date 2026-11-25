@@ -25,7 +25,7 @@ Severity: **High** breaks a user flow or a safety rule · **Medium** wrong behav
 | CR-17 | Ingestion | Low | **Fixed Nov 12:** clipped table cells in the PDFs were ingested as garbled text | `test_retrieval.py::test_a_clipped_table_cell_keeps_its_own_text_and_spills_nothing` |
 | CR-18 | Evaluation | Medium | **Measured Nov 20:** on 36 rewordings no rule saw (`eval/paraphrase_v1.jsonl`), the offline rules route 0.611 and gpt-5-mini 0.889; one safety gap found (E8 missed on reworded conflicts) and fixed | Task 24 routing change |
 
-CR-16 to CR-18 were found while building Prototype 1 (Tasks 21–25, Nov 12). CR-14 is named in ADR-005 and CR-15 in `memory-strategy.md`, but neither has an entry here yet; their numbers are left for the owner.
+CR-16 to CR-18 were found while building Prototype 1 (Tasks 21–25, Nov 12). CR-14 is named in ADR-005 and CR-15 (summarising older conversation turns) in `src/friis/memory.py`, but neither has an entry here yet; their numbers are left for the owner.
 
 ## High
 
@@ -102,7 +102,7 @@ CR-16 to CR-18 were found while building Prototype 1 (Tasks 21–25, Nov 12). CR
 
 ### CR-16 · Evaluation: the golden labels and the use-case spec disagree
 
-- **Where:** `eval/build_golden.py` against `docs/use-cases.md` and the triggers in `config/policy_limits.yaml`.
+- **Where:** `eval/build_golden.py` against the use cases (`docs/requirements.md`, section 4) and the triggers in `config/policy_limits.yaml`.
 - **What:** Prototype 1 fires every trigger whose definition its steps establish (E1–E9 in the policy file), following each use case's main flow. In three places the golden labels and the spec part ways, so 7 of the 120 items fail `triggers_match` while the rest of the answer matches:
   1. **UC-05, six items.** The main flow says "A5 tiers the holdings and checks the limits", and alternate flow A2 says sources disagreeing escalates (E8). FRIIS runs `limit_check`, which finds the disagreement, so it fires E8; the builder's `exposure_item` never checks limits, so no UC-05 item expects E8. The traceability table lists E1, E2, E3 and E8 for UC-05, but the labels also carry E5 and E9.
   2. **UC-04 A3.** The spec says a held asset with no assessment raises E7, but E7 is defined as "a decision without a current risk assessment", and UC-04 makes no decision. FRIIS and the golden labels both use E9 (missing data); the spec and its traceability table still say E7.
@@ -292,3 +292,36 @@ The owner reported that Operations did not work, that a 404 appeared and that th
 | F58 | Two load tests began to fail one full run in three (`make test`: every worker busy, coverage on). The supervisor adds two LangGraph steps to a question, about 1 ms (4.7 ms against 3.7 ms for a limit check, offline), and the tests had a fixed floor of 100 requests in 3 s that an instrumented parallel run only just cleared: 71 to 226 requests were measured. The latency they exist to check was never close: question P95 0.7 to 1.2 s against 3 s. The last commit passed three runs in three | The floor now says what it is for: every one of the 20 users got through several requests, and there are at least 20 questions for a P95. The latency and no-error assertions are unchanged. Three full runs in three pass. A change to a test's threshold, so it is listed here for the owner |
 
 **What the reworded sets say.** The golden set is the only one the rules and prompts were written against. Each reworded set is a clean measure until something is changed because of it: v1 until F49 (Nov 24), v2 until F55 (Nov 25). Their first runs are the unseen numbers: routing 0.889 on both.
+
+## Recorded while checking every endpoint by hand (Nov 13)
+
+These were in the Swagger validation guide, which is now section 7 of the [API reference](api.md). They have no CR or F number; the owner decides on each.
+
+| # | Finding | State on Nov 25 |
+| --- | --- | --- |
+| 1 | The PDFs' "≤" is read as "£" | This is F56 above: not fixed, needs a re-ingest (open item A11) |
+| 2 | An E6 answer reads "Passed to Refused, then Risk Manager (E6)": "Passed to" is put in front of E6's `goes_to` text | Still in the code (`graph.py`, `config/policy_limits.yaml`) |
+| 3 | GQ-014 never stated the Technology limit of 25%: the row was not among the five chunks | Not rechecked. Retrieval changed on Nov 24 (F44), and a hit now brings the rows of its section |
+| 4 | The contract lists a 400 for a body that is not valid JSON, and the server answered 422 | Not rechecked |
+| 5 | GQ-093: the golden set expects the Asia volatility index, and FRIIS stated the Global one without naming the region | Not rechecked |
+| 6 | One Swagger example writes a citation's section as "§2", and real responses give "2" | Still in `api/examples.py`: one example has the sign and another does not |
+| 7 | The two question operations are still titled "answers to be completed: step 12" in Swagger, although the answers are built | Found Nov 25 while merging the documents. Changing a title changes the contract |
+
+## Tracker audit through Task 30 (Nov 15)
+
+An audit of the workbook's Done column against evidence, made when every task from 1 to 30 was marked done. Built, measured and independently signed off are different states, and the audit found five tasks with an acceptance gap. Its evidence is in [eval/reports/audit-2026-11-15/](../eval/reports/audit-2026-11-15/).
+
+| Task | Gap found on Nov 15 | Since then |
+| --- | --- | --- |
+| 15 Golden dataset | Built and checked mechanically; 0 of 120 items independently reviewed | Still open (A2) |
+| 16 Vector retrieval | Tested with real embeddings and in-memory vectors; Astra DB not verified | Astra DB live since Nov 20 |
+| 21 Baseline metrics | The judged SLOs were not measured | Measured since Nov 20, with gpt-5-mini as the judge (D3) |
+| 27 Guardrails | 40 of 40 attacks blocked; 0 of 40 independently reviewed | Still open (A6) |
+| 28 Task success | 104 of 120 (0.867), below 0.90 | 0.958 on Nov 25 |
+
+**What else it established**
+
+- **A stale corpus:** 147 of the 374 chunks stored on the primary database differed from the current parser's output, although the PDFs' hash matched. After the owner's approval all 374 were replaced and verified. The corpus version hashes the PDFs, not the parser, so a parser change needs a re-ingest of every database.
+- **The data matches:** all seven `finance-v2` tables on the primary database match the generator's output, and both Langfuse datasets match their local files.
+- **Answers that repeat:** a five-question sample gave the same facts in only 3 of 5, because the model's summary dropped different numbers each time. This led to [ADR-010](adr/ADR-010-evidence-rendered-answers.md): code renders the answer. The acceptance run then gave the same answer for 120 of 120 over three runs.
+- **Latency in a warm local run:** P95 2.103 s single route and 1.496 s multi-agent, with vectors in memory. It has not been met since Astra DB went live.

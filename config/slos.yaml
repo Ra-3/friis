@@ -1,6 +1,6 @@
-# The 19 SLOs from the approach doc, section 4, plus SLO 20 (repeatability) added in
-# Sprint 3. All are on the tracker's SLO sheet.
-# Task 4 (Evaluation & Measurement Plan) defines how each one is measured.
+# The 19 SLOs of the project approach, plus SLO 20 (repeatability) added in Sprint 3.
+# All are on the tracker's SLO sheet. docs/evaluation.md, section 1, says how each one
+# is measured.
 # Ratios are 0-1; latency in seconds; cost in USD per query.
 
 slos:
@@ -23,7 +23,7 @@ slos:
   - {name: High-risk misclassification rate, group: routing, op: "<", target: 0.03, sprint: 6}
 
   # Performance and cost. Latency was 2 s in the original tracker; 3 s / 6 s
-  # are proposed (approach doc section 4). Cost is an assumption until the
+  # are proposed (docs/requirements.md, section 7). Cost is an assumption until the
   # Sprint 4 baseline.
   - name: P95 latency
     group: performance

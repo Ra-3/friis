@@ -75,7 +75,7 @@ These are binding. The verbatim list is in [README.md § Course 5 project requir
 | --- | --- |
 | GPT-5 Mini | [ADR-004](docs/adr/ADR-004-llm-model.md) |
 | Maximum output tokens and iterations | `recursion_limit`, `max_steps` and `max_output_tokens` in [config/agents.yaml](config/agents.yaml) |
-| Short-term memory | A PostgreSQL checkpointer for each thread, with the last 5 turns |
+| Short-term memory | The PostgreSQL table `conversation_turns`: each thread's turns, with the last 5 exchanges in the prompt ([architecture](docs/architecture.md), section 7) |
 | RAG patterns | Hybrid and corrective RAG, reflection on the summary, a plan that decides whether to retrieve, plus a policy rule graph (the table in [docs/backend-walkthrough.md](docs/backend-walkthrough.md), section 7) |
 | System prompts and formatted outputs | Versioned prompts with JSON outputs in `src/friis/prompts/` |
 
@@ -92,7 +92,11 @@ Check tool docstrings as each tool is built.
 - **Keys:** the model key (Azure OpenAI), Langfuse (since Nov 15), Astra DB and Tavily (since Nov 20) all exist.
   - Nothing may need a key to start or to pass its tests: `tests/test_external_services.py` checks this and blocks any outbound call.
   - Its live tests (`external` marker) run only with `FRIIS_RUN_EXTERNAL=1`.
-- **Evaluation datasets:** build them when the owner asks; the plan is in [docs/evaluation-datasets-plan.md](docs/evaluation-datasets-plan.md).
+- **Evaluation datasets:** build them when the owner asks; the plan is in [docs/evaluation.md](docs/evaluation.md), section 2.
+- **Documents:** `docs/` holds eleven documents, one concern each, listed in the README (Documents). They were merged from 25 on Nov 25 at the owner's request.
+  - Add to the document that owns the concern; do not create a new one for a brief, a plan or a session's notes.
+  - A mentor session goes into `docs/mentor-reviews.md`, and a finding into `docs/review-log.md`.
+  - `scripts/build_pdfs.py` (`DOCS`) builds one PDF for each document; rebuild after a change the owner will present.
 - **Database:** Neon, linked in `.neon` and declared in `neon.ts` (project `muddy-moon-62906269`, branch `production`, region `aws-ap-southeast-1`).
   - Set `FRIIS_DATABASE_URL` to Neon's **direct** URL (`DATABASE_URL_UNPOOLED`). Neon's pooled URL rejects the `statement_timeout` option FRIIS's pool sends, and it doesn't keep the migration runner's session lock.
   - The local PostgreSQL in `FRIIS_FALLBACK_DATABASE_URL` is only a failover ([src/friis/db/failover.py](src/friis/db/failover.py)).

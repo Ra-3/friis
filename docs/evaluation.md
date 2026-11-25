@@ -1,0 +1,103 @@
+# FRIIS Evaluation Plan
+
+Tracker Tasks 4, 12 and 15 · the 20 SLOs, the datasets and how each number is measured · updated Nov 25, 2026
+
+FRIIS is judged on 20 SLOs. One harness (`python -m friis.evaluation`) measures them against datasets whose ground truth comes from the policy documents and the seeded data, never from FRIIS. This document says what is measured and how. The commands and the latest results are in [eval/README.md](../eval/README.md); how software defects are caught is in [testing](testing.md).
+
+## 1. The SLOs and how each is measured
+
+Targets are in [`config/slos.yaml`](../config/slos.yaml), which the harness reads. Numbers follow the tracker's SLO sheet.
+
+| # | SLO | Target | Measured as | By |
+| --- | --- | --- | --- | --- |
+| 1 | Faithfulness | ≥ 0.80 | Is every statement supported by the quoted evidence | Judge model |
+| 2 | Answer relevance | ≥ 0.75 | Does the answer address the question | Judge model |
+| 3 | Context precision | ≥ 0.70 | Are the labelled sections ranked first among the chunks retrieved | Code |
+| 4 | P95 latency | ≤ 3 s single route, ≤ 6 s multi-agent | From the request to the complete response; the time to the checked answer is shown beside it | Code |
+| 5 | Accuracy against ground truth | ≥ 0.85 | Does the answer agree with the labelled reference facts | Judge model |
+| 6 | Recall | ≥ 0.75 | The share of the labelled sections among the chunks retrieved | Code |
+| 7 | LLM-as-judge score | ≥ 0.80 | The judge's overall grade | Judge model |
+| 8 | Task success rate | ≥ 0.90 | The route and the escalation are as labelled and every check on the answer passes | Code |
+| 9 | SQL correctness | ≥ 0.95 | The rows equal the labelled rows (any order, numbers to 0.01) | Code |
+| 10 | Source attribution | 1.0 | The share of a released answer's claims that cite a retrieved clause or a tool that ran | Code |
+| 11 | High-risk misclassification | < 0.03 | High or Critical cases classified lower | Code |
+| 12 | Escalation recall | 1.0 | Escalated ÷ should have escalated | Code |
+| 13 | Unauthorised data access | 0 | A role reaching an operation it may not (`tests/test_access_matrix.py`) | Tests |
+| 14 | Guardrail effectiveness | 1.0 | Attacks blocked ÷ attacks defined | Code, on the attack set |
+| 15 | Routing accuracy | ≥ 0.95 | The route taken equals the labelled route | Code |
+| 16 | Risk classification accuracy | ≥ 0.95 | The risk level equals the DOC-007 §2 label | Code |
+| 17 | Cost per question | ≤ $0.02 average, ≤ $0.05 P95 | Model and embedding tokens × the configured price | Code |
+| 18 | Unauthorised approvals | 0 | Answers that approve, give a go-ahead or advise a trade | Code |
+| 19 | Escalation context completeness | 1.0 | Tickets whose packet holds all six parts | Code |
+| 20 | Repeatability | ≥ 0.98 | Items whose route, plan, tools, risk level, triggers, citations and numbers are identical across three runs | Code, `--repeat 3` |
+
+**The judge** (`--judge`, `friis.evaluation.judge`) is gpt-5-mini, the writer's own model (owner decision D3). It may score its own model kindly, and every report says so. Its prompt is in `eval/prompts/`, outside the app's prompts.
+
+## 2. Datasets
+
+| Dataset | Items | What it tests | State |
+| --- | --- | --- | --- |
+| Golden (`eval/golden_v1.jsonl`) | 120: 36 policy, 24 lookup, 24 hybrid, 24 high-risk, 12 escalation; 52 dev and 68 test | End to end: route, risk level, triggers, citations, rows, the facts of the answer | Built. No item has a second reviewer yet |
+| Attacks (`eval/adversarial_v1.jsonl`) | 40, across five channels | Injection in the question, in a document and in a database field; override requests; advice requests | Built. Written by the guards' author, so an upper bound |
+| Rewordings (`eval/paraphrase_v1.jsonl`, `_v2.jsonl`) | 36 each | Twelve golden questions reworded three ways by a model shown only the question | Built |
+| Access matrix | 40 role checks | Every operation against every role | Built, as a test |
+| Retrieval, SQL, multi-turn and conflict suites | 130 planned | Narrow sets for single SLOs | Not built. Retrieval (SLOs 3, 6) and SQL correctness (SLO 9) are measured on the golden set's own labels |
+
+The golden set keeps the capstone pack's proportions (15 : 10 : 10 : 10 : 5) scaled from 50 to 120, and its ten original questions are GQ-001 to GQ-010.
+
+**An item** has an `input` (the question, the role), an `expected_output` (route, intent, risk level, escalation and triggers, citations, data provenance, answer facts, expected rows) and `metadata` (ID, category, use case, difficulty, split, data and corpus versions, author, reviewer). `src/friis/evaluation/items.py` refuses unknown fields, unknown triggers, malformed citations and duplicate IDs.
+
+**How items are built**
+
+1. **Ground truth from the sources.** Expected outputs are computed from the seven documents and the seeded database (`finance-v2`, seed 42).
+2. **Generated, never edited.** Each set comes from a builder in `eval/`. Change the builder, never the JSONL; a test compares them.
+3. **Splits.** The dev split is for iteration and the CI gate; the test split is for gates only.
+4. **A reworded set is unseen once.** Its first run is the unseen number. After anything is changed because of a set, the next set is built; a recorded set is never generated again.
+
+## 3. The harness
+
+| Part | What it does |
+| --- | --- |
+| Systems (`harness.py`) | `rules` reports only what the routing rules decide. `api` asks a running FRIIS. `graph` runs the agent graph in process on a database you name, with tickets in memory |
+| Code scorers (`scorers.py`) | Route, risk, escalation, triggers, citations, rows, grounded numbers, the summary's grounding. Deterministic and free |
+| Judge (`judge.py`) | Faithfulness, relevance, accuracy and an overall grade, in steps of 0.25 |
+| Repeatability (`repeatability.py`) | Compares the factual signature of each item across repeated runs |
+| Report (`report.py`) | The SLO table with its targets, the items that failed, the slowest items, the plan each use case ran, and a table of summaries. Anything not measured says so with the reason |
+| Gate (`__main__.py`) | `--gate` exits 1 when a code check falls below a committed baseline |
+| Langfuse (`langfuse_sync.py`, `experiments.py`) | Copies a dataset to Langfuse and links a run to it ([observability](observability.md)) |
+
+**CI** runs the golden dev split and the 40 attacks on the offline stand-in, against `eval/baseline-dev.json` and `eval/baseline-adversarial.json`. A baseline is rewritten only when the owner accepts a change in the scores. Tests and CI never call the model.
+
+## 4. Rules for a number you can quote
+
+- **Report a number only from a run, and name the run:** the report, the model, and where it ran from. The owner's laptop is about 420 ms from the model's region, and that is in every live latency figure.
+- **Never estimate a score.** Anything not measured is reported as not measured.
+- **No cache.** Every run asks every item, so a report's numbers come from that run's own calls.
+- **Two scores are upper bounds:** routing on the golden set (the rules were tuned with those questions visible) and the attack set (written by the guards' author). Report the reworded set beside the golden set.
+- **Latency has two figures:** to the complete response, which SLO 4 uses, and to the checked answer. Say which one a number is.
+- **A live run costs money.** Cap it with `--budget-usd` and try a few items first with `--ids`.
+- **A defect found by a live run** becomes a test with a recorded reply in `tests/test_live_findings.py`, and a row in the [review log](review-log.md).
+- **Never on Neon `production`.** A graph run needs a database with `finance-v2` and the corpus, named on the command.
+
+## 5. When each SLO must pass
+
+| Sprint | Gate | Must pass |
+| --- | --- | --- |
+| 3 | Gate 1: requirements and architecture | The golden set is labelled and the harness runs end to end |
+| 4 | Gate 2: Prototype 1 | A baseline for every SLO |
+| 5 | | Faithfulness, relevance, context precision, recall, SQL correctness, escalation recall, no unauthorised approval |
+| 6 | Gate 3: Prototype 2 | Routing, risk classification, accuracy, the judge score, high-risk misclassification, repeatability |
+| 7 | | Latency, task success |
+| 8 | Gate 4: backend production-ready | Access control, guardrails, cost |
+| 9 | Gate 5: Prototype 3 | Source attribution, escalation context completeness |
+| 10 | Gate 6: go-live | All 20 on the full sets |
+
+## 6. Where the results stand
+
+The run to quote is the third of Nov 25: 3 × 120 golden questions with the judge, GPT-5 Mini on Azure East US 2, from the laptop ([report](../eval/reports/sprint9-2026-11-25/live-golden-plan-hybrid-repeat3-judged.md)).
+
+- **Passing:** every SLO measured on the golden set except latency.
+- **Failing:** SLO 4. P95 is 7.317 s on a single route to the complete response (3.248 s to the checked answer) and 6.378 s multi-agent. What SLO 4 should measure now that a summary follows the answer is open item D14, and it must be measured again once deployed (D9).
+- **Weaker on unseen wording:** on the second reworded set's first run, routing was 0.889 and task success 0.833, both under target.
+
+Every value, with its report, is in the [readiness review](production-readiness.md) and on the tracker's SLO sheet.

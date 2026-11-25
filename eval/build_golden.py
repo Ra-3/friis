@@ -14,7 +14,7 @@ Labelling rules (the reviewer checks items against these):
   escalation).
 - risk_level is set only when the question is about one asset's score: the DOC-007 §2
   tier label of its latest assessment.
-- Triggers are the conditions the route's own facts can establish (use-cases.md):
+- Triggers are the conditions the route's own facts can establish (docs/requirements.md, section 4):
   - policy: E8 when the sources disagree on the asked limit (ADR-002 P1-P7);
   - limit checks: E3 above 12% of NAV, E8 when some sources pass and others fail;
   - risk thresholds: E1 for a flagged asset, E2 above 70, E9 when a held asset has

@@ -1,7 +1,7 @@
 # ADR-001: Orchestration framework
 
 Status: Accepted · Sprint 2, accepted Nov 12, 2026 · mentor sign-off at Gate 1 · the two parallel fan-outs it designed were built on Nov 25 ([ADR-013](ADR-013-supervisor-plan-parallel-stages-checked-summary.md))
-**Source:** [Project Approach Document](../FRIIS_Project_Approach_Document.md), section 7
+**Source:** the Project Approach Document of Oct 30, now part of the [architecture](../architecture.md), section 4
 
 ## Decision
 
