@@ -20,8 +20,10 @@ a field that gives orders is withheld, and the question goes to a person (E9). A
 draft that A8 rejects twice is never released; the reviewer sees it in the ticket.
 
 Only four steps may call the LLM: A2 classifies, A3 rewrites a weak query once, A4
-picks a template when no rule fits, and A1 drafts. Each has a fallback without the
-model, so FRIIS runs end to end on the offline stand-in. Every tool call goes
+picks a template when no rule fits, and A1 drafts. A2 asks the model on every question
+(`classify_with_model: always`); nothing a model or a search returns is kept for the
+next question. Each step has a fallback without the model, so FRIIS runs end to end
+on the offline stand-in. Every tool call goes
 through `call_tool` (timeout, one retry, a recorded outcome). A node that cannot get
 what it needs adds it to `missing`, and missing data escalates (E9): the graph fails
 closed. Nodes also return the progress events (services/events.py) the service
@@ -53,10 +55,10 @@ from friis.guardrails.input import REFUSALS, guard_input, override_paraphrase
 from friis.guardrails.numbers import ungrounded_numbers
 from friis.guardrails.output import unauthorised_wording
 from friis.llm.client import OFFLINE, LLMClient, LLMReply, LLMUnavailable, classify_offline
-from friis.llm.usage import BudgetExceeded, Usage
+from friis.llm.usage import BudgetExceeded, Usage, using
 from friis.memory import ThreadMemory, window
 from friis.observability.metrics import Metrics
-from friis.observability.tracing import Tracer, trace_content
+from friis.observability.tracing import Tracer, trace_content, trace_labels, trace_scores
 from friis.orchestration import analytics
 from friis.orchestration.analytics import Findings, TemplateCall
 from friis.orchestration.compose import (
@@ -99,6 +101,7 @@ INTENTS = {*analytics.INTENT_USE_CASE, "limit_compliance_check"}
 DATA_ROUTES = {Route.SQL, Route.HYBRID, Route.MULTI_AGENT}
 DOCUMENT_ROUTES = {Route.RAG, Route.HYBRID, Route.MULTI_AGENT}
 WARMUP_QUERY = "investment approval thresholds"  # any policy text; its result is unused
+WARMUP_RETRY_S = 10.0  # between tries while the vector database wakes
 RULE_INTENT = {  # routing rule -> the intent of the use case it stands for
     "limit_check": "limit_compliance_check",
     "explicit_lookup": "structured_lookup",
@@ -139,6 +142,7 @@ class GraphState(TypedDict, total=False):
     thread_id: str | None
     usage: Usage
     decision: RouteDecision
+    model_route: Route | None  # GPT-5 Mini's own label; None when it was not asked or failed
     route: Route
     intent: str
     case: str  # the use case, UC-01 to UC-10
@@ -188,11 +192,19 @@ class LazyRetriever:
         self._pool = pool
         self._retriever: HybridRetriever | None = None
         self._lock = asyncio.Lock()
+        self._store = ""  # the vector store's name, once it has answered
+        self._problem = "not built yet"  # why there is no index, for /ready
+        self._may_recover = True  # False when waiting cannot help (nothing was ingested)
 
     @property
     def ready(self) -> bool:
         """True once the index is built; the API builds it at startup (Task 29)."""
         return self._retriever is not None
+
+    @property
+    def status(self) -> str:
+        """For /ready: "ready (astra-db)", or why document search cannot answer yet."""
+        return f"ready ({self._store})" if self.ready else f"not ready: {self._problem}"
 
     async def get(self) -> HybridRetriever | None:
         if self._retriever is not None:
@@ -206,23 +218,43 @@ class LazyRetriever:
                     if isinstance(store, InMemoryVectorStore):
                         if not await build_index(self._pool, store, embedder):
                             log.warning("no document chunks: run python -m friis.retrieval ingest")
+                            self._problem = "no document chunks (run the ingest)"
+                            self._may_recover = False
                             return None
                 except (psycopg.Error, httpx.HTTPError, VectorStoreUnavailable) as exc:
                     # The database, the vector store or the embedding service did not
                     # answer: say so, and try again on the next question. Questions that
                     # need the documents go to a person meanwhile (E9); none crashes.
-                    log.warning("retrieval index not built: %s", type(exc).__name__)
+                    log.warning("retrieval index not built: %s", exc or type(exc).__name__)
+                    self._problem = f"{type(exc).__name__} (it may be waking; FRIIS retries)"
                     return None
+                self._store = store.name
                 self._retriever = HybridRetriever(self._pool, store, embedder)
         return self._retriever
 
-    async def warm(self, timeout_s: float = 30.0) -> HybridRetriever | None:
+    async def warm(self, timeout_s: float = 30.0, wait_s: float = 0.0) -> HybridRetriever | None:
         """Build the index, then run one search before any question is timed.
 
         The first search opens the connections to the vector store and the embedding
         service. On the Nov 20 live run that took longer than A3's 5 s limit, so the
         first questions escalated with E9 (review log F40). None if either fails.
+
+        `wait_s` keeps trying that long. Astra DB's free plan hibernates a database left
+        idle; its first requests then fail for about a minute ("no coordinators found",
+        then "not enough nodes"). On Nov 24 that sent every document question to a
+        person until it woke (review log F43), so the API and an evaluation wait here.
         """
+        loop = asyncio.get_running_loop()
+        give_up = loop.time() + wait_s
+        while True:
+            retriever = await self._warm_once(timeout_s)
+            waited_out = loop.time() + WARMUP_RETRY_S > give_up
+            if retriever is not None or waited_out or not self._may_recover:
+                return retriever
+            log.warning("document search is not ready (%s); trying again", self._problem)
+            await asyncio.sleep(WARMUP_RETRY_S)
+
+    async def _warm_once(self, timeout_s: float) -> HybridRetriever | None:
         retriever = await self.get()
         if retriever is None:
             return None
@@ -230,6 +262,8 @@ class LazyRetriever:
             await asyncio.wait_for(retriever.search(WARMUP_QUERY, 1), timeout_s)
         except Exception as exc:  # a startup step: the first question tries again
             log.warning("warm-up search failed: %s", type(exc).__name__)
+            self._retriever = None  # not usable yet: /ready and the next try say so
+            self._problem = f"{type(exc).__name__} on the first search (it may be waking)"
             return None
         return retriever
 
@@ -302,6 +336,13 @@ def _jsonable(value: Any) -> Any:
     return json.loads(json.dumps(value, default=str))
 
 
+def _kind(error: str | None) -> str:
+    """How a tool failed, without what it said: "timed out after 5 s", or the error's
+    class. A provider's or a database's own message can name hosts, tables and internals,
+    so it stays in the log and the trace and never reaches the answer (F43)."""
+    return (error or "unknown error").split(":", 1)[0]
+
+
 def _citation(text: str, pages: dict[str, int]) -> Citation | None:
     match = _CITATION.match(text)
     if match is None:
@@ -342,12 +383,16 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
     tiers = {t["tier"]: t["level"] for t in policy["risk_tiers"]["tiers"]}
     reflection_retries = deps.budgets.graph.reflection_retries
 
-    async def _ask(prompt_id: str, agent: str, values: dict[str, str], usage: Usage) -> LLMReply:
+    async def _ask(
+        prompt_id: str, agent: str, values: dict[str, str], usage: Usage, retry: bool = True
+    ) -> LLMReply:
         """One short router call (classify, rewrite, pick a template), within its time
         limit. An error or a timeout gets the one retry the budget allows
         (step_retries_on_error); the offline stand-in fails the same way twice, so it
-        is asked once. The writer is not retried: it has the extractive draft."""
-        attempts = 1 if deps.llm.model == OFFLINE else 1 + deps.budgets.graph.step_retries_on_error
+        is asked once. So is a call whose answer the run does not depend on
+        (`retry=False`). The writer is not retried: it has the extractive draft."""
+        once = deps.llm.model == OFFLINE or not retry
+        attempts = 1 if once else 1 + deps.budgets.graph.step_retries_on_error
         for attempt in range(1, attempts + 1):
             try:
                 return await asyncio.wait_for(
@@ -376,6 +421,8 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         if deps.metrics is not None:
             deps.metrics.guardrail_blocks.labels(blocked.reason).inc()
         log.warning("input guardrail refused a question: %s (%s)", blocked.reason, blocked.rule)
+        trace_labels(tags=["route:refused", f"guardrail:{blocked.reason}"])
+        trace_scores(escalated=0.0)
         answer, cited = REFUSALS[blocked.reason]
         response = QueryResponse(
             answer=answer,
@@ -409,17 +456,18 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             model_route: Route | None = None
             intent: str | None = None
             # The route is settled when a routing rule names one and the keyword
-            # classifier names the same one: asking the model would cost 2-3 s to
-            # confirm it (Task 29). It is asked when they disagree or no rule matches.
+            # classifier names the same one. A settled route stands whatever the model
+            # says: live runs gave the same question different labels (review log F35).
             keywords = classify_offline(question)
             floor = decide_route(question, None)
-            settled = (
-                deps.budgets.graph.classify_with_model == "when_rules_do_not_settle"
-                and floor.decided_by == "rule_floor"
-                and keywords["route"] == floor.route
-            )
+            settled = floor.decided_by == "rule_floor" and keywords["route"] == floor.route
+            # "always": GPT-5 Mini labels every question, so each one makes a live call
+            # and its label is on the trace beside the rules'. The label decides the
+            # route when the rules do not settle it. "when_rules_do_not_settle" skips
+            # the call for a settled route (1-2 s faster).
+            ask = deps.budgets.graph.classify_with_model == "always" or not settled
             # An override decides with no LLM call, in the rule's words or in others.
-            if not any(rule.final for rule in rules) and reworded is None and not settled:
+            if not any(rule.final for rule in rules) and reworded is None and ask:
                 try:
                     reply = await _ask(
                         "a2_intent_classifier",
@@ -430,6 +478,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                             "rule_hints": ", ".join(r.name for r in rules) or "none",
                         },
                         usage,
+                        retry=not settled,  # a settled route does not wait for a retry
                     )
                     model_route = Route(reply.data["route"])
                     if model_route not in STRICTNESS:  # "refused" is the guard's, not A2's
@@ -478,19 +527,25 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 "use_case": case,
                 "decided_by": decision.decided_by,
                 "rules": decision.rules,
+                # The model's own label, and whether it matches the route taken.
+                "model_route": model_route.value if model_route else None,
+                "model_agreed": model_route == route if model_route else None,
             }
             span.content["output"] = {
                 "route": route.value,
                 "intent": intent,
                 "use_case": case,
                 "decided_by": decision.decided_by,
+                "model_route": model_route.value if model_route else None,
                 "rules": decision.rules,
                 "entities": _jsonable(vars(entities)) if hasattr(entities, "__dict__") else None,
                 "conflicts": [c["id"] for c in conflicts],
             }
         decided_by = "rule" if decision.decided_by == "rule_floor" else decision.decided_by
+        trace_labels(tags=[f"route:{route.value}", case, f"decided_by:{decided_by}"])
         return {
             "decision": decision,
+            "model_route": model_route,
             "route": route,
             "intent": intent,
             "case": case,
@@ -520,7 +575,8 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
     async def retrieve(state: GraphState) -> dict[str, Any]:
         question, route = state["question"], state["route"]
         missing: list[str] = []
-        with deps.tracer.span("graph.retrieve") as span:
+        # using(): the embedding requests these searches make are costed to this question.
+        with deps.tracer.span("graph.retrieve") as span, using(state["usage"]):
             span.content["input"] = {"question": question, "route": route.value}
             span.content["output"] = []  # replaced by the clauses found
             retriever = await deps.get_retriever()
@@ -543,7 +599,8 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             evidence = list(found.value or [])
             grade = _grade(evidence) if found.ok else "incorrect"
             if not found.ok:
-                missing.append(f"hybrid_search failed ({found.error})")
+                log.warning("hybrid_search failed: %s", found.error)
+                missing.append(f"the policy documents could not be searched ({_kind(found.error)})")
             elif grade == "incorrect" and route == Route.RAG:
                 rewritten = await _rewrite(question, plan.search_text, state["usage"])
                 if rewritten:
@@ -673,7 +730,8 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                         DataProvenance(tool="sql_query", table=outcome.value.table, params=params)
                     )
                 else:
-                    missing.append(f"{call.template} failed ({outcome.error})")
+                    log.warning("%s failed: %s", call.template, outcome.error)
+                    missing.append(f"{call.template} failed ({_kind(outcome.error)})")
             rows, masked = screen_rows(rows)
             if masked:  # a field that gives orders: masked, and a person looks (E9)
                 missing.append(
@@ -728,7 +786,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
     async def comply(state: GraphState) -> dict[str, Any]:
         findings = state.get("findings") or Findings()
         evidence = list(state.get("evidence", []))
-        with deps.tracer.span("graph.comply") as span:
+        with deps.tracer.span("graph.comply") as span, using(state["usage"]):
             span.content["input"] = {
                 "use_case": state["case"],
                 "rows": {t: len(r) for t, r in state.get("rows", {}).items()},
@@ -1098,6 +1156,12 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             ),
         )
         trace_content(output=response.model_dump(mode="json"))  # the answer, on the trace
+        trace_labels(tags=["escalated"] if hits else [])
+        trace_scores(
+            confidence=state["confidence"],
+            verified=float(state.get("verdict") == "pass"),  # A8 passed the draft
+            escalated=float(bool(hits)),
+        )
         return {"response": response, "trace": ["respond"]}
 
     def after_guard(state: GraphState) -> str:

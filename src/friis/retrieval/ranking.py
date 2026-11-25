@@ -1,11 +1,11 @@
-"""Deterministic ranking for hybrid search: fusion, diversity, small-to-big, grading.
+"""Deterministic ranking for hybrid search: fusion, one hit per section, small-to-big, grading.
 
 Every function breaks ties on the chunk ID, so the same inputs always produce the
 same order (SLO 20, repeatability).
 """
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import Literal
 
 RRF_K = 60
@@ -25,33 +25,38 @@ def reciprocal_rank_fusion(
     return sorted(fused, key=lambda item: (-item[1], item[0]))
 
 
-def _mmr_score(
-    item: tuple[str, float],
-    selected: Sequence[str],
-    similarity: Callable[[str, str], float],
-    diversity: float,
-) -> float:
-    redundancy = max((similarity(item[0], s) for s in selected), default=0.0)
-    return round((1 - diversity) * item[1] - diversity * redundancy, 10)
+def section_of(chunk_id: str) -> str:
+    """The section a chunk belongs to: "FRIIS-DOC-002:4:row:3" is in "FRIIS-DOC-002:4".
+
+    Ingestion names every chunk after its document and section (retrieval/ingest.py).
+    """
+    return ":".join(chunk_id.split(":")[:2])
 
 
-def mmr_select(
-    candidates: Sequence[tuple[str, float]],
-    similarity: Callable[[str, str], float],
-    k: int,
-    diversity: float = 0.3,
-) -> list[str]:
-    """Maximal marginal relevance: keep relevant chunks and skip near-duplicates."""
-    remaining = list(candidates)
-    selected: list[str] = []
-    while remaining and len(selected) < k:
-        best = min(
-            remaining,
-            key=lambda item: (-_mmr_score(item, selected, similarity, diversity), item[0]),
-        )
-        selected.append(best[0])
-        remaining.remove(best)
-    return selected
+def best_per_section(candidates: Sequence[tuple[str, float]], k: int) -> list[str]:
+    """The best-ranked chunk of each section, for the `k` best sections.
+
+    The rows of one table are near-duplicates, so the five best chunks were often five
+    rows of one table and a second source never showed. One hit per section keeps a
+    place for each source, and loses nothing: a hit arrives with every row of its
+    section, and `attach_rows` quotes the ones the question points at.
+
+    It replaces MMR (Nov 24, review log F44). MMR weighed a fused score of about 0.02
+    against a similarity of up to 1, so after the first hit it picked the chunk least
+    like the ones chosen, not the next most relevant. On the 84 golden questions that
+    search the documents, the labelled sections found among the five hits went from
+    0.53 to 0.77. It also needs no vector back from the store.
+    """
+    ranked = sorted(candidates, key=lambda item: (-item[1], item[0]))  # ties: by chunk ID
+    chosen: list[str] = []
+    seen: set[str] = set()
+    for chunk_id, _ in ranked:
+        if len(chosen) == k:
+            break
+        if section_of(chunk_id) not in seen:
+            seen.add(section_of(chunk_id))
+            chosen.append(chunk_id)
+    return chosen
 
 
 def expand_to_parents(chunk_ids: Sequence[str], parent_of: Mapping[str, str | None]) -> list[str]:

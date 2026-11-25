@@ -9,7 +9,7 @@ import { AskView, EXAMPLES } from "./AskView";
 
 function fakeApi(overrides: Partial<Api> = {}): Api {
   return {
-    ask: vi.fn(async () => failClosed()),
+    ask: vi.fn(async () => ({ response: failClosed(), requestId: "req-9" })),
     listTickets: vi.fn(async () => []),
     decide: vi.fn(),
     triggers: vi.fn(async () => []),
@@ -63,7 +63,7 @@ describe("AskView", () => {
         ];
         steps.forEach((step) => onEvent?.(step));
         await new Promise<void>((resolve) => (finish = resolve));
-        return failClosed();
+        return { response: failClosed(), requestId: "req-9" };
       }),
     });
     const user = userEvent.setup();
@@ -77,6 +77,11 @@ describe("AskView", () => {
     finish?.();
     expect(await screen.findByText("With a person")).toBeInTheDocument();
     expect(screen.queryByText("Working…")).not.toBeInTheDocument();
+    // The routing slip stays with the answer: who did each step, and the ID to quote.
+    const slip = screen.getByRole("list", { name: "How FRIIS got here" });
+    expect(slip).toHaveTextContent("A2Reading: policy documents and portfolio data (a routing rule decided)");
+    expect(slip).toHaveTextContent("A35 policy clauses found");
+    expect(screen.getByText("req-9")).toBeInTheDocument();
   });
 
   it("explains a failure and gives the request ID to quote", async () => {

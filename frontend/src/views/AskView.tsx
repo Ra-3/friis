@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { type Api, ApiProblem } from "../api/client";
 import type { QueryEvent, QueryResponse, Role, TriggerRule } from "../api/types";
 import { AnswerSheet, stateOf } from "../components/AnswerSheet";
-import { ProgressTrail } from "../components/ProgressTrail";
+import { RunSlip } from "../components/RunSlip";
 
 export const EXAMPLES = [
   "What is the maximum drawdown allowed for a Medium-risk portfolio?",
@@ -15,6 +15,8 @@ export const EXAMPLES = [
 interface Exchange {
   question: string;
   response: QueryResponse;
+  events: QueryEvent[]; // the run's steps: the routing slip stays with its answer
+  requestId: string | null;
 }
 
 function newThread(): string {
@@ -43,11 +45,17 @@ export function AskView({ api, role }: { api: Api; role: Role }) {
     setRunning(true);
     setProblem(null);
     setEvents([]);
+    const heard: QueryEvent[] = [];
     try {
-      const response = await api.ask({ question: asked, thread_id: thread.current }, role, (step) =>
-        setEvents((heard) => [...heard, step]),
+      const { response, requestId } = await api.ask(
+        { question: asked, thread_id: thread.current },
+        role,
+        (step) => {
+          heard.push(step);
+          setEvents([...heard]);
+        },
       );
-      setExchanges((earlier) => [{ question: asked, response }, ...earlier]);
+      setExchanges((earlier) => [{ question: asked, response, events: heard, requestId }, ...earlier]);
       setQuestion("");
     } catch (caught) {
       setProblem(caught instanceof ApiProblem ? caught : new ApiProblem("Something went wrong", null));
@@ -100,7 +108,9 @@ export function AskView({ api, role }: { api: Api; role: Role }) {
       )}
 
       {(running || (problem !== null && events.length > 0)) && (
-        <ProgressTrail events={events} running={running} />
+        <section className="running" aria-label="This question's run">
+          <RunSlip events={events} running={running} />
+        </section>
       )}
 
       {problem && (
@@ -112,7 +122,15 @@ export function AskView({ api, role }: { api: Api; role: Role }) {
         </div>
       )}
 
-      {latest && <AnswerSheet question={latest.question} response={latest.response} triggers={triggers} />}
+      {latest && (
+        <AnswerSheet
+          question={latest.question}
+          response={latest.response}
+          triggers={triggers}
+          events={latest.events}
+          requestId={latest.requestId}
+        />
+      )}
 
       {earlier.length > 0 && (
         <section className="earlier" aria-label="Earlier in this conversation">

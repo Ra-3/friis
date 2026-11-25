@@ -3,6 +3,18 @@ import { useEffect, useState } from "react";
 import { type Api, ApiProblem } from "../api/client";
 import type { ReadinessStatus, VersionInfo } from "../api/types";
 
+/** What each readiness check is, in a reader's words. */
+const CHECKS: Record<string, string> = {
+  policy_limits: "Policy limits file",
+  agent_budgets: "Agent budgets file",
+  prompts: "Prompt files",
+  glossary: "Glossary file",
+  database: "Database",
+  database_in_use: "Database in use",
+  search_index: "Document search",
+  tracing: "Traces go to",
+};
+
 /** Whether the service this page talks to is up, and which one it is. */
 export function StatusView({ api, apiUrl }: { api: Api; apiUrl: string }) {
   const [readiness, setReadiness] = useState<ReadinessStatus | null>(null);
@@ -46,7 +58,7 @@ export function StatusView({ api, apiUrl }: { api: Api; apiUrl: string }) {
             <tbody>
               {Object.entries(readiness.checks).map(([name, result]) => (
                 <tr key={name}>
-                  <th scope="row">{name.replaceAll("_", " ")}</th>
+                  <th scope="row">{CHECKS[name] ?? name.replaceAll("_", " ")}</th>
                   <td>{result}</td>
                 </tr>
               ))}

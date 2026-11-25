@@ -22,24 +22,6 @@ def _to_be_completed(what: str, step: str) -> NoReturn:
 
 
 @router.post(
-    "/auth/token",
-    operation_id="issueToken",
-    # 501 is the only answer, so it is the documented status (no 200 that never happens).
-    status_code=501,
-    response_model=None,
-    response_description="Not Implemented",
-    summary="To be completed (step 6): log in and get a JWT",
-    description=(
-        "Will exchange a username and password for a short-lived JWT carrying the "
-        "caller's role, replacing the `X-FRIIS-Role` header (closes CR-06). Until then, "
-        "choose a role with **Authorize**."
-    ),
-)
-def issue_token() -> None:
-    _to_be_completed("Login", "step 6 (users and JWT login)")
-
-
-@router.post(
     "/ingestions",
     operation_id="startIngestion",
     # 501 is the only answer, so it is the documented status (no 200 that never happens).

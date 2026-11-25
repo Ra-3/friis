@@ -1,5 +1,5 @@
-"""Request context for every HTTP request: a request ID, the response time, and the
-fail-closed 500 for any unhandled error, all in one place.
+"""Request context for every HTTP request: a request ID, the response time, a
+no-store cache header, and the fail-closed 500 for any unhandled error, all in one place.
 
 Pure ASGI middleware rather than Starlette's BaseHTTPMiddleware: it sees every
 response, including a 500 (CR-03), and passes streaming bodies (SSE, step 4)
@@ -22,6 +22,10 @@ from friis.observability.tracing import Tracer, current_request_id
 
 REQUEST_ID_HEADER = "X-Request-ID"
 RESPONSE_TIME_HEADER = "X-Response-Time-ms"
+CACHE_HEADER = "Cache-Control"
+# Polled by an orchestrator or a scraper every few seconds. Each is logged and counted
+# like any request, but marked so it is never sent to the trace store as a trace.
+PROBES = {"/health", "/ready", "/metrics", "/docs", "/redoc", "/openapi.json", "/favicon.ico"}
 _SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 log = logging.getLogger("friis.api")
@@ -56,13 +60,18 @@ class RequestContextMiddleware:
                 headers[REQUEST_ID_HEADER] = request_id
                 # Time to the first byte: for a stream the end is not known yet.
                 headers[RESPONSE_TIME_HEADER] = f"{(time.perf_counter() - start) * 1000:.1f}"
+                # No browser or proxy may keep an answer and replay it: every request
+                # runs again (owner decision, Nov 24). A stream sets its own "no-cache".
+                headers.setdefault(CACHE_HEADER, "no-store")
             await send(message)
 
         self.metrics.in_flight.inc()
         request_token = current_request_id.set(request_id)  # logs and spans find it
+        path = scope["path"].removeprefix(scope.get("root_path", ""))
+        marks = {"probe": True} if path in PROBES else {}
         try:
             # The request's root span; its trace ID is the request ID.
-            with self.tracer.span("http", method=scope.get("method")) as span:
+            with self.tracer.span("http", method=scope.get("method"), **marks) as span:
                 try:
                     await self.app(scope, receive, send_with_context)
                 except Exception:

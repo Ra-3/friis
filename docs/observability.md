@@ -22,6 +22,23 @@ FRIIS sends request steps, tool attempts, model generations and embedding batche
 
 Each field is cut at 20,000 characters. The text never goes to the local JSON log. Turn it off (`FRIIS_TRACE_CONTENT=0`) anywhere the data might be real.
 
+## Find a trace (Nov 24)
+
+Until Nov 24 a trace had no name, user, session or tag, and every `/health` and `/metrics` poll was a trace as well, so a question could not be found among them (review log F47). Now:
+
+| In Langfuse | Holds |
+| --- | --- |
+| Trace name | `question` for the API; `evaluation GQ-024` for an evaluated item |
+| User | The logged-in user's ID (Auth0 subject or FRIIS user), or `role:risk_manager` without login |
+| Session | The conversation (`thread_id`); for an evaluation, the run's name, so one run is one session |
+| Tags | `role:…`, `route:…`, the use case (`UC-01`), `decided_by:rule` or `model`, `escalated`, `guardrail:…` |
+| Scores | `confidence` (A8), `verified` (1 when A8 passed the draft), `escalated`; an evaluation adds `eval.task_success`, `eval.route_match` and the rest |
+| Environment, release | `FRIIS_ENVIRONMENT` (`local`), or `evaluation`; the FRIIS version |
+
+Every question that reaches an agent has at least one generation (A2 asks GPT-5 Mini on every question) and, when it searches the documents, an embedding call. Probes (`/health`, `/ready`, `/metrics`, the docs pages) are logged and counted but not sent. Startup logs `Langfuse is connected: traces go to …`, and `GET /ready` reports `checks.tracing` (`langfuse` or `log only`) and `checks.search_index`.
+
+A plain `python -m friis.evaluation run --system graph` is traced whenever the Langfuse keys are set; `--langfuse-dataset` additionally links the run to the dataset as an experiment.
+
 ## Follow a request
 
 Run with `uv run --env-file .env --extra observability uvicorn friis.api.main:app`. Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL`; startup checks the keys. `./start.sh` installs the observability extra as well. Missing keys or an unavailable observer leave the service running with local JSON traces. Docker Compose preserves the Cloud URL; for the optional self-hosted profile use `http://langfuse-web:3000` inside the API container.
@@ -33,8 +50,8 @@ The trace tree is:
 ```text
 http (or experiment-item-task → evaluation.item)
   graph.guard
-  graph.classify → llm.complete [GENERATION, when needed]
-  graph.retrieve → tool attempt → embedding.batch [EMBEDDING, on cache miss]
+  graph.classify → llm.complete [GENERATION, on every question an agent sees]
+  graph.retrieve → tool attempt → embedding.batch [EMBEDDING, on every search]
   graph.query_data → tool attempts
   graph.assess / graph.comply
   graph.draft [answer_mode=evidence, writer=evidence-renderer-v2]
@@ -65,7 +82,7 @@ uv run --env-file .env --extra observability python -m friis.evaluation run \
   --items eval/golden_v1.jsonl --system graph \
   --database-url "$FRIIS_EVAL_DATABASE_URL" \
   --ids GQ-002,GQ-003,GQ-005,GQ-010,GQ-024 \
-  --no-cache --repeat 3 --concurrency 1 --budget-usd 0.03 \
+  --repeat 3 --concurrency 1 --budget-usd 0.03 \
   --langfuse-dataset friis-golden-v1 --report-name langfuse-demo
 ```
 

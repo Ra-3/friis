@@ -15,8 +15,8 @@
 # The live version of each prompt (CR-10). A new <id>.v<n>.yaml file is checked at
 # startup but not used until its version is pinned here, after the golden set passes.
 prompts:
-  a1_answer_writer: 2
-  a2_intent_classifier: 3
+  a1_answer_writer: 3
+  a2_intent_classifier: 4
   a3_query_rewriter: 1
   a4_template_selector: 1
   a6_compliance_check: 1
@@ -28,10 +28,13 @@ graph:
   max_cost_usd: 0.05           # per query; SLO 17 P95 cap
   reflection_retries: 1        # A1 redrafts once when A8 finds a fixable gap, then escalates
   step_retries_on_error: 1     # one retry on a tool, DB or LLM error, then E9
-  # A2's model call takes 2-3 s. When a routing rule names a route and the keyword
-  # classifier names the same one, the route is settled and the model is not asked;
-  # it is asked when they disagree or no rule matches. "always" asks every time.
-  classify_with_model: when_rules_do_not_settle
+  # "always" (owner decision D11, Nov 24): every question that reaches an agent makes a
+  # live GPT-5 Mini call, so no answer is produced by rules alone, and every evaluation
+  # run exercises the model. Two cases still decide without it, by design: the input
+  # guardrail refuses an injection or an advice request before any agent runs, and an
+  # override request is escalated by rule. "when_rules_do_not_settle" skips the call
+  # when a routing rule and the keyword classifier name the same route (1-2 s faster).
+  classify_with_model: always
   # Render cited clauses and calculated facts in code. Free-form summaries vary
   # their numeric coverage and can truncate at the output cap (live finding F31).
   answer_writer: evidence     # "model" is an experimental, non-repeatable writer

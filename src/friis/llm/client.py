@@ -2,7 +2,8 @@
 
 `complete(prompt, values)` renders a versioned prompt, asks the model for JSON that
 matches the prompt's output schema, records tokens and cost, and returns the parsed
-JSON. Only A2 (classify) and A1 (write) call it in Prototype 1.
+JSON. Every call goes to the model: FRIIS keeps no reply, and asks the service to
+store none either (`store: false`).
 
 `OfflineLLM` answers the classifier prompt with a deterministic keyword classifier
 and has no writer (`can_write` is False), so the graph composes an extractive answer
@@ -67,7 +68,7 @@ _INTENTS: list[tuple[str, str, str]] = [
     ),
     (
         r"\b(regulatory (investigation|scrutiny|red flags)|sanction\w*|restricted[- ]jurisdiction"
-        r"|compliance and legal)\b",
+        r"|compliance\W+(and\W+)?legal|legal\W+(and\W+)?compliance)\b",
         "regulatory_exposure",
         "multi_agent",
     ),
@@ -123,6 +124,25 @@ class OfflineLLM:
         )
 
 
+def instructions(prompt: PromptTemplate) -> str:
+    """What the model is told before the question: the system prompt, the prompt's
+    worked examples (few-shot), and, without a JSON Schema, a description of the reply."""
+    parts = [prompt.system.rstrip()]
+    if prompt.examples:
+        shots = "\n".join(f"Input: {e.input}\nOutput: {e.output}" for e in prompt.examples)
+        parts.append(f"Examples:\n{shots}")
+    if prompt.json_schema is None:
+        parts.append(f"Answer with JSON matching: {json.dumps(prompt.output_schema)}")
+    return "\n\n".join(parts)
+
+
+def reply_format(prompt: PromptTemplate) -> dict[str, Any]:
+    """Strict structured output when the prompt has a JSON Schema, else any JSON object."""
+    if prompt.json_schema is None:
+        return {"type": "json_object"}
+    return {"type": "json_schema", "name": prompt.id, "schema": prompt.json_schema, "strict": True}
+
+
 class OpenAIClient:
     """gpt-5-mini through the Responses API, JSON output, minimal reasoning effort.
 
@@ -163,7 +183,7 @@ class OpenAIClient:
             usage_known=False,
         ) as span:
             span.content["input"] = {
-                "instructions": prompt.system,
+                "instructions": instructions(prompt),
                 "input": prompt.render(**values),
             }
             reply = await self._complete(prompt, values, usage, span.attributes)
@@ -177,18 +197,19 @@ class OpenAIClient:
         usage: Usage,
         attributes: dict[str, Any],
     ) -> LLMReply:
-        schema_hint = json.dumps(prompt.output_schema)
         started = time.perf_counter()
         try:
             response = await self._client.post(
                 "/responses",
                 json={
                     "model": self._send_as,
-                    "instructions": f"{prompt.system}\nAnswer with JSON matching: {schema_hint}",
+                    "instructions": instructions(prompt),
                     "input": prompt.render(**values),
                     "max_output_tokens": prompt.max_output_tokens,
                     "reasoning": {"effort": "minimal"},
-                    "text": {"format": {"type": "json_object"}},
+                    "text": {"format": reply_format(prompt)},
+                    # Nothing is kept: FRIIS reuses no reply, and the service stores none.
+                    "store": False,
                 },
             )
             response.raise_for_status()
@@ -219,12 +240,20 @@ class OpenAIClient:
                     },
                     cost_details={"total": spent},
                 )
+            # "completed", or "incomplete" with a reason: the reply was cut off at the
+            # output limit and its JSON cannot be whole (live finding F31).
+            cut = (body.get("incomplete_details") or {}).get("reason")
+            attributes["finish"] = f"incomplete: {cut}" if cut else body.get("status", "completed")
+            if cut:
+                raise LLMUnavailable(f"{self.model}: reply cut off ({cut})")
             text = "".join(
                 part.get("text", "")
                 for item in body.get("output", [])
                 for part in item.get("content", []) or []
             )
             data = json.loads(text)
+            if not isinstance(data, dict):
+                raise ValueError("the reply is not a JSON object")
         except (httpx.HTTPError, ValueError, KeyError) as exc:
             raise LLMUnavailable(f"{self.model}: {type(exc).__name__}") from None
         latency_ms = (time.perf_counter() - started) * 1000

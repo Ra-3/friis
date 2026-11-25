@@ -13,7 +13,7 @@ Nov 13, 2026 · how FRIIS finds, quotes and checks policy text · Prototype 1 (T
 - **Retrieval (agent A3):**
     - glossary expansion of the question;
     - vector search (top 20) and PostgreSQL full-text search (top 20);
-    - reciprocal rank fusion, then MMR diversity, keeping the top 5;
+    - reciprocal rank fusion, then the best chunk of each section, keeping the top 5 sections (Nov 24; it replaced MMR, review log F44);
     - a corrective grade, with one LLM rewrite if the result is weak and a hand-off to a person (E9) if it is still weak.
 - **Generation and checks.** A1 writes claim-by-claim JSON with sources. A8 checks in code that every number comes from a source and every claim cites something that was actually retrieved.
 - **Stack:**
@@ -131,7 +131,7 @@ Chunks live in PostgreSQL (migration `0003_document_chunks.sql`), which is the s
 ### 4.4 Embeddings and the vector store (ADR-007)
 
 - **What is embedded:** "section title: chunk text". The title acts as a short context header, so a bare table row still says which table it came from.
-- **The model:** `text-embedding-3-small`, 1536 dimensions, called in batches of 100 and cached by the SHA-256 of the text, so an unchanged chunk is never embedded twice. It is used only when `AZURE_OPENAI_*` or `OPENAI_API_KEY` is set; on Azure the request names the deployment.
+- **The model:** `text-embedding-3-small`, 1536 dimensions, called in batches of 50. Nothing is cached (owner decision, Nov 24): every call asks the model, so a question asked twice is embedded twice. It is used only when `AZURE_OPENAI_*` or `OPENAI_API_KEY` is set; on Azure the request names the deployment.
 - **The stand-in until then:** `HashingEmbedder`, a feature-hashing embedder.
     - It hashes words and word pairs into 1536 signed buckets and normalises the vector.
     - It is deterministic, but it knows no meanings, only shared words. Every number measured with it is labelled "stand-in" and treated as a floor.
@@ -151,7 +151,7 @@ flowchart TB
   U --> K["2b · Keyword search, top 20"]
   D --> F["3 · Rank fusion (k = 60)"]
   K --> F
-  F --> M["4 · MMR diversity: top 5"]
+  F --> M["4 · One hit per section: top 5"]
   M --> P["5 · Fetch the rows and<br/>their parent sections"]
   P --> G{"6 · Grade"}
   G -->|"correct or ambiguous"| OUT["Evidence to A1"]
@@ -164,7 +164,7 @@ flowchart TB
     - **Dense:** the search text's vector against the vector store, top 20 by cosine similarity.
     - **Keyword:** PostgreSQL full-text search, top 20, ranked by `ts_rank_cd`. `plainto_tsquery` stems the words and drops stop words, and its ANDs are turned into ORs, because a question rarely shares every word with the clause that answers it.
 3. **Reciprocal rank fusion.** Each chunk scores Σ 1 / (60 + rank) across the two lists. No score scales need tuning, and a chunk both searches found rises to the top.
-4. **MMR diversity.** Maximal marginal relevance (diversity 0.3) picks 5 chunks, trading relevance against similarity to the chunks already chosen. Near-duplicate rows of one table therefore don't fill all five places.
+4. **One hit per section** (Nov 24, replacing MMR). The fused ranking is read from the top, keeping the best chunk of each section until five sections are chosen (`best_per_section`). The rows of one table are near-duplicates, so without this five hits were often five rows of one table. Nothing is lost: each hit arrives with every row of its section, and the rows the question points at are quoted with it. MMR (diversity 0.3) was meant to do the same, but it weighed a fused score of about 0.02 against a similarity of up to 1, so after the first hit it chose the chunk least like those chosen. On the 84 golden questions that search the documents, the labelled sections among the five hits went from 0.53 to 0.77 (review log F44).
 5. **Rows and parents.** One SQL query fetches the 5 chunks and their parent sections' text.
 6. **Corrective grade.** There is no reranker yet, so the signal is agreement. A chunk that both searches found counts as strong:
     - two or more strong chunks grade "correct";
@@ -244,8 +244,8 @@ Every step before generation is code, with fixed tie-breaks:
 - full-text results are ordered by rank, then chunk ID;
 - the vector store sorts by similarity, then chunk ID;
 - fusion scores are rounded to 10 places and tied on chunk ID;
-- MMR ties on chunk ID;
-- the stand-in embedder hashes, and the real model's vectors are cached.
+- equal fused scores are taken in chunk-ID order;
+- the stand-in embedder hashes, and the real model returns the same vector for the same text (no vector is kept).
 
 The same question on the same corpus version therefore retrieves the same chunks in the same order. Only the wording of a gpt-5-mini answer can vary (ADR-004), and A8's checks hold on every run. SLO 20 (repeatability, at least 98%) measures this once the LLM runs.
 
@@ -279,7 +279,7 @@ Against Neon, each SQL round trip adds about 175 ms on a normal day. A search ma
 | Astra DB as the vector database | Code written (`AstraVectorStore`). Not connected yet: no token, and two defects block it (G2, G3). |
 | text-embedding-3-small | Code written (`OpenAIEmbedder`). Waits for the OpenAI key. |
 | A defined ingestion strategy | Table-first, structure-aware chunking with parent links (§4) |
-| A defined retrieval strategy | Hybrid search, rank fusion, MMR, a corrective grade (§5) |
+| A defined retrieval strategy | Hybrid search, rank fusion, one hit per section, a corrective grade (§5) |
 | Factual, deterministic outputs | Citations from metadata, numbers checked in code, fixed tie-breaks (§7, §8) |
 | Patterns | Hybrid, corrective and agentic RAG are built. Self-RAG is partial: A8's code checks are built, and the rubric prompt isn't called yet. Graph RAG is partial: the conflict register exists, and the rule graph is planned. |
 
@@ -316,7 +316,7 @@ Found while writing this document. The owner decides on each and makes the fixes
 | `src/friis/retrieval/embeddings.py` | `OpenAIEmbedder` (text-embedding-3-small) and the `HashingEmbedder` stand-in |
 | `src/friis/retrieval/vector_store.py` | `AstraVectorStore` and `InMemoryVectorStore` behind one interface |
 | `src/friis/retrieval/search.py` | Storing chunks, building the index, `HybridRetriever` (dense, keyword, search, sections) |
-| `src/friis/retrieval/ranking.py` | Rank fusion, MMR, grading |
+| `src/friis/retrieval/ranking.py` | Rank fusion, one hit per section, grading |
 | `src/friis/retrieval/query.py` | Glossary expansion and the query plan |
 | `src/friis/retrieval/__main__.py` | `ingest` and `validate` |
 | `src/friis/orchestration/graph.py` | A3's `retrieve` node (grade, rewrite, conflicts) and A8's `verify` node |

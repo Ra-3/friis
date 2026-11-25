@@ -1,4 +1,4 @@
-"""Fact repeatability across uncached executions; this is not a semantic judge."""
+"""Fact repeatability across separate executions; this is not a semantic judge."""
 
 from typing import Any
 
@@ -21,16 +21,16 @@ def signature(obs: Observation) -> dict[str, Any]:
 
 
 def compare(runs: list[list[ItemResult]], system: str) -> dict[str, Any]:
-    """A failed, missing or cached repetition cannot establish repeatability."""
+    """A failed or missing repetition cannot establish repeatability."""
     if len(runs) < 3:
-        raise ValueError("repeatability needs at least three uncached runs")
+        raise ValueError("repeatability needs at least three runs")
     groups = [{r.item.metadata.id: r for r in run if r.item.scored} for run in runs]
     ids = sorted(set().union(*(g.keys() for g in groups)))
     unstable, incomplete, changed_answers = [], [], []
     differences = {}
     for item_id in ids:
         results = [g.get(item_id) for g in groups]
-        if any(r is None or r.cached or r.observation.error for r in results):
+        if any(r is None or r.observation.error for r in results):
             incomplete.append(item_id)
             continue
         facts = [signature(r.observation) for r in results if r is not None]

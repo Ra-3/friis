@@ -31,6 +31,9 @@ The API reads everything from environment variables. Values marked *secret* come
 | --- | --- | --- |
 | `FRIIS_DATABASE_URL` | *secret*: the PostgreSQL URL | Neon: the **direct** URL; its pooled URL rejects `statement_timeout` (AGENTS.md) |
 | `FRIIS_TICKET_STORE` | `postgres` | `memory` loses every ticket at a restart |
+| `FRIIS_AUTH_MODE` | `auth0` | Login (Task 43): users log in at Auth0, and the role comes from its signed token. `jwt` is FRIIS's own login. `header` lets any caller choose a role: development only |
+| `FRIIS_AUTH0_DOMAIN`, `FRIIS_AUTH0_AUDIENCE`, `FRIIS_AUTH0_CLIENT_ID` | The tenant's host, this API's identifier, the web client's application ID | Not secrets. The service refuses to start in Auth0 mode without all three (see "Login with Auth0") |
+| `FRIIS_JWT_SECRET` | *secret*: 32+ random characters | `jwt` mode only: signs the login tokens; the service refuses to start in that mode without it |
 | `FRIIS_ENVIRONMENT` | `aws` or `azure` | Shown by `/api/v1/version` |
 | `FRIIS_CORS_ORIGINS` | `["https://<user>.github.io"]` | The web client's origin: scheme and host, no path |
 | `AZURE_OPENAI_ENDPOINT` | The resource URL | Both Azure variables, or neither |
@@ -41,6 +44,29 @@ The API reads everything from environment variables. Values marked *secret* come
 | `UVICORN_ROOT_PATH` | Only behind a gateway that serves the API under a sub-path | |
 
 Leave `FRIIS_FALLBACK_DATABASE_URL` unset in the cloud: there is no local PostgreSQL to fail over to.
+
+## Login with Auth0
+
+The user logs in on Auth0's page; FRIIS never sees a password and stores no account. The web client receives an access token for FRIIS's API, and the API checks it on every request against the tenant's public keys (`src/friis/auth/auth0.py`). Set this up once per tenant, in the Auth0 dashboard:
+
+1. **Applications → APIs → Create API.** Name it FRIIS; the **Identifier** is the audience, for example `https://friis-api`. Keep RS256.
+2. **Applications → Applications → Create Application → Single Page Web Application.** Under Settings, add the web client's address (for local work `http://localhost:5173`) to **Allowed Callback URLs**, **Allowed Logout URLs** and **Allowed Web Origins**. Its **Client ID** is `FRIIS_AUTH0_CLIENT_ID`; the **Domain** is `FRIIS_AUTH0_DOMAIN`.
+3. **User Management → Roles.** Create four roles named exactly `portfolio_manager`, `risk_manager`, `compliance_officer` and `cio`, and give each user exactly one. A login with no FRIIS role, or with two, is refused (403): FRIIS never picks a role.
+4. **Actions → Library → Create Action** on the **Login / Post Login** trigger, then add it to the Login flow. It copies the user's role into the access token:
+
+   ```js
+   exports.onExecutePostLogin = async (event, api) => {
+     api.accessToken.setCustomClaim(
+       "https://friis.example/role",
+       event.authorization?.roles ?? [],
+     );
+   };
+   ```
+
+   The claim's name is `FRIIS_AUTH0_ROLE_CLAIM`; Auth0 requires a namespaced name like this one.
+5. Set `FRIIS_AUTH_MODE=auth0` and the three values on the API, and add the web client's origin to `FRIIS_CORS_ORIGINS`. The web client needs no setting of its own: it asks the API (`GET /api/v1/auth/config`).
+
+Check it: `GET /api/v1/auth/config` names the tenant; without a token `GET /api/v1/auth/me` answers 401; after logging in through the web client it answers the user's role. Auth0's signing keys are the one thing the API keeps in memory (ten minutes): they are public, and a token is still verified on every request.
 
 ## Every release, on any host
 

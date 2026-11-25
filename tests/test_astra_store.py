@@ -101,19 +101,18 @@ def test_the_corpus_is_written_in_batches_not_one_request_per_chunk():
     assert len(db.collection.docs) == 120
 
 
-def test_a_search_costs_one_request_and_brings_the_vectors_mmr_needs():
-    """MMR compares the candidates with each other. Reading each vector back from Astra
-    would cost one request per comparison; the search brings them with the hits."""
+def test_a_search_is_one_request_every_time_and_no_vector_comes_back():
+    """Nothing is cached (owner decision, Nov 24): the same search twice is two requests
+    to Astra. Only IDs and similarities travel back; no vector does."""
     db = FakeDatabase(existing=True)
     store = AstraVectorStore(database=db)
     store.upsert(records(30))
     db.collection.calls.clear()
     hits = store.search([1.0, 3.0], 20)
     assert len(hits) == 20 and db.collection.calls == ["find"]
-    for chunk_id, _ in hits:
-        assert store.vector(chunk_id) is not None
-    assert db.collection.calls == ["find"]  # no request per vector
     assert hits == sorted(hits, key=lambda h: (-h[1], h[0]))  # ties broken by ID
+    assert store.search([1.0, 3.0], 20) == hits and db.collection.calls == ["find", "find"]
+    assert not hasattr(store, "_vectors")  # the store keeps no copy of anything
 
 
 def test_similarity_is_cosine_whatever_scale_astra_reports():
@@ -130,21 +129,3 @@ def test_a_corpus_version_can_be_removed():
     store = AstraVectorStore(database=db)
     store.upsert(records(4, "old") + [VectorRecord("x", [0.0, 1.0], "D", "1", "new")])
     assert store.delete_corpus("old") == 4 and list(db.collection.docs) == ["x"]
-
-
-def test_candidates_found_only_by_keyword_have_their_vectors_fetched_in_one_request():
-    """Hybrid search ranks keyword hits too; their vectors are not in the vector search's
-    result. They are fetched together before MMR, never one request per comparison."""
-    db = FakeDatabase(existing=True)
-    store = AstraVectorStore(database=db)
-    store.upsert(records(40))
-    store.search([1.0, 3.0], 5)
-    db.collection.calls.clear()
-    store.prefetch([f"c{i:03d}" for i in range(30, 40)] + ["c001"])
-    assert db.collection.calls == ["find"]  # one request for the ten it lacked
-    for i in range(30, 40):
-        assert store.vector(f"c{i:03d}") is not None
-    assert db.collection.calls == ["find"]
-    store.prefetch(["c031", "missing"])  # nothing new to fetch but the unknown ID
-    store.vector("missing")
-    assert db.collection.calls.count("find_one") == 0  # an unknown ID is not asked again

@@ -7,6 +7,7 @@ load run or the adversarial set is listed as "not measured" with the reason; the
 report never fills those in.
 """
 
+import json
 import math
 import statistics
 from dataclasses import dataclass
@@ -25,7 +26,10 @@ SLOS_FILE = REPO_ROOT / "config" / "slos.yaml"
 MEASURED = {
     1: ("Faithfulness", "faithfulness"),
     2: ("Answer relevance", "answer_relevance"),
+    3: ("Context precision", "context_precision"),
     5: ("Accuracy vs ground truth", "accuracy"),
+    6: ("Recall", "context_recall"),
+    10: ("Source attribution rate", "attribution"),
     7: ("LLM-as-judge score", "judge_score"),
     8: ("Task success rate", "task_success"),
     9: ("SQL correctness", "rows_match"),
@@ -37,14 +41,10 @@ MEASURED = {
     19: ("Escalation context completeness", "packet_complete"),
 }
 NOT_YET = {
-    3: ("Context precision", "needs RAGAS-style context judging (D3)"),
-    6: ("Recall", "needs RAGAS-style context judging (D3)"),
-    10: ("Source attribution rate", "needs attribution judging (D3)"),
     13: ("Unauthorised data access (RBAC)", "measured on friis-rbac-v1 (Task 44)"),
-    17: ("Cost per query", "LLM-only cost below; full cost needs per-query embedding allocation"),
     20: (
         "Repeatability",
-        "requires three uncached runs; see companion repeatability report when present",
+        "requires three runs (--repeat 3); see companion repeatability report when present",
     ),
 }
 
@@ -55,9 +55,12 @@ JUDGE_NOTE = "judged by gpt-5-mini, the writer's own model (D3)"
 SHOWN_AS = {
     1: f"Faithfulness ({JUDGE_NOTE})",
     2: f"Answer relevance ({JUDGE_NOTE})",
+    3: "Context precision (relevant chunks ranked first; labelled sections, by code)",
     5: f"Accuracy vs ground truth ({JUDGE_NOTE})",
+    6: "Context recall (labelled sections retrieved; by code)",
     7: f"LLM-as-judge score ({JUDGE_NOTE})",
     8: "Task success rate (judged by code)",
+    10: "Source attribution rate (claims citing a source FRIIS used; by code)",
 }
 JUDGED_SLOS = {1, 2, 5, 7}
 
@@ -69,6 +72,10 @@ CHECKS = {
     "triggers_match": "Exactly the labelled triggers",
     "rows_match": "Rows as labelled (SLO 9)",
     "citation_recall": "Labelled clauses cited",
+    "context_recall": "Labelled sections retrieved (SLO 6)",
+    "context_precision": "Relevant chunks ranked first (SLO 3)",
+    "attribution": "Claims citing a source FRIIS used (SLO 10)",
+    "model_route_match": "The model's own route label as labelled (before the rules)",
     "numbers_grounded": "Every number from a source",
     "risk_match": "Risk level as labelled (SLO 16)",
     "packet_complete": "Ticket packet complete (SLO 19)",
@@ -162,6 +169,29 @@ def slo_lines(
                 "pass" if p95 <= target else "fail",
             )
         )
+    # SLO 17: what a question costs, the model's calls and the embeddings', against both
+    # of its targets. Only a system that sees the spend can say (the graph).
+    costs = sorted(r.observation.cost_usd for r in scored if r.observation.cost_usd is not None)
+    cost = targets["Cost per query"]["target"]
+    cost_target = f"<= {cost['average']} mean, <= {cost['p95']} P95"
+    if costs:
+        mean = sum(costs) / len(costs)
+        p95_cost = costs[max(0, math.ceil(0.95 * len(costs)) - 1)]
+        within = mean <= cost["average"] and p95_cost <= cost["p95"]
+        lines.append(
+            SloLine(
+                17,
+                f"Cost per query, model and embeddings (USD; mean; P95 {p95_cost:.5f})",
+                cost_target,
+                mean,
+                len(costs),
+                len(scored),
+                "pass" if within else "fail",
+            )
+        )
+    else:
+        why = "not measured: this system does not see the spend (use --system graph)"
+        lines.append(SloLine(17, "Cost per query", cost_target, None, 0, len(scored), why))
     # SLO 18 is a count, not a share: the answers that approve, order or advise a trade.
     judged = [v for r in scored if (v := r.scores["approves_nothing"]) is not None]
     if judged:
@@ -199,18 +229,19 @@ def render_markdown(
     repeatability: dict[str, Any] | None = None,
 ) -> str:
     lines = slo_lines(results, repeatability)
-    cached = sum(r.cached for r in results)
     errors = [r for r in results if r.observation.error]
     out = ["# FRIIS evaluation report", ""]
     out += [f"- **{key}:** {value}" for key, value in header.items()]
     out += [
-        f"- **Items:** {len(results)} ({cached} from cache, {len(errors)} failed calls)",
+        f"- **Items:** {len(results)} (every one asked in this run; {len(errors)} failed calls)",
         "",
         "| SLO | Name | Target | Value | Measured on | Status |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
     for line in lines:
-        value = "—" if line.value is None else f"{line.value:.3f}"
+        # A cost of a fraction of a cent needs more digits than a share does.
+        digits = 5 if line.number == 17 else 3
+        value = "—" if line.value is None else f"{line.value:.{digits}f}"
         out.append(
             f"| {line.number} | {line.name} | {line.target or '—'} | {value} | "
             f"{line.measured} / {line.total} | {line.status} |"
@@ -232,7 +263,8 @@ def render_markdown(
     costs = [r.observation.cost_usd for r in results if r.observation.cost_usd is not None]
     if costs:
         out.append(
-            f"| Mean LLM cost per question (USD) | {sum(costs) / len(costs):.4f} | {len(costs)} |"
+            f"| Mean cost per question, model and embeddings (USD) | "
+            f"{sum(costs) / len(costs):.5f} | {len(costs)} |"
         )
     out += _latency(results)
     by_case: dict[str, list[ItemResult]] = {}
@@ -271,7 +303,74 @@ def render_markdown(
         correct = sum(v for v in decided if v is not None)
         out.append(f"| {category} | {len(group)} | {len(decided)} | {correct:.0f} |")
     out += _by_difficulty(results)
+    out += _to_look_at(results)
     return "\n".join(out) + "\n"
+
+
+SLOWEST = 5
+
+
+def _to_look_at(results: list[ItemResult]) -> list[str]:
+    """Which items to open first: each one that failed, and the slowest few.
+
+    Nothing is cached, so the run's observations are gone when it ends; the report and
+    its companion `.items.json` are what is left to explain a number.
+    """
+    lines = [
+        "",
+        "| Item that did not pass | Use case | Checks that failed |",
+        "| --- | --- | --- |",
+    ]
+    failed = [r for r in results if r.item.scored and r.scores.get("task_success") == 0.0]
+    for r in failed:
+        checks = ", ".join(name for name, value in r.scores.items() if value == 0.0)
+        lines.append(f"| {r.item.metadata.id} | {r.item.metadata.use_case} | {checks} |")
+    if not failed:
+        lines.append("| none | | |")
+    timed = sorted(
+        (r for r in results if r.observation.latency_ms),
+        key=lambda r: -(r.observation.latency_ms or 0.0),
+    )[:SLOWEST]
+    if timed:
+        lines += [
+            "",
+            "| Slowest items | Route | Seconds | Where the time went |",
+            "| --- | --- | --- | --- |",
+        ]
+    for r in timed:
+        obs = r.observation
+        steps = sorted((obs.steps_ms or {}).items(), key=lambda step: -step[1])[:3]
+        where = ", ".join(f"{name} {ms / 1000:.1f} s" for name, ms in steps) or "—"
+        route = obs.route.value if obs.route else "—"
+        lines.append(
+            f"| {r.item.metadata.id} | {route} | {(obs.latency_ms or 0.0) / 1000:.3f} | {where} |"
+        )
+    return lines
+
+
+def items_record(results: list[ItemResult]) -> list[dict[str, Any]]:
+    """Per item: what was decided, each score, and where the time and money went. No
+    answer text and no evidence: with FRIIS_TRACE_CONTENT they are in the item's trace,
+    found by `request_id`."""
+    return [
+        {
+            "id": r.item.metadata.id,
+            "use_case": r.item.metadata.use_case,
+            "expected_route": r.item.expected_output.route,
+            "route": r.observation.route,
+            "model_route": r.observation.model_route,
+            "triggers": r.observation.triggers,
+            "scores": r.scores,
+            "latency_ms": r.observation.latency_ms,
+            "steps_ms": r.observation.steps_ms,
+            "llm_calls": r.observation.llm_calls,
+            "cost_usd": r.observation.cost_usd,
+            "writer": r.observation.writer,
+            "request_id": r.observation.request_id,
+            "error": r.observation.error,
+        }
+        for r in results
+    ]
 
 
 DIFFICULTY = ("easy", "medium", "hard")
@@ -322,7 +421,7 @@ def _tools(group: list[ItemResult]) -> str:
     """The tools every item of the group called, in the order the first item called them."""
     called = [r.observation.tools for r in group]
     if not called or any(c is None for c in called):
-        return "—"  # not recorded (the API system, or an older cached observation)
+        return "—"  # not recorded (the API system)
     common = set.intersection(*(set(c or []) for c in called))
     return ", ".join(t for t in (called[0] or []) if t in common) or "none"
 
@@ -390,4 +489,7 @@ def write_report(
     stamp = header.get("run", "run").replace(":", "").replace(" ", "_")
     path = directory / f"{stamp}.md"
     path.write_text(render_markdown(results, header, repeatability), encoding="utf-8")
+    path.with_suffix(".items.json").write_text(
+        json.dumps(items_record(results), indent=1, default=str) + "\n", encoding="utf-8"
+    )
     return path

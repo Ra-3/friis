@@ -14,8 +14,25 @@ from friis import __version__
 from friis.agents.budgets import load_budgets
 from friis.api import examples
 from friis.api.errors import PROBLEM_JSON, PROBLEM_RESPONSE, register_error_handlers
-from friis.api.middleware import REQUEST_ID_HEADER, RESPONSE_TIME_HEADER, RequestContextMiddleware
-from friis.api.routers import escalations, health, ops, planned, policy, queries, threads, tools
+from friis.api.middleware import (
+    CACHE_HEADER,
+    REQUEST_ID_HEADER,
+    RESPONSE_TIME_HEADER,
+    RequestContextMiddleware,
+)
+from friis.api.routers import (
+    auth,
+    escalations,
+    health,
+    ops,
+    planned,
+    policy,
+    queries,
+    threads,
+    tools,
+)
+from friis.auth.auth0 import Auth0Verifier
+from friis.auth.users import UserRepository
 from friis.db.failover import choose_database
 from friis.db.pool import make_pool
 from friis.escalation.postgres import PostgresEscalationRepository
@@ -41,24 +58,32 @@ every high-risk or uncertain case goes to a person. FRIIS approves nothing.
 
 Synthetic data only; advisory, not investment advice.
 
-**Build status, Nov 12, 2026**
+**Build status, Nov 21, 2026**
 
-- **Live and tested:** probes and Prometheus metrics, the human sign-off queue
-  (tickets in PostgreSQL), the deterministic tools, the policy reference, the live
-  operations feed and conversation history.
-- **Prototype 1 (Task 23):** questions run through the agent graph. Until the LLM key
-  is added, an offline stand-in classifies by keyword and drafts extractively: every
-  line quotes a cited clause or a tool result, and the answer says so.
-- **To be completed:** the endpoints in the *to be completed* section (login, payments,
-  document ingestion). Each answers **501 Not Implemented** and names the step that
-  builds it.
+- **Live and tested:** probes and Prometheus metrics, login (Auth0, or FRIIS's own
+  JWT), the human sign-off
+  queue (tickets in PostgreSQL), the deterministic tools, the policy reference, the
+  live operations feed and conversation history.
+- **Questions** run through the agent graph with gpt-5-mini; without a model key, an
+  offline stand-in classifies by keyword and every line quotes a cited clause or a
+  tool result, and the answer says so.
+- **To be completed:** the endpoints in the *to be completed* section (payments,
+  document ingestion from the API). Each answers **501 Not Implemented** and names
+  the step that builds it.
 
-Choose a role with **Authorize** (`portfolio_manager`, `risk_manager`,
-`compliance_officer` or `cio`) until login exists.
+**Authorize:** with Auth0 login (`FRIIS_AUTH_MODE=auth0`), paste an access token
+issued for this API under **Login**; `GET /api/v1/auth/config` says which tenant. With
+FRIIS's own login (`FRIIS_AUTH_MODE=jwt`), get the token from `POST /api/v1/auth/token`.
+In development (`FRIIS_AUTH_MODE=header`), choose a role under **CallerRole** instead
+(`portfolio_manager`, `risk_manager`, `compliance_officer` or `cio`).
 """
 
 OPENAPI_TAGS = [
     {"name": "health", "description": "Liveness, readiness, version and Prometheus metrics."},
+    {
+        "name": "login",
+        "description": "How to log in (Auth0, or FRIIS's own JWT) and who the caller is (Task 43).",
+    },
     {
         "name": "queries",
         "description": "Ask a question; get a cited answer or a handoff. "
@@ -87,9 +112,20 @@ RESPONSE_HEADERS = {
         "description": "Time the service took, in milliseconds",
         "schema": {"type": "string"},
     },
+    CACHE_HEADER: {
+        "description": "`no-store`: no browser or proxy may keep a response and replay it "
+        "(`no-cache` on a stream)",
+        "schema": {"type": "string"},
+    },
 }
 
 
+VECTOR_STORE_WAKE_S = 180.0
+
+UNAUTHORISED = {
+    "description": "With login on: no token, or an invalid or expired one; log in again",
+    "content": {PROBLEM_JSON: {"schema": {"$ref": "#/components/schemas/ProblemDetail"}}},
+}
 BAD_REQUEST = {
     "description": "Bad Request: the body is not valid JSON",
     "content": {PROBLEM_JSON: {"schema": {"$ref": "#/components/schemas/ProblemDetail"}}},
@@ -132,7 +168,10 @@ async def _warm(retriever: LazyRetriever, tracer: Tracer) -> None:
     try:
         with tracer.span("retrieval.warmup", scope="startup") as span:
             span.content["input"] = {"scope": "startup"}
-            built = await retriever.warm()
+            # A hibernated vector database takes about a minute to wake: keep trying
+            # here, in the background, so questions do not escalate while it does.
+            built = await retriever.warm(wait_s=VECTOR_STORE_WAKE_S)
+            span.attributes["index_ready"] = built is not None
             span.content["output"] = {"index_ready": built is not None}
     except Exception as exc:  # startup never fails on this; the first question retries
         log.warning("search index not built at startup: %s", type(exc).__name__)
@@ -152,12 +191,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.metrics = metrics = Metrics()
     app.state.ops_feed = feed = OpsFeed()
+    # Logging first: what follows says, in the log, whether tracing connected.
+    configure_logging(settings.log_level, settings.log_format)
     # Traces also go to Langfuse when its keys are set and accepted (Task 20).
-    app.state.langfuse = langfuse = observer_from_environment()
+    app.state.langfuse = langfuse = observer_from_environment(
+        environment=settings.environment.lower()
+    )
     app.state.tracer = tracer = Tracer(
         sinks=[log_span, metrics.observe_span], observers=[langfuse] if langfuse else None
     )
-    configure_logging(settings.log_level, settings.log_format)
     store: EscalationRepository
     if settings.ticket_store == "postgres":
         # Neon first; the fallback only if Neon does not answer now. The warning is
@@ -168,12 +210,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.db_pool = pool = make_pool(settings, database.url)
         store = PostgresEscalationRepository(pool)
         app.state.memory = PostgresThreadMemory(pool)
+        app.state.users = UserRepository(pool)
     else:
         app.state.database = None
         app.state.db_pool = None
         store = InMemoryEscalationRepository()
         app.state.memory = InMemoryThreadMemory()
+        app.state.users = None  # no users table: login is off (header mode only)
     app.state.escalations = ObservedEscalations(store, feed, metrics)
+    # Auth0 login: tokens are checked against the tenant's public keys (auth/auth0.py).
+    app.state.auth0 = (
+        Auth0Verifier(
+            settings.auth0_domain or "", settings.auth0_audience or "", settings.auth0_role_claim
+        )
+        if settings.auth_mode == "auth0"
+        else None
+    )
     # Prototype 1 (Task 23): gpt-5-mini on Azure OpenAI or OpenAI, else the offline
     # stand-in. Half an Azure configuration stops startup here (llm.endpoint).
     pool = app.state.db_pool
@@ -196,7 +248,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type", "X-FRIIS-Role", REQUEST_ID_HEADER],
+        # Authorization: without it a browser's preflight refuses every call that
+        # carries a login token.
+        allow_headers=["Authorization", "Content-Type", "X-FRIIS-Role", REQUEST_ID_HEADER],
         expose_headers=[REQUEST_ID_HEADER, RESPONSE_TIME_HEADER],
     )
     # Outermost: every response gets an ID, is timed and counted, and reaches the feed.
@@ -206,6 +260,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     for router in (
         health.version_router,
+        auth.router,
         queries.router,
         threads.router,
         escalations.router,
@@ -227,10 +282,12 @@ def finish_openapi(app: FastAPI) -> None:
         if app.openapi_schema is None:
             for operations in generate()["paths"].values():
                 for operation in operations.values():
-                    # The role header is optional (the least-privileged role is the default),
-                    # so anonymous access is part of the contract until JWT login (CR-06).
-                    if operation.get("security") == [{"CallerRole": []}]:
-                        operation["security"].append({})
+                    # JWT mode (Task 43) needs the Login token; header mode (development)
+                    # takes an optional role header, and none means the least-privileged
+                    # role. Both are in the contract, with JWT mode's 401.
+                    if {"CallerRole": []} in operation.get("security", []):
+                        operation["security"] = [{"Login": []}, {"CallerRole": []}, {}]
+                        operation["responses"].setdefault("401", UNAUTHORISED)
                     # A body that is not valid JSON is refused with a 400 before validation.
                     if "requestBody" in operation:
                         operation["responses"].setdefault("400", BAD_REQUEST)

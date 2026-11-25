@@ -38,9 +38,9 @@ eval: ## The golden dev split and the 40 attacks, offline, against their baselin
 	FRIIS_DATABASE_URL="$(EVAL_DB)" uv run python -m friis.db migrate load-data
 	FRIIS_DATABASE_URL="$(EVAL_DB)" uv run python -m friis.retrieval ingest
 	uv run python -m friis.evaluation run --items eval/golden_v1.jsonl --system graph \
-		--database-url "$(EVAL_DB)" --split dev --no-cache --gate eval/baseline-dev.json
+		--database-url "$(EVAL_DB)" --split dev --gate eval/baseline-dev.json
 	uv run python -m friis.evaluation run --items eval/adversarial_v1.jsonl --system graph \
-		--database-url "$(EVAL_DB)" --no-cache --gate eval/baseline-adversarial.json
+		--database-url "$(EVAL_DB)" --gate eval/baseline-adversarial.json
 
 frontend: ## The web client: contract types, lint, types, tests, build
 	cd frontend && npm run check

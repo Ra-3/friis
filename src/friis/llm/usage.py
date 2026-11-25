@@ -1,10 +1,10 @@
 """Usage and cost per question (Tracker Task 22, SLO 17).
 
-Each question gets a `Usage` in a context variable for the length of its run. Every
-LLM or embedding call records its tokens there; the dollar cost comes from the price
-table (ADR-004). Before a call, `reserve()` checks the question's budget: past the
-call cap or the dollar cap, it raises `BudgetExceeded` and the run escalates (E9)
-with what it has, rather than spending more.
+Each question gets a `Usage` for the length of its run. Every LLM call records its
+tokens there, and so does every embedding request made inside `using(usage)`; the
+dollar cost comes from the price table (ADR-004). Before an LLM call, `reserve()`
+checks the question's budget: past the call cap or the dollar cap, it raises
+`BudgetExceeded` and the run escalates (E9) with what it has, rather than spending more.
 """
 
 from collections.abc import Iterator
@@ -41,6 +41,10 @@ class Usage:
     output_tokens: int = 0
     cost_usd: float = 0.0
     llm_ms: float = 0.0  # time spent waiting for the model, all calls (Task 29)
+    # text-embedding-3-small, for this question's searches. In `cost_usd`; not in
+    # `by_model`, which feeds the LLM metrics (embeddings have their own, from spans).
+    embedding_tokens: int = 0
+    embedding_cost_usd: float = 0.0
     # model -> {"calls", "input_tokens", "output_tokens", "cost_usd"}, for the metrics
     by_model: dict[str, dict[str, float]] = field(default_factory=dict)
 
@@ -74,6 +78,15 @@ class Usage:
         mine["cost_usd"] = round(mine["cost_usd"] + spent, 8)
         return spent
 
+    def record_embedding(self, model: str, tokens: int) -> float:
+        """An embedding request's tokens and cost. It adds to the question's cost
+        (SLO 17) but is not an LLM call, so it does not count towards the call cap."""
+        spent = cost_usd(model, tokens, 0)
+        self.embedding_tokens += tokens
+        self.embedding_cost_usd = round(self.embedding_cost_usd + spent, 8)
+        self.cost_usd = round(self.cost_usd + spent, 8)
+        return spent
+
 
 _current: ContextVar[Usage | None] = ContextVar("friis_usage", default=None)
 
@@ -81,6 +94,18 @@ _current: ContextVar[Usage | None] = ContextVar("friis_usage", default=None)
 def current_usage() -> Usage:
     """This question's usage; a throwaway one outside a question (never None)."""
     return _current.get() or Usage()
+
+
+@contextmanager
+def using(usage: Usage) -> Iterator[Usage]:
+    """Make `usage` the current question's for the calls made inside: clients that are
+    not handed it (the embedder, in a worker thread) reach it through current_usage().
+    Opened and closed inside one graph step, never across a stream's `yield`."""
+    token = _current.set(usage)
+    try:
+        yield usage
+    finally:
+        _current.reset(token)
 
 
 @contextmanager

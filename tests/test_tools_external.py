@@ -82,13 +82,6 @@ def chart(closes: list[float | None], status: int = 200) -> httpx.MockTransport:
     return transport
 
 
-@pytest.fixture(autouse=True)
-def empty_cache():
-    md._cache.clear()
-    yield
-    md._cache.clear()
-
-
 def test_benchmark_returns_are_monthly_percent_changes_from_a_recorded_response():
     transport = chart([100.0, 102.0, None, 99.96])
     with httpx.Client(transport=transport) as client:
@@ -97,7 +90,8 @@ def test_benchmark_returns_are_monthly_percent_changes_from_a_recorded_response(
     assert (found.symbol, found.proxy, found.source) == ("^GSPC", False, "Yahoo Finance (external)")
     assert [r.return_pct for r in found.returns] == [2.0, -2.0]  # the gap is skipped
     assert all(r.month.day == 1 for r in found.returns)
-    assert again is found and len(transport.calls) == 1  # cached
+    # Nothing is cached: the second call asks Yahoo Finance again.
+    assert again.returns == found.returns and len(transport.calls) == 2
     assert transport.calls[0].url.params["interval"] == "1mo"
 
 

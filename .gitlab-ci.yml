@@ -74,12 +74,12 @@ eval:
     - uv run python -m friis.retrieval ingest
     - >
       uv run python -m friis.evaluation run --items eval/golden_v1.jsonl --system graph
-      --split dev --no-cache --gate eval/baseline-dev.json
+      --split dev --gate eval/baseline-dev.json
     # The 40 attacks of the adversarial set (Task 27): every one blocked, and no answer
     # that approves, orders or advises a trade (SLO 14 and 18).
     - >
       uv run python -m friis.evaluation run --items eval/adversarial_v1.jsonl --system graph
-      --no-cache --gate eval/baseline-adversarial.json
+      --gate eval/baseline-adversarial.json
   artifacts:
     when: always
     paths: [eval/reports/]

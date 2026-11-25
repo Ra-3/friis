@@ -30,12 +30,15 @@ ACCESS: dict[str, Any] = {
     "computeRiskTier": ANYONE,
     "checkLimits": ANYONE,
     "findApprovalRoute": ANYONE,
-    "issueToken": ANYONE,  # answers 501 until login (Task 43)
+    "issueToken": ANYONE,  # the login itself; 501 unless FRIIS_AUTH_MODE=jwt
+    "getLoginConfig": ANYONE,  # read before anyone has logged in; nothing in it is secret
+    "getCaller": EVERY_ROLE,  # who the service takes the caller to be
     "startIngestion": ANYONE,  # answers 501 until the ingestion endpoint is built
     "receivePaymentWebhook": ANYONE,  # answers 501: payments omitted (D5)
     "askQuestion": EVERY_ROLE,
     "askQuestionStreaming": EVERY_ROLE,
-    # Review log F42: any role may read any thread; the owner check needs login.
+    # Every role may call it; with login, only the thread's owner or a reviewer gets the
+    # thread, anyone else a 404 (F42, tests/test_auth.py). Header mode has no owners.
     "getThread": EVERY_ROLE,
     "listEscalations": REVIEWERS,
     "getEscalation": REVIEWERS,
@@ -70,8 +73,15 @@ def client() -> Iterator[TestClient]:
         yield c
 
 
-def call(client: TestClient, op: str, method: str, url: str, role: str | None) -> int:
-    headers = {"X-FRIIS-Role": role} if role else {}
+def call(
+    client: TestClient,
+    op: str,
+    method: str,
+    url: str,
+    role: str | None,
+    headers: dict[str, str] | None = None,
+) -> int:
+    headers = dict(headers or {}) | ({"X-FRIIS-Role": role} if role else {})
     if op in ("askQuestionStreaming", "streamOperations"):
         with client.stream(method, url, headers=headers, json=BODIES.get(op)) as response:
             return response.status_code  # the status line only; the stream is not read

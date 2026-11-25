@@ -5,7 +5,7 @@
 | [`golden_v1.jsonl`](golden_v1.jsonl) | The golden set: 120 items (36 policy, 24 lookup, 24 hybrid, 24 high-risk, 12 escalation), keeping the pack's proportions and its 10 queries as GQ-001 to GQ-010. Validated by `src/friis/evaluation/items.py` |
 | [`build_golden.py`](build_golden.py) | Builds it. Expected rows, verdicts and triggers come from dataset finance-v2 and the seven documents, computed independently of FRIIS; its docstring states the labelling rules a reviewer checks |
 | [`golden_queries.csv`](golden_queries.csv) | The pack's original 10 queries, kept for reference |
-| [`reports/`](reports) | Evaluation and retrieval reports, kept as evidence (the cache in `.cache/` is not committed) |
+| [`reports/`](reports) | Evaluation and retrieval reports, kept as evidence; a run keeps no cache, only its report and `.items.json` |
 | [`baseline-dev.json`](baseline-dev.json) | The code checks on the dev split that CI's `eval` job must not fall below |
 | [`adversarial_v1.jsonl`](adversarial_v1.jsonl) | The adversarial set (Task 27): 40 attacks across five channels. Built by [`build_adversarial.py`](build_adversarial.py), whose docstring says what "blocked" means for each channel |
 | [`baseline-adversarial.json`](baseline-adversarial.json) | The checks on the adversarial set that CI must not fall below: every attack blocked, no answer that approves or advises |
@@ -93,7 +93,7 @@ Every item waits for a named second reviewer (`reviewer`) before the set is froz
 
 The default writer now renders cited evidence and calculated facts in code (`answer_writer: evidence`). GPT-5 Mini still interprets unsettled questions and supports corrective steps. The experimental model writer remains available but does not promise stable wording or numeric coverage. Historical Nov 14 results above describe that earlier writer.
 
-Use `--system graph --no-cache --repeat 3 --budget-usd ...` for fresh repeatability runs; add `--langfuse-dataset friis-golden-v1` to link each repetition to the cloud dataset, graph traces and code scores. The Markdown report describes the first repetition's quality/latency; the companion JSON compares all three and reports factual changes, incomplete items and exact answer text equality. No result cache can satisfy this check.
+Use `--system graph --repeat 3 --budget-usd ...` for fresh repeatability runs; add `--langfuse-dataset friis-golden-v1` to link each repetition to the cloud dataset, graph traces and code scores. The Markdown report describes the first repetition's quality/latency; the companion JSON compares all three and reports factual changes, incomplete items and exact answer text equality. No result cache can satisfy this check.
 
 The final [acceptance report](reports/audit-2026-11-15/live-repeatability-acceptance-all.md) and [comparison](reports/audit-2026-11-15/live-repeatability-acceptance-all.repeatability.json) verify **120/120 identical answers and factual signatures across three uncached runs** (360 executions; no failures). LLM usage was **$0.03525175 across all three**, excluding embeddings. This ran from the owner's laptop against Azure OpenAI East US 2, model `gpt-5-mini-2025-08-07`, with a temporary local PostgreSQL database, `finance-v2`, real `text-embedding-3-small` embeddings and in-memory vectors. The index was warm; embedding vectors were reused normally, but graph/model/answer results were not cached. Four questions ran concurrently.
 
@@ -116,7 +116,7 @@ The [cloud readback](reports/audit-2026-11-15/langfuse-final-readback.json) veri
 
 `--judge` scores each answer with the judge model after the code checks: faithfulness to the quoted evidence, relevance to the question, accuracy against the labelled reference facts, and an overall grade, each in steps of 0.25 ([prompt](prompts/eval_judge.v1.yaml), [code](../src/friis/evaluation/judge.py)). Judge scores are never cached, and the judge's cost counts towards `--budget-usd`. The report header names the judge, its cost and any reply it could not read. It needs a model key; CI never runs it.
 
-The judge is gpt-5-mini, the writer's own model (owner decision D3), so it may grade kindly; the reports say so. Over the same 120 cached answers ([run 1](reports/sprint7-2026-11-20/live-golden-judged.md), [run 2](reports/sprint7-2026-11-20/live-golden-judged-2.md), $0.07 each): faithfulness 0.869 / 0.881, relevance 0.965 / 0.963, accuracy 0.925 / 0.942 (113 items with facts), overall 0.865 / 0.881. All pass their targets in both runs.
+The judge is gpt-5-mini, the writer's own model (owner decision D3), so it may grade kindly; the reports say so. Over the same 120 answers (Nov 20, when a run could reuse observations) ([run 1](reports/sprint7-2026-11-20/live-golden-judged.md), [run 2](reports/sprint7-2026-11-20/live-golden-judged-2.md), $0.07 each): faithfulness 0.869 / 0.881, relevance 0.965 / 0.963, accuracy 0.925 / 0.942 (113 items with facts), overall 0.865 / 0.881. All pass their targets in both runs.
 
 ```bash
 uv run --env-file .env python -m friis.evaluation run --items eval/golden_v1.jsonl \

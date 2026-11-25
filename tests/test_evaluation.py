@@ -4,7 +4,6 @@ Everything here is offline: the rules system needs no LLM, and the API system ru
 against an in-process FRIIS. Results with an LLM come once a key exists.
 """
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +19,6 @@ from friis.evaluation.harness import (
     ApiSystem,
     ItemResult,
     Observation,
-    ResultCache,
     RulesSystem,
     run,
     score,
@@ -184,21 +182,17 @@ class CountingSystem:
 
 
 @pytest.mark.anyio
-async def test_a_rerun_reuses_cached_observations_and_retries_failures(tmp_path: Path):
+async def test_every_run_asks_the_system_every_item_again():
+    """Nothing is cached (owner decision, Nov 24): a second run makes every call again,
+    so a report's numbers always come from that run's own calls."""
     items = [item(1), item(2), item(3)]
     system = CountingSystem(fail_on="GQ-003")
-    first = await run(items, system, ResultCache(tmp_path / "c.jsonl"))
-    assert [r.cached for r in first] == [False, False, False]
-    assert first[2].observation.error == "ConnectError"
+    first = await run(items, system, concurrency=1)
+    assert first[2].observation.error == "ConnectError"  # a failed call is reported
     system.fail_on = None
-    second = await run(items, system, ResultCache(tmp_path / "c.jsonl"))
-    assert [r.cached for r in second] == [True, True, False]  # only the failure is retried
-    assert system.calls == ["GQ-001", "GQ-002", "GQ-003", "GQ-003"]
-    changed = [item(1, metadata__difficulty="hard")]
-    third = await run(changed, system, ResultCache(tmp_path / "c.jsonl"))
-    assert third[0].cached is False  # a changed item is observed again
-    nothing_new = ResultCache(tmp_path / "c.jsonl")
-    nothing_new.save()  # no new observations: the file is left alone
+    second = await run(items, system, concurrency=1)
+    assert all(r.observation.error is None for r in second)
+    assert system.calls == ["GQ-001", "GQ-002", "GQ-003"] * 2
 
 
 class PaidSystem(CountingSystem):
@@ -214,14 +208,11 @@ async def test_a_run_stops_spending_at_its_budget_and_says_what_it_did_not_run(t
     """A live run costs money per item: a cap, so a mistake cannot run up a bill."""
     items = [item(n) for n in range(1, 6)]
     system = PaidSystem()
-    cache = ResultCache(tmp_path / "c.jsonl")
-    results = await run(items, system, cache, concurrency=1, budget_usd=0.025)
+    results = await run(items, system, concurrency=1, budget_usd=0.025)
     assert system.calls == ["GQ-001", "GQ-002", "GQ-003"]  # 3 cents spent: at the cap
     assert [r.observation.error for r in results[3:]] == [BUDGET_REACHED] * 2
     assert all(r.scores["route_match"] is None for r in results[3:])  # not judged
-    again = await run(items, system, ResultCache(tmp_path / "c.jsonl"), concurrency=1)
-    assert [r.cached for r in again] == [True, True, True, False, False]  # paid once only
-    unlimited = await run(items, PaidSystem(), None, concurrency=1)
+    unlimited = await run(items, PaidSystem(), concurrency=1)
     assert all(r.observation.error is None for r in unlimited)
 
 
@@ -251,7 +242,7 @@ async def test_the_api_system_reads_a_real_friis_response():
 
 
 def result(it: EvalItem, obs: Observation) -> ItemResult:
-    return ItemResult(it, obs, score(it, obs), cached=False)
+    return ItemResult(it, obs, score(it, obs))
 
 
 def test_the_report_measures_what_it_can_and_names_what_it_cannot():
@@ -436,7 +427,6 @@ def test_ids_run_only_the_named_items_and_an_unknown_id_is_an_error(
     """A live run costs money per item, so a few chosen items must be runnable alone."""
     path = tmp_path / "items.jsonl"
     path.write_text("".join(item(n).model_dump_json() + "\n" for n in (1, 2, 3)))
-    monkeypatch.setattr("friis.evaluation.__main__.CACHE_DIR", tmp_path / "cache")
     out = tmp_path / "reports"
     common = ["run", "--items", str(path), "--out", str(out)]
     assert cli([*common, "--ids", "GQ-003,GQ-001"]) == 0
@@ -456,13 +446,12 @@ def test_the_command_line_validates_runs_and_refuses_to_push_without_keys(
     assert cli(["validate", "--items", str(path)]) == 0
     assert "2 items (policy 2); dev 1, test 1; reviewed 0/2" in capsys.readouterr().out
 
-    monkeypatch.setattr("friis.evaluation.__main__.CACHE_DIR", tmp_path / "cache")
     out = tmp_path / "reports"
     assert cli(["run", "--items", str(path), "--split", "test", "--out", str(out)]) == 0
     [report] = out.glob("*.md")
     assert "| 15 | Query routing accuracy |" in report.read_text()
-    assert (tmp_path / "cache" / "rules.jsonl").exists()
-    assert cli(["run", "--items", str(path), "--no-cache", "--out", str(out)]) == 0
+    assert "every one asked in this run" in report.read_text()  # nothing comes from a cache
+    assert cli(["run", "--items", str(path), "--out", str(out)]) == 0
 
     for key in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_BASE_URL"):
         monkeypatch.delenv(key, raising=False)
@@ -470,10 +459,72 @@ def test_the_command_line_validates_runs_and_refuses_to_push_without_keys(
     assert "Langfuse keys are not set" in capsys.readouterr().err
 
 
-def test_cache_records_are_plain_json(tmp_path: Path):
-    cache = ResultCache(tmp_path / "c.jsonl")
-    cache.put("k", Observation(route=Route.SQL))
-    cache.put("bad", Observation(error="HTTP 500"))
-    cache.save()
-    [line] = (tmp_path / "c.jsonl").read_text().splitlines()
-    assert json.loads(line)["observation"]["route"] == "sql"
+# ---- Retrieval, attribution and cost (SLOs 3, 6, 10, 17; measured since Nov 24) -------------
+
+
+def test_context_recall_is_the_share_of_labelled_sections_retrieved():
+    from friis.evaluation import scorers
+
+    labelled = ["FRIIS-DOC-002 §4", "FRIIS-DOC-005 §4"]
+    assert scorers.context_recall(labelled, ["FRIIS-DOC-002 §4", "FRIIS-DOC-001 §3"]) == 0.5
+    assert scorers.context_recall(["FRIIS-DOC-007 §2"], ["FRIIS-DOC-007 §2.1"]) == 1.0  # below it
+    assert scorers.context_recall(labelled, []) == 0.0  # searched, and found none of them
+    assert scorers.context_recall(labelled, None) is None  # the route searches no document
+    assert scorers.context_recall([], ["FRIIS-DOC-002 §4"]) is None  # nothing labelled
+
+
+def test_context_precision_rewards_relevant_chunks_ranked_first():
+    from friis.evaluation import scorers
+
+    labelled = ["FRIIS-DOC-002 §4"]
+    first = ["FRIIS-DOC-002 §4", "FRIIS-DOC-001 §3", "FRIIS-DOC-006 §2"]
+    assert scorers.context_precision(labelled, first) == 1.0
+    assert scorers.context_precision(labelled, first[::-1]) == pytest.approx(1 / 3)
+    # Two relevant chunks at ranks 1 and 3: (1/1 + 2/3) / 2.
+    both = ["FRIIS-DOC-002 §4", "FRIIS-DOC-001 §3", "FRIIS-DOC-002 §4"]
+    assert scorers.context_precision(labelled, both) == pytest.approx((1 + 2 / 3) / 2)
+    assert scorers.context_precision(labelled, ["FRIIS-DOC-001 §3"]) == 0.0
+    assert scorers.context_precision(labelled, []) is None
+    assert scorers.context_precision(labelled, None) is None
+
+
+def test_attribution_is_the_share_of_released_claims_that_name_a_source():
+    from friis.evaluation import scorers
+
+    assert scorers.attribution(4, 4) == 1.0 and scorers.attribution(4, 3) == 0.75
+    assert scorers.attribution(None, None) is None  # the draft was withheld: nothing released
+    assert scorers.attribution(0, 0) is None
+
+
+def test_the_report_measures_retrieval_attribution_and_cost_when_the_system_reports_them():
+    it = item(1, expected_output__citations=["FRIIS-DOC-002 §4"])
+    seen = Observation(
+        route=Route.RAG,
+        escalation_required=False,
+        answer="The limit is 8%.",
+        citations=["FRIIS-DOC-002 §4"],
+        retrieved=["FRIIS-DOC-001 §3", "FRIIS-DOC-002 §4"],
+        claims=2,
+        claims_attributed=2,
+        model_route=Route.SQL,
+        cost_usd=0.0004,
+    )
+    scores = score(it, seen)
+    assert scores["context_recall"] == 1.0 and scores["context_precision"] == 0.5
+    assert scores["attribution"] == 1.0 and scores["model_route_match"] == 0.0
+    lines = {line.number: line for line in slo_lines([ItemResult(it, seen, scores)])}
+    assert lines[6].value == 1.0 and lines[6].status == "pass"
+    assert lines[3].value == 0.5 and lines[3].status == "fail"  # target 0.70
+    assert lines[10].value == 1.0 and lines[10].status == "pass"
+    assert lines[17].value == pytest.approx(0.0004) and lines[17].status == "pass"
+    blind = Observation(route=Route.RAG, escalation_required=False)  # e.g. the rules system
+    lines = {line.number: line for line in slo_lines([ItemResult(it, blind, score(it, blind))])}
+    assert lines[17].value is None and "does not see the spend" in lines[17].status
+    assert lines[3].status == lines[6].status == "not measured: no item"
+
+
+def test_a_question_dearer_than_the_cap_fails_the_cost_slo():
+    it = item(1)
+    dear = Observation(route=Route.RAG, escalation_required=False, cost_usd=0.06)
+    lines = {line.number: line for line in slo_lines([ItemResult(it, dear, score(it, dear))])}
+    assert lines[17].status == "fail"  # above both the 0.02 mean and the 0.05 P95

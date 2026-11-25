@@ -4,8 +4,9 @@
 2. Keyword: PostgreSQL full-text search over the same chunks (top 20). The question's
    terms are ORed, because a natural-language question rarely shares every word with
    the clause that answers it.
-3. Reciprocal rank fusion of the two lists, then MMR, so near-duplicate rows do not
-   crowd out a second source. All deterministic, ties broken by chunk ID.
+3. Reciprocal rank fusion of the two lists, then the best chunk of each section, so
+   the rows of one table do not crowd out a second source. All deterministic, ties
+   broken by chunk ID.
 4. Each hit comes back with its citation and its parent section's text (small-to-big).
 
 Chunks live in PostgreSQL (`document_chunks`, migration 0003): citations always come
@@ -25,9 +26,9 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from friis.retrieval.embeddings import Embedder, cosine
+from friis.retrieval.embeddings import Embedder
 from friis.retrieval.ingest import Chunk
-from friis.retrieval.ranking import best_rows, mmr_select, reciprocal_rank_fusion
+from friis.retrieval.ranking import best_per_section, best_rows, reciprocal_rank_fusion
 from friis.retrieval.vector_store import VectorRecord, VectorStore
 
 CANDIDATES = 20
@@ -146,12 +147,9 @@ class HybridRetriever:
             return [row[0] for row in await cur.fetchall()]
 
     def dense(self, question: str, k: int = CANDIDATES) -> list[str]:
+        """The vector search: one call to the embedding model, one to the vector store."""
         [vector] = self._embedder.embed([question])
         return [chunk_id for chunk_id, _ in self._store.search(vector, k)]
-
-    def _similarity(self, a: str, b: str) -> float:
-        va, vb = self._store.vector(a), self._store.vector(b)
-        return cosine(va, vb) if va is not None and vb is not None else 0.0
 
     async def search(self, question: str, k: int = 5) -> list[Retrieved]:
         # The two searches at once: the vector one in a thread (blocking clients).
@@ -159,10 +157,7 @@ class HybridRetriever:
             asyncio.to_thread(self.dense, question), self.keyword(question)
         )
         fused = reciprocal_rank_fusion([dense, keyword])
-        # MMR compares candidates with each other: make every candidate's vector local
-        # first, in one request to a remote store, instead of one per comparison.
-        await asyncio.to_thread(self._store.prefetch, [chunk_id for chunk_id, _ in fused])
-        chosen = await asyncio.to_thread(mmr_select, fused, self._similarity, k)
+        chosen = best_per_section(fused, k)
         scores = dict(fused)
         rows = await self._rows(chosen)
         return [

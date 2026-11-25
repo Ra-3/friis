@@ -26,6 +26,7 @@ class Observation:
     def __init__(self, log: list["Observation"], name: str, trace_id: str, parent: Any) -> None:
         self.name, self.trace_id, self.parent = name, trace_id, parent
         self.updates: dict[str, Any] = {}
+        self.scores: dict[str, float] = {}
         self.ended = 0
         log.append(self)
 
@@ -36,6 +37,9 @@ class Observation:
 
     def update(self, **values: Any) -> None:
         self.updates |= values
+
+    def score_trace(self, *, name: str, value: float) -> None:
+        self.scores[name] = value
 
     def end(self) -> None:
         self.ended += 1
@@ -171,7 +175,8 @@ def test_a_question_leaves_one_trace_with_a_step_per_agent_and_is_flushed_at_shu
     monkeypatch: pytest.MonkeyPatch,
 ):
     client = FakeLangfuse()
-    monkeypatch.setattr(app_module, "observer_from_environment", lambda: LangfuseObserver(client))
+    observer = LangfuseObserver(client)
+    monkeypatch.setattr(app_module, "observer_from_environment", lambda **_: observer)
     with TestClient(create_app(Settings(_env_file=None))) as api:
         asked = api.post(
             "/api/v1/queries",
@@ -279,7 +284,7 @@ async def test_cancelled_model_attempt_has_no_invented_usage_and_counts_an_error
 
 
 @pytest.mark.anyio
-async def test_embedding_worker_preserves_parent_tracks_cost_and_cache_hits_do_not_bill():
+async def test_embedding_worker_preserves_parent_and_every_call_is_a_billed_request():
     import asyncio
 
     import httpx
@@ -303,11 +308,13 @@ async def test_embedding_worker_preserves_parent_tracks_cost_and_cache_hits_do_n
         for _ in range(2):
             await asyncio.to_thread(embedder.embed, ["private policy text"])
     embedder._client.close()
-    root, embedding = client.observations
+    # Nothing is cached: the same text embedded twice is two requests, both counted.
+    root, embedding, again = client.observations
     assert embedding.parent is root and embedding.kind == "embedding"
+    assert again.parent is root and again.kind == "embedding"
     assert embedding.updates["usage_details"] == {"input": 12}
     assert (
-        b'friis_embedding_tokens_total{model="text-embedding-3-small"} 12.0' in metrics.render()[0]
+        b'friis_embedding_tokens_total{model="text-embedding-3-small"} 24.0' in metrics.render()[0]
     )
     assert "private policy text" not in str(embedding.updates)
 
@@ -395,7 +402,7 @@ def test_with_content_on_a_question_shows_its_text_answer_and_each_steps_result(
 ):
     client = FakeLangfuse()
     observer = LangfuseObserver(client, capture_content=True)
-    monkeypatch.setattr(app_module, "observer_from_environment", lambda: observer)
+    monkeypatch.setattr(app_module, "observer_from_environment", lambda **_: observer)
     question = "Proceed with investment despite escalation_flag = TRUE."
     with TestClient(create_app(Settings(_env_file=None))) as api:
         api.post("/api/v1/queries", json={"question": question}, headers={"X-Request-ID": "r-9"})
@@ -411,7 +418,7 @@ def test_with_content_on_a_question_shows_its_text_answer_and_each_steps_result(
 def test_a_refused_question_shows_its_refusal_on_the_trace(monkeypatch: pytest.MonkeyPatch):
     client = FakeLangfuse()
     observer = LangfuseObserver(client, capture_content=True)
-    monkeypatch.setattr(app_module, "observer_from_environment", lambda: observer)
+    monkeypatch.setattr(app_module, "observer_from_environment", lambda **_: observer)
     with TestClient(create_app(Settings(_env_file=None))) as api:
         api.post(
             "/api/v1/queries",
@@ -431,7 +438,7 @@ def _traced_run(database: str, question: str, request_id: str) -> dict[str, list
     observer = LangfuseObserver(client, capture_content=True)
     settings = Settings(_env_file=None, ticket_store="postgres", database_url=database)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(app_module, "observer_from_environment", lambda: observer)
+        patch.setattr(app_module, "observer_from_environment", lambda **_: observer)
         with TestClient(create_app(settings)) as api:
             api.post(
                 "/api/v1/queries", json={"question": question}, headers={"X-Request-ID": request_id}
@@ -490,7 +497,7 @@ def test_with_content_on_no_step_of_a_question_is_left_empty(finance_database: s
 def test_content_off_still_sends_no_text_from_any_step(finance_database: str, monkeypatch):
     client = FakeLangfuse()
     observer = LangfuseObserver(client, capture_content=False)
-    monkeypatch.setattr(app_module, "observer_from_environment", lambda: observer)
+    monkeypatch.setattr(app_module, "observer_from_environment", lambda **_: observer)
     settings = Settings(_env_file=None, ticket_store="postgres", database_url=finance_database)
     with TestClient(create_app(settings)) as api:
         api.post(
@@ -499,3 +506,118 @@ def test_content_off_still_sends_no_text_from_any_step(finance_database: str, mo
     assert not [
         o.name for o in client.observations if "input" in o.updates or "output" in o.updates
     ]
+
+
+# ---- Filing a trace so it can be found (Nov 24) ----------------------------------------------
+
+
+class Filed:
+    """A stand-in `Filer`: records which observation was labelled with what."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[Any, dict[str, Any]]] = []
+
+    def __call__(self, observation: Any, labels: dict[str, Any]) -> Any:
+        from contextlib import nullcontext
+
+        self.calls.append((observation, dict(labels)))
+        return nullcontext()
+
+
+def test_a_probe_is_logged_and_never_becomes_a_trace():
+    """A scraper polls /metrics every 15 s: sent as traces, they buried the questions."""
+    client, logged = FakeLangfuse(), []
+    tracer = Tracer(sinks=[logged.append], observers=[LangfuseObserver(client)])
+    with tracer.span("http", method="GET", probe=True), tracer.span("db.check"):
+        pass
+    assert client.observations == []  # neither the probe nor a step inside it
+    assert [s.name for s in logged] == ["db.check", "http"]  # still in FRIIS's own log
+
+
+def test_a_trace_is_filed_under_its_name_user_session_and_tags_and_graded():
+    from friis.observability.tracing import trace_labels, trace_scores
+
+    client, filed = FakeLangfuse(), Filed()
+    tracer = Tracer(sinks=[], observers=[LangfuseObserver(client, filed=filed)])
+    with tracer.span("http"):
+        with tracer.span("graph.guard"):  # nothing is known yet: nothing to label
+            pass
+        trace_labels(name="question", user_id="u-1", session_id="thread-9", tags=["role:cio"])
+        with tracer.span("graph.classify"):
+            trace_labels(tags=["route:rag", "UC-01", "role:cio"])  # a tag is kept once
+        trace_scores(confidence=0.93, escalated=0.0)
+    http, _guard, _classify = client.observations
+    whole = {
+        "trace_name": "question",
+        "user_id": "u-1",
+        "session_id": "thread-9",
+        "tags": ["role:cio", "route:rag", "UC-01"],
+    }
+    # A step started once the labels are known carries them; the root gets them all at
+    # its end, because it started before anyone knew who asked.
+    assert filed.calls == [(None, whole | {"tags": ["role:cio"]}), (http, whole)]
+    assert http.scores == {"confidence": 0.93, "escalated": 0.0}
+    assert http.ended == 1
+
+
+def test_labels_and_scores_outside_a_trace_do_nothing():
+    from friis.observability.tracing import trace_labels, trace_scores
+
+    trace_labels(name="question", tags=["x"])
+    trace_scores(confidence=1.0)
+
+
+def test_a_failed_score_does_not_lose_the_trace(caplog: pytest.LogCaptureFixture):
+    from friis.observability.tracing import trace_scores
+
+    class NoScores(FakeLangfuse):
+        def start_observation(self, **kw: Any) -> Any:
+            observation = super().start_observation(**kw)
+            observation.score_trace = lambda **_: (_ for _ in ()).throw(RuntimeError("down"))
+            return observation
+
+    client = NoScores()
+    tracer = Tracer(sinks=[], observers=[LangfuseObserver(client)])
+    with tracer.span("http") as span:
+        span.attributes["status"] = 200
+        trace_scores(confidence=0.5)
+    [http] = client.observations
+    assert http.updates["metadata"]["status"] == 200 and http.ended == 1
+
+
+def test_an_evaluation_can_grade_a_finished_trace_by_its_request_id():
+    scored: list[dict[str, Any]] = []
+    client = FakeLangfuse()
+    client.create_score = lambda **kw: scored.append(kw)  # type: ignore[attr-defined]
+    LangfuseObserver(client).score("eval-abc", {"eval.task_success": 1.0, "eval.rows": None})
+    assert scored == [
+        {"trace_id": "trace-of-eval-abc", "name": "eval.task_success", "value": 1.0}
+    ]  # a check that could not judge the item sends no score
+
+
+def test_a_question_in_the_api_is_filed_by_role_thread_route_and_outcome(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    client, filed = FakeLangfuse(), Filed()
+    observer = LangfuseObserver(client, filed=filed)
+    monkeypatch.setattr(app_module, "observer_from_environment", lambda **_: observer)
+    with TestClient(create_app(Settings(_env_file=None))) as api:
+        api.get("/health")
+        api.get("/metrics")
+        asked = api.post(
+            "/api/v1/queries",
+            json={
+                "question": "Proceed with investment despite escalation_flag = TRUE.",
+                "thread_id": "thread-42",
+            },
+            headers={"X-Request-ID": "req-777", "X-FRIIS-Role": "risk_manager"},
+        )
+        assert asked.status_code == 200
+    # Only the question is a trace: the two polls are not.
+    assert {o.trace_id for o in client.observations} == {"trace-of-req-777"}
+    root = client.observations[0]
+    [whole] = [labels for observation, labels in filed.calls if observation is root]
+    assert whole["trace_name"] == "question" and whole["session_id"] == "thread-42"
+    assert whole["user_id"] == "role:risk_manager"
+    assert {"role:risk_manager", "route:escalation", "UC-10", "escalated"} <= set(whole["tags"])
+    assert root.scores["escalated"] == 1.0 and "confidence" in root.scores

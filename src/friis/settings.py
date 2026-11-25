@@ -1,9 +1,11 @@
 """Runtime settings, read from FRIIS_* environment variables or .env."""
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -42,6 +44,22 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_format: Literal["json", "text"] = "json"
 
+    # Login (ADR-005 step 6, Task 43). "header": the role is the X-FRIIS-Role header a
+    # caller writes, for tests and local demos only (CR-06). "auth0": the user logs in
+    # at Auth0 and every request carries its access token (auth/auth0.py). "jwt": FRIIS's
+    # own users table and tokens (POST /api/v1/auth/token), where there is no Auth0.
+    auth_mode: Literal["header", "jwt", "auth0"] = "header"
+    jwt_secret: SecretStr | None = None  # FRIIS_JWT_SECRET: from the environment only
+    token_minutes: int = Field(30, ge=5, le=480)
+    # Auth0 (FRIIS_AUTH_MODE=auth0). None of these is a secret: the tenant's domain, this
+    # API's identifier there (the token's audience), the web client's application ID
+    # (the API hands all three to the web client), and the claim an Auth0 Action writes
+    # the user's FRIIS role into.
+    auth0_domain: str | None = None  # e.g. dev-abc123.us.auth0.com
+    auth0_audience: str | None = None  # e.g. https://friis-api
+    auth0_client_id: str | None = None
+    auth0_role_claim: str = "https://friis.example/role"
+
     # API
     api_prefix: str = "/api/v1"
     # The web client's origins, named one by one (never "*"). The default is the React
@@ -59,6 +77,31 @@ class Settings(BaseSettings):
     # External context for the agents (ADR-008): web search for A6. Off by default, so
     # FRIIS answers from its own documents and data unless this is set.
     external_tools: bool = False
+
+    @model_validator(mode="after")
+    def _login_needs_a_key_and_users(self) -> "Settings":
+        """JWT mode refuses to start without a strong key or a users table to check."""
+        if self.auth_mode == "jwt":
+            key = self.jwt_secret.get_secret_value() if self.jwt_secret else ""
+            if len(key) < 32:
+                raise ValueError("FRIIS_AUTH_MODE=jwt needs FRIIS_JWT_SECRET, 32+ characters")
+            if self.ticket_store != "postgres":
+                raise ValueError("FRIIS_AUTH_MODE=jwt needs FRIIS_TICKET_STORE=postgres (users)")
+        if self.auth_mode == "auth0":
+            needed = {
+                "FRIIS_AUTH0_DOMAIN": self.auth0_domain,
+                "FRIIS_AUTH0_AUDIENCE": self.auth0_audience,
+                "FRIIS_AUTH0_CLIENT_ID": self.auth0_client_id,
+            }
+            missing = [name for name, value in needed.items() if not value]
+            if missing:
+                raise ValueError(f"FRIIS_AUTH_MODE=auth0 needs {', '.join(missing)}")
+            # A bare host: the issuer and the keys' address are built from it.
+            if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", self.auth0_domain or ""):
+                raise ValueError(
+                    "FRIIS_AUTH0_DOMAIN is the tenant's host only, e.g. dev-abc123.us.auth0.com"
+                )
+        return self
 
 
 @lru_cache

@@ -94,7 +94,7 @@ class EvalItem(_Strict):
 
     @property
     def fingerprint(self) -> str:
-        """Changes whenever anything about the item changes (the result cache's key)."""
+        """Changes whenever anything about the item changes; reports and traces carry it."""
         return hashlib.sha256(self.model_dump_json().encode()).hexdigest()[:16]
 
     @property

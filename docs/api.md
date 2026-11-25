@@ -115,7 +115,9 @@ All business endpoints sit under `/api/v1`. Probes sit at the root so orchestrat
 | 13 | GET | `/metrics` | Prometheus metrics: requests, latency, errors, escalations, decisions | internal scraper | 200 text | none | Live |
 | 14 | POST | `/api/v1/queries/stream` | The same run as row 4, as server-sent events while it happens | any role | 200 `text/event-stream` | 400, 422 | Live |
 | 15 | GET | `/api/v1/ops/stream` | Live operations feed (SSE): requests, tickets, SLO numbers, redacted | reviewer roles | 200 `text/event-stream` | 403, 422 | Live |
-| 16 | POST | `/api/v1/auth/token` | Log in; JWT with role claim | anyone | 200 token | 401 | To be completed, step 6 (501 until then) |
+| 16 | POST | `/api/v1/auth/token` | FRIIS's own login: an email and password for a 30-minute JWT naming the user and role | anyone | 200 token | 401, 422, 501 | Live in `jwt` mode (Task 43); 501 in `auth0` mode (log in at Auth0) and `header` mode |
+| 16a | GET | `/api/v1/auth/config` | How to log in: `auth0` with the tenant's domain, the web client's ID and this API's audience (none secret), `jwt` or `header` | anyone | 200 `LoginConfig` | | Live, Nov 24 |
+| 16b | GET | `/api/v1/auth/me` | Who the service takes the caller to be: the role and user read from the token | any role | 200 `CallerInfo` | 401, 403 | Live, Nov 24 |
 | 17 | GET | `/api/v1/threads/{thread_id}` | Conversation history and the memory window (`in_prompt`, `omitted`) ([memory strategy](memory-strategy.md)) | any role (owner and reviewers once login exists) | 200 `ThreadHistory` | 404, 422 | Live, Task 18 |
 | 18 | POST | `/api/v1/ingestions` | Re-ingest the policy PDFs (admin) | admin | 202 job | 403 | To be completed, step 9 (501 until then) |
 | 19 | POST | `/api/v1/payments/webhook` | The payment provider's signed notifications (ADR-005) | the provider | 200 | 400, 401 | To be completed, step 7 (501 until then) |
@@ -129,7 +131,7 @@ Reviewer roles are `risk_manager`, `compliance_officer` and `cio` (DOC-003 §4�
 | Versioning | URI prefix `/api/v1`. Breaking changes go to `/api/v2`; additive fields do not bump the version. |
 | Paths | Plural kebab-case nouns; actions on a resource are sub-resources (`/decision`). |
 | Bodies | JSON, snake_case fields, validated by Pydantic v2. Unknown roles or enum values are rejected with 422. |
-| Caller role | Header `X-FRIIS-Role` (`portfolio_manager`, `risk_manager`, `compliance_officer`, `cio`); defaults to `portfolio_manager`, the least-privileged role. Declared once as the `CallerRole` security scheme: in Swagger, click Authorize and enter a role. Replaced by a JWT claim at step 5 (ADR-005). |
+| Caller | Set by `FRIIS_AUTH_MODE`. `auth0`: an Auth0 access token as `Authorization: Bearer …`, checked on every request (signature, issuer, audience, expiry, exactly one FRIIS role); 401 without a valid token, 403 for a login with no FRIIS role. `jwt`: the token from `POST /api/v1/auth/token`. `header` (development and tests only): the `X-FRIIS-Role` header (`portfolio_manager`, `risk_manager`, `compliance_officer`, `cio`), defaulting to `portfolio_manager`; with login on it is ignored. In Swagger, click Authorize: **Login** takes a token, **CallerRole** a role. Every response carries `Cache-Control: no-store`. |
 | Request ID | Send `X-Request-ID` (1–64 chars of `A–Z a–z 0–9 . _ -`) to correlate logs and traces; otherwise the API mints one. Every response returns it. |
 | Timing | Every response carries `X-Response-Time-ms`. |
 | Errors | RFC 9457 `application/problem+json`: `type`, `title`, `status`, `detail`, `instance`, `request_id`, and `errors` for validation failures. Headers set by the framework survive: a 405 lists the allowed methods in `Allow`. A body that is not valid JSON gets a 400. |

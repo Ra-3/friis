@@ -27,6 +27,11 @@ READINESS_CHECKS: dict[str, Callable[[], Any]] = {
 # Which database serves requests: "primary: Neon (…)" or "fallback: … (the primary did
 # not answer at startup)". Reported, never a failure: the fallback is a working database.
 DATABASE_IN_USE = "database_in_use"
+# Where traces go ("langfuse", or "log only") and whether document search is ready
+# ("ready (astra-db)", or "not ready: …" while the vector database wakes). They inform:
+# FRIIS serves without either, sending document questions to a person meanwhile (E9).
+TRACING, SEARCH_INDEX = "tracing", "search_index"
+INFORMS = {DATABASE_IN_USE, TRACING, SEARCH_INDEX}
 
 
 @router.get("/health", operation_id="getHealth", summary="Liveness probe")
@@ -42,7 +47,9 @@ def health() -> HealthStatus:
         "With tickets in PostgreSQL, `checks.database_in_use` says which database serves "
         "requests: the primary (Neon), or the fallback PostgreSQL when Neon did not answer "
         "at startup. FRIIS logs a warning before it switches, and stays on that database "
-        "until it restarts."
+        "until it restarts. `checks.search_index` says whether document search is ready "
+        "and on which vector store, and `checks.tracing` where traces go; neither fails "
+        "the probe."
     ),
     responses={503: {"model": ReadinessStatus, "description": "A dependency failed to load"}},
 )
@@ -63,9 +70,11 @@ async def ready(request: Request, response: Response) -> ReadinessStatus:
     else:
         checks["database"] = await _database_check(pool)
         checks[DATABASE_IN_USE] = database.summary  # informs; never fails the probe
-    ok = all(
-        v == "ok" or v.startswith("not used") for k, v in checks.items() if k != DATABASE_IN_USE
-    )
+    retriever = request.app.state.retriever
+    if retriever is not None:
+        checks[SEARCH_INDEX] = retriever.status
+    checks[TRACING] = "langfuse" if request.app.state.langfuse is not None else "log only"
+    ok = all(v == "ok" or v.startswith("not used") for k, v in checks.items() if k not in INFORMS)
     if not ok:
         response.status_code = 503
     return ReadinessStatus(status="ready" if ok else "not_ready", checks=checks)

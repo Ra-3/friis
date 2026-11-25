@@ -207,7 +207,7 @@ Each pattern is here because it solves a specific FRIIS problem; the last column
 | **Plan templates (template method)** | One fixed plan per intent; A2's entities fill its slots | Same intent, same steps: plans are reproducible and reviewable |
 | **Corrective RAG** | `grade_retrieval` → one rewrite → escalate | Weak retrieval is fixed or handed off, never answered from |
 | **Small-to-big retrieval** | Match rows and clauses, return their table or section (`expand_to_parents`) | Precise matching with enough context to answer |
-| **Cache-aside** | Verified answers cached by (prompt keys, model IDs, corpus and data versions, role, question) | Identical questions get identical answers, instantly |
+| **Cache-aside** | Not built. Owner decision, Nov 24: nothing is cached; every question calls the model, the embedding model and the vector store | A repeated question is answered from the same evidence by the same code, not replayed |
 | **Record–replay** | Recorded LLM outputs replayed in graph tests | CI tests orchestration deterministically, with no API cost |
 | **Human feedback loop** | Reviewer decisions become candidate evaluation items | The evaluation sets grow from real use |
 
@@ -259,7 +259,7 @@ flowchart TD
   respond --> done
 ```
 
-Hexagons are agent nodes; `guard_input`, `cache_lookup` and `respond` are plain code. The graph runs only for `POST /api/v1/queries`, and every LLM call in it goes to gpt-5-mini; A5 and A7 make none. Colour is build status: A2 and A8 are partly built (routing rules, the numbers check and the confidence formula exist), A7's triggers and ticket queue exist, and `await_signoff` is red because a person decides there.
+Hexagons are agent nodes; `guard_input`, `cache_lookup` and `respond` are plain code. `cache_lookup` was planned and is not built: since Nov 24 nothing is cached, by the owner's decision. The graph runs only for `POST /api/v1/queries`, and every LLM call in it goes to gpt-5-mini; A5 and A7 make none. Colour is build status: A2 and A8 are partly built (routing rules, the numbers check and the confidence formula exist), A7's triggers and ticket queue exist, and `await_signoff` is red because a person decides there.
 
 ### 5.3 Shared state (`FriisState`)
 
@@ -365,7 +365,7 @@ These features are what lift FRIIS above a single-agent RAG chatbot. "Built" mea
 | Deterministic confidence | 0.60 × claim coverage + 0.25 × retrieval grade + 0.15 × route agreement; −0.10 for a fixable gap; capped at 0.50 if any number is ungrounded | An explainable, reproducible E9 threshold instead of a model's self-reported confidence | Built: `agents/confidence.py` |
 | Entity carry-over | The thread keeps the last resolved portfolio, asset and sector, so "and its tech exposure?" means the previous fund | Better follow-up answers without a long history in the prompt | Planned, Sprint 4 (Task 18) |
 | Deadline-aware fan-out | Parallel specialists share the route's latency budget; a late A6 gives a partial answer flagged for review instead of a timeout | P95 stays inside 6 s without hiding gaps | Planned, Sprint 6 |
-| Answer cache | Verified answers keyed by a hash of prompt keys, model IDs, corpus and data versions, role and question; any version change is a miss | Identical questions get identical answers; repeat cost drops to zero | Planned, Sprint 7 |
+| Answer cache | Dropped (owner decision, Nov 24): nothing a model, a search or a tool returns is kept for the next question | Every answer comes from that request's own calls | Not built |
 | Record–replay tests | A passing run's LLM outputs are stored and replayed in graph tests | Orchestration changes are tested deterministically in CI with no API calls | Planned, Sprint 5 |
 | Reviewer feedback loop | Ticket decisions are captured as candidate evaluation items | Evaluation data grows from the cases that needed a person | Planned, with the datasets |
 
@@ -462,7 +462,7 @@ Every step inside the box is code that AGENT A3 runs; AGENT A6 reuses the same s
 | --- | --- | --- | --- |
 | Query understanding | A finance glossary maps question words to document wording ("concentration limit" → "single issuer limit"), portfolio names to IDs, and the intent to the documents searched first | Higher recall on exact policy terms and scoped search, with no LLM call | Built: `retrieval/query.py`, `config/glossary.yaml` |
 | Deterministic fusion | Reciprocal rank fusion with ties broken on chunk ID | Same inputs, same ranking (SLO 20) | Built: `retrieval/ranking.py` |
-| MMR diversity | Maximal marginal relevance drops near-duplicate chunks | More distinct evidence inside the same 5-chunk budget | Built |
+| One hit per section | The best-ranked chunk of each section, for the five best sections (it replaced MMR on Nov 24, F44) | A place for each source inside the same 5-hit budget | Built |
 | Small-to-big | Match on rows and clauses, return their table or section | The writer sees the whole limits table, not one orphan row | Built (`expand_to_parents`) |
 | Corrective RAG | Grade by rerank scores: correct → answer; ambiguous → answer with lower confidence; incorrect → one rewrite, then E9 | Weak evidence is repaired or handed off, never answered from | Built (`grade_retrieval`); rewrite prompt written |
 | Table-aware chunks with context headers | One table row per chunk with its header row and a "document · section · table" header | Tables stay readable; citations are exact | Planned, Sprint 4 |
@@ -485,7 +485,7 @@ FRIIS treats repeatability as a requirement. The same question, under the same v
 | Confidence | A formula, not the model's self-report | `agents/confidence.py` (built) |
 | Data and corpus | Seeded generator (fix D2), versioned SQL dump and corpus | Sprint 4 |
 | Prompts | Versioned files, pinned per release; the prompt key is in every trace | `friis.prompts` (built) |
-| Repeated questions | Answer cache keyed by all of the above | Sprint 7 |
+| Repeated questions | No cache (Nov 24): the same question runs again, and gives the same facts because code computes them | Built |
 | Regressions | Record–replay graph tests; the three-run repeatability check on every release candidate | [Dataset plan §5](evaluation-datasets-plan.md) |
 
 What can still vary is the wording of the answer text from one run to the next, because gpt-5-mini cannot run at temperature 0. That is why SLO 20 compares facts: route, triggers, citations and numbers must match exactly, and wording is judged by semantic equivalence. Without temperature 0, SLO 20 leans harder on the controls above; the Sprint 4 baseline measures it.
@@ -507,7 +507,7 @@ FRIIS spends tokens only where judgement is needed. Everything that can be compu
 | Parallelism | A3 ∥ A4, A5 ∥ A6 | Multi-agent route fits 6 s |
 | Small context | Row-level chunks, top 5, ≤ 2,500 tokens; history = last 5 turns + summary | Writer input ≤ 6,000 tokens |
 | Short, structured output | JSON schemas, `max_output_tokens`, no chain of thought on router calls | Fewer output tokens, easier checks |
-| Caching | `lru_cache` for policy, budgets and prompts; embedding cache for repeated questions; OpenAI prompt caching for static system prompts (cached input costs a tenth) | Repeat work is skipped |
+| Caching | None of results (Nov 24). Only configuration files are read once at startup, and Auth0's public keys are kept for ten minutes | Every request's spend and latency are its own |
 | Measure | One Langfuse span per node with tokens, cost and latency; SLO 17 reports average and P95 | Regressions are visible per agent |
 
 Token envelope per query, from the budgets: typical single route about 8,500 tokens (A2 plus one draft and one reflection); worst case about 33,000 tokens (every LLM agent at its cap, including the redraft and its second verification). At gpt-5-mini list prices ($0.25 per million input tokens, $2.00 per million output tokens) the worst case, 30,800 input and 2,470 output tokens, costs about $0.013 per question, inside SLO 17 ($0.02 average, $0.05 at P95). The output caps include reasoning tokens, so the bound holds once the budget guard enforces the caps; embedding calls are extra.

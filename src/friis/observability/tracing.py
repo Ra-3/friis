@@ -48,6 +48,11 @@ class Span:
     # What the step read and produced ({"input": …, "output": …}): question text, prompts,
     # replies. Never written to the log; sent to Langfuse only with FRIIS_TRACE_CONTENT.
     content: dict[str, Any] = field(default_factory=dict)
+    # On a root span only: what the whole trace is filed under (name, user_id,
+    # session_id, tags) and how it was graded (confidence, escalated). A trace store
+    # lists, filters and charts traces by these (trace_labels, trace_scores).
+    labels: dict[str, Any] = field(default_factory=dict)
+    scores: dict[str, float] = field(default_factory=dict)
 
 
 Sink = Callable[[Span], None]
@@ -75,10 +80,43 @@ def trace_content(**content: Any) -> None:
         root.content.update(content)
 
 
+def trace_labels(
+    *,
+    name: str | None = None,
+    user_id: str | None = None,
+    session_id: str | None = None,
+    tags: list[str] | None = None,
+) -> None:
+    """File the current trace: its name, who asked, which conversation, and tags.
+
+    Each call adds to what is known: the API names the caller and the thread, the graph
+    adds the route and the use case as it decides them. Outside a trace it does nothing.
+    """
+    root = _root_span.get()
+    if root is None:
+        return
+    for key, value in (("name", name), ("user_id", user_id), ("session_id", session_id)):
+        if value:
+            root.labels[key] = value
+    known = root.labels.setdefault("tags", [])
+    known += [tag for tag in tags or [] if tag not in known]
+
+
+def trace_scores(**scores: float) -> None:
+    """Grade the current trace with numbers a dashboard can chart (A8's confidence,
+    whether the answer was verified, whether it went to a person)."""
+    root = _root_span.get()
+    if root is not None:
+        root.scores.update(scores)
+
+
 def log_span(span: Span) -> None:
     """The default sink: one structured log line per finished span."""
     record = asdict(span)
     record.pop("content", None)  # text stays out of the log
+    for key in ("labels", "scores"):  # only a root span that set them has any
+        if not record[key] or record[key] == {"tags": []}:
+            record.pop(key)
     record["started_at"] = span.started_at.isoformat()
     log.info("span %s", span.name, extra={"span": record})
 

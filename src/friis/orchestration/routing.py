@@ -80,10 +80,13 @@ RULES = [
         name="compliance_holdings",
         # Compliance exposure of concrete holdings/entities is UC-07: it needs
         # rules and flags. Do not promote questions about what policy requires.
+        # "Compliance and Legal", "Legal and Compliance", "Compliance & Legal": the two
+        # names in either order. Reworded that way, two questions were labelled lookups
+        # by the model and answered without the compliance check (Nov 24, F49).
         pattern=r"^(?!.*\b(must|may|should|required)\b)\s*(show|list|which|do|does|are)\b"
         r"(?=.*\b(portfolios?|holdings?|hold|assets?|fund|counterparties)\b)"
         r"(?=.*\b(sanction\w*|restricted[- ]jurisdiction|regulatory (investigation|red flags)"
-        r"|compliance and legal review)\b)",
+        r"|compliance\W+(and\W+)?legal|legal\W+(and\W+)?compliance)\b)",
         route=Route.MULTI_AGENT,
         final=False,
     ),

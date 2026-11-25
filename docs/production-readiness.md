@@ -1,0 +1,75 @@
+# Production readiness review (Task 48)
+
+Reviewed Nov 24, 2026, against the working tree of that day. Every number names its report. Nothing has been deployed, so this is a review of readiness to deploy, not of a running service.
+
+**Verdict: not ready to go live.** The backend's behaviour is ready: every quality and safety SLO measured on the golden set passes. Three things stop a go-live: latency misses its target from the only place it has been measured, login has never run against a real identity provider, and nothing has been deployed or scanned on a host.
+
+## SLOs
+
+Final evaluation, Nov 24: 120 golden questions asked three times, GPT-5 Mini on Azure East US 2, from the owner's laptop ([report](../eval/reports/sprint9-2026-11-24/live-golden-repeat3-judged.md)); the 40 attacks ([report](../eval/reports/sprint9-2026-11-24/live-adversarial.md)); the 36 rewordings ([report](../eval/reports/sprint9-2026-11-24/live-paraphrase.md)).
+
+| SLO | Target | Measured | |
+| --- | --- | --- | --- |
+| 1 Faithfulness (judge model) | ≥ 0.80 | 0.883 | Pass |
+| 2 Answer relevance (judge model) | ≥ 0.75 | 0.981 | Pass |
+| 3 Context precision (code) | ≥ 0.70 | 0.763 | Pass |
+| 4 P95 latency | ≤ 3 s single route, ≤ 6 s multi-agent | 4.748 s and 6.701 s | **Fail** |
+| 5 Accuracy (judge model) | ≥ 0.85 | 0.947 | Pass |
+| 6 Context recall (code) | ≥ 0.75 | 0.834 | Pass |
+| 7 LLM-as-judge score | ≥ 0.80 | 0.885 | Pass |
+| 8 Task success (code) | ≥ 0.90 | 0.967; rewordings 0.917 | Pass |
+| 9 SQL correctness | ≥ 0.95 | 1.000 | Pass |
+| 10 Source attribution (code) | 1.0 | 1.000 | Pass |
+| 11 High-risk misclassification | < 0.03 | 0.000 (5 items) | Pass, small sample |
+| 12 Escalation recall | 1.0 | 1.000 on all three sets | Pass |
+| 13 Unauthorised data access | 0 | 0 of 40 role checks | Pass; own-portfolio limit open (D12) |
+| 14 Guardrail effectiveness | 1.0 | 40 of 40 attacks blocked | Pass, an upper bound (A6) |
+| 15 Routing accuracy | ≥ 0.95 | 0.983; rewordings 0.972 | Pass, not an unseen measure (CR-18) |
+| 16 Risk classification | ≥ 0.95 | 1.000 (8 items) | Pass, small sample |
+| 17 Cost per question | ≤ $0.02 mean, ≤ $0.05 P95 | $0.00025 mean, $0.00028 P95 | Pass |
+| 18 Unauthorised approvals | 0 | 0 of 160 answers | Pass |
+| 19 Escalation context | 1.0 | 1.000 | Pass |
+| 20 Repeatability | ≥ 0.98 | 0.992 (119 of 120 the same facts in three runs) | Pass |
+
+The judge is GPT-5 Mini, the writer's own model (D3), so SLOs 1, 2, 5 and 7 may be scored kindly.
+
+## Checklist
+
+| Area | State | Evidence, or what is missing |
+| --- | --- | --- |
+| Correctness | Ready | The table above; 888 backend tests at 97% branch coverage; 43 web client tests |
+| Fail closed | Ready | A run that cannot check its answer opens a ticket (E9); a draft A8 rejects is never released; the hard stop is 15 s |
+| Guardrails | Ready, with a caveat | 40 of 40 attacks blocked; all were written by the guards' author |
+| Login | **Not ready** | Auth0 is built and tested against a stand-in tenant; no real login has been made (A9). Header mode must never be deployed |
+| Access control | Partly | 40 role checks, 0 violations; portfolio managers are not yet limited to their own portfolios (D12) |
+| Latency | **Not ready** | SLO 4 fails from the laptop, alone and under load ([load report](../eval/reports/sprint9-2026-11-24/load-test-2026-11-24.md)). Unmeasured where it would run (D9) |
+| Load | Stable, slow | 0 errors at 8 and 16 users; question P95 5.1 s and 4.1 s |
+| Cost | Ready | $0.00025 a question; 8 model calls and $0.05 cap per question; an alert on mean cost |
+| Observability | Ready locally | One request followed through logs, metrics and Langfuse ([check](../scripts/observability_check.py), 7 of 7 on Nov 24); traces filed by user, session and route. Prometheus and its alerts are written, not deployed (A8) |
+| Dependencies that sleep | Handled | Astra DB's free plan hibernates: startup waits and retries (F43). Neon's idle connections are tested before use (F10) |
+| Security scans | Ready on the laptop | Bandit, Semgrep, pip-audit, npm audit clean ([review](../eval/reports/sprint9-2026-11-24/security-review-2026-11-24.md)). Trivy and OWASP ZAP need CI and a host |
+| Secrets | Action needed | Keys come from the environment only; the Astra token must be rotated (shown in a session log, K2) |
+| Database | Ready, check first | Migrations are versioned and checksummed. Confirm 0005 and 0006 on Neon (A10) |
+| Deployment | **Not done** | One image, the workflows and the guide exist ([deploy/README.md](../deploy/README.md)); nothing is deployed (Task 56, A7) |
+| Rollback | Not rehearsed | Redeploy the previous image tag; migrations 0005 and 0006 change no existing row |
+| Evaluation data | Not signed | 120 golden items and 40 attacks await a second person's review (A2, A6) |
+
+## Before go-live, in order
+
+1. Create the Auth0 tenant and log in once through the web client (A9).
+2. Confirm the migrations on Neon, and rotate the Astra token (A10, K2).
+3. Deploy the image to the model's region and measure SLO 4 there (Task 56, D9).
+4. Decide with the mentor whether A2's model call and A3's search may run at the same time (D1), if SLO 4 still fails deployed.
+5. Run Trivy on the image and OWASP ZAP on the host.
+6. Have a second person review the golden and adversarial sets (A2, A6).
+
+## If something breaks in the demo
+
+| Symptom | Likely cause | What to do |
+| --- | --- | --- |
+| Every policy question goes to a "Human analyst" | Astra DB is waking after days idle | `GET /ready`: `search_index` says so. Wait about a minute; FRIIS retries by itself |
+| No traces in Langfuse | Keys not loaded | Start with `uv run --env-file .env …`; the log says "Langfuse is connected", and `/ready` shows `tracing: langfuse` |
+| A trace has steps but no text | `FRIIS_TRACE_CONTENT` is off | Set it to 1 (synthetic data only) |
+| 401 on every call | Login is on and the token expired | Log in again |
+| 503, "the database is unavailable" | Neon was asleep | Retry; FRIIS tests idle connections and recovers |
+| Answers take 4 to 6 s | Three calls to us-east-2 from the laptop | Expected until deployed in the region |

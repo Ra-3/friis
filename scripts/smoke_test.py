@@ -83,6 +83,24 @@ def _not_yet(response: httpx.Response, _: Context) -> str | None:
     return None if "to be completed" in detail else f"unexpected detail: {detail}"
 
 
+def _login_off(response: httpx.Response, _: Context) -> str | None:
+    detail = response.json().get("detail", "")
+    return None if "Login is off" in detail else f"unexpected detail: {detail}"
+
+
+def _login_mode(response: httpx.Response, _: Context) -> str | None:
+    """The smoke test runs against header mode, where there is no login to describe."""
+    body = response.json()
+    ok = body.get("mode") == "header" and body.get("auth0") is None
+    return None if ok else f"expected header mode with no Auth0 settings, got {body}"
+
+
+def _is_caller(response: httpx.Response, _: Context) -> str | None:
+    body = response.json()
+    ok = body.get("role") == ANALYST and body.get("user_id") is None
+    return None if ok else f"expected the role sent and no user, got {body}"
+
+
 def _has_turns(response: httpx.Response, _: Context) -> str | None:
     speakers = [t["speaker"] for t in response.json()["turns"]]
     return None if speakers[:2] == ["user", "assistant"] else f"turns were {speakers}"
@@ -197,8 +215,19 @@ CHECKS = [
         verify=_has_turns,
     ),
     Check("getMetrics", "GET", "/metrics", 200, verify=_text("friis_http_requests_total")),
+    # Login (Task 43): off in header mode, so a 501 that says so; JWT mode is tested in
+    # tests/test_auth.py, which needs a users table.
+    Check(
+        "issueToken",
+        "POST",
+        f"{V1}/auth/token",
+        501,
+        body={"email": "nobody@example.com", "password": "not a real password"},
+        verify=_login_off,
+    ),
+    Check("getLoginConfig", "GET", f"{V1}/auth/config", 200, verify=_login_mode),
+    Check("getCaller", "GET", f"{V1}/auth/me", 200, role=ANALYST, verify=_is_caller),
     # To be completed: each must say so with a 501 until its step lands.
-    Check("issueToken", "POST", f"{V1}/auth/token", 501, verify=_not_yet),
     Check("startIngestion", "POST", f"{V1}/ingestions", 501, verify=_not_yet),
     Check("receivePaymentWebhook", "POST", f"{V1}/payments/webhook", 501, verify=_not_yet),
 ]

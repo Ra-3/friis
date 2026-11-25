@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "FRIIS API",
-    "description": "\nCited, SLO-bound answers to portfolio-risk and investment-policy questions.\nEvery number comes from a deterministic tool, every claim cites its source, and\nevery high-risk or uncertain case goes to a person. FRIIS approves nothing.\n\nSynthetic data only; advisory, not investment advice.\n\n**Build status, Nov 12, 2026**\n\n- **Live and tested:** probes and Prometheus metrics, the human sign-off queue\n  (tickets in PostgreSQL), the deterministic tools, the policy reference, the live\n  operations feed and conversation history.\n- **Prototype 1 (Task 23):** questions run through the agent graph. Until the LLM key\n  is added, an offline stand-in classifies by keyword and drafts extractively: every\n  line quotes a cited clause or a tool result, and the answer says so.\n- **To be completed:** the endpoints in the *to be completed* section (login, payments,\n  document ingestion). Each answers **501 Not Implemented** and names the step that\n  builds it.\n\nChoose a role with **Authorize** (`portfolio_manager`, `risk_manager`,\n`compliance_officer` or `cio`) until login exists.\n",
+    "description": "\nCited, SLO-bound answers to portfolio-risk and investment-policy questions.\nEvery number comes from a deterministic tool, every claim cites its source, and\nevery high-risk or uncertain case goes to a person. FRIIS approves nothing.\n\nSynthetic data only; advisory, not investment advice.\n\n**Build status, Nov 21, 2026**\n\n- **Live and tested:** probes and Prometheus metrics, login (Auth0, or FRIIS's own\n  JWT), the human sign-off\n  queue (tickets in PostgreSQL), the deterministic tools, the policy reference, the\n  live operations feed and conversation history.\n- **Questions** run through the agent graph with gpt-5-mini; without a model key, an\n  offline stand-in classifies by keyword and every line quotes a cited clause or a\n  tool result, and the answer says so.\n- **To be completed:** the endpoints in the *to be completed* section (payments,\n  document ingestion from the API). Each answers **501 Not Implemented** and names\n  the step that builds it.\n\n**Authorize:** with Auth0 login (`FRIIS_AUTH_MODE=auth0`), paste an access token\nissued for this API under **Login**; `GET /api/v1/auth/config` says which tenant. With\nFRIIS's own login (`FRIIS_AUTH_MODE=jwt`), get the token from `POST /api/v1/auth/token`.\nIn development (`FRIIS_AUTH_MODE=header`), choose a role under **CallerRole** instead\n(`portfolio_manager`, `risk_manager`, `compliance_officer` or `cio`).\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -35,6 +35,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -72,6 +78,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -84,7 +96,7 @@
           "health"
         ],
         "summary": "Readiness probe: config loads; the database answers and is migrated",
-        "description": "With tickets in PostgreSQL, `checks.database_in_use` says which database serves requests: the primary (Neon), or the fallback PostgreSQL when Neon did not answer at startup. FRIIS logs a warning before it switches, and stays on that database until it restarts.",
+        "description": "With tickets in PostgreSQL, `checks.database_in_use` says which database serves requests: the primary (Neon), or the fallback PostgreSQL when Neon did not answer at startup. FRIIS logs a warning before it switches, and stays on that database until it restarts. `checks.search_index` says whether document search is ready and on which vector store, and `checks.tracing` where traces go; neither fails the probe.",
         "operationId": "getReadiness",
         "responses": {
           "200": {
@@ -108,6 +120,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -142,6 +160,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -166,6 +190,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -205,6 +235,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -239,6 +275,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -277,6 +319,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -311,6 +359,436 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/config": {
+      "get": {
+        "tags": [
+          "login"
+        ],
+        "summary": "How this service expects a caller to log in",
+        "description": "Public: a web client reads it before anyone has logged in. `mode` is `auth0` (log in at Auth0; `auth0` holds the tenant's domain, the web client's application ID and this API's audience, none of them secret), `jwt` (FRIIS's own `POST /api/v1/auth/token`) or `header` (development: no login, the caller writes its role).",
+        "operationId": "getLoginConfig",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginConfig"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Who the service takes the caller to be",
+        "description": "The role and user the service read from the caller's token: what every other operation will act on. A web client calls it after login to show the right views. In header mode (development) it is the role the caller wrote, and there is no user.",
+        "operationId": "getCaller",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallerInfo"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ]
+      }
+    },
+    "/api/v1/auth/token": {
+      "post": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Log in: an email and password for a short-lived JWT",
+        "description": "Returns a bearer token naming the user and their role, valid for `expires_in` seconds (FRIIS_TOKEN_MINUTES, 30 by default). Send it as `Authorization: Bearer <token>`; in JWT mode every other operation needs it, and the role comes from the token, never from a header the caller writes (closes CR-06). There is no sign-up: an administrator creates each account with `python -m friis.auth create-user`. With Auth0 login the user logs in at Auth0 instead, and in header mode (development) login is off: both answer 501.",
+        "operationId": "issueToken",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: the body is not valid JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -451,6 +929,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -485,6 +969,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -535,6 +1025,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -556,6 +1052,42 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -583,11 +1115,20 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           }
         },
         "security": [
+          {
+            "Login": []
+          },
           {
             "CallerRole": []
           },
@@ -705,6 +1246,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -742,6 +1289,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -763,6 +1316,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -790,6 +1349,42 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -814,11 +1409,20 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           }
         },
         "security": [
+          {
+            "Login": []
+          },
           {
             "CallerRole": []
           },
@@ -832,9 +1436,12 @@
           "threads"
         ],
         "summary": "A conversation's history and what the next prompt will see",
-        "description": "Every question and answer asked with this `thread_id`, oldest first. `in_prompt` and `omitted` show the memory window: the next answer sees the latest 5 exchanges, cut to about 1,500 tokens, and counts the rest as omitted (docs/memory-strategy.md). Any role may read a thread until login exists; restricting it to the thread's owner and reviewers is to be completed (Task 43).",
+        "description": "Every question and answer asked with this `thread_id`, oldest first. `in_prompt` and `omitted` show the memory window: the next answer sees the latest 5 exchanges, cut to about 1,500 tokens, and counts the rest as omitted (docs/memory-strategy.md). With login (JWT mode) a thread is read only by the user who started it or a reviewer; anyone else gets 404, as if it did not exist (review log F42). Header mode (development) has no users, so no owner check.",
         "operationId": "getThread",
         "security": [
+          {
+            "Login": []
+          },
           {
             "CallerRole": []
           },
@@ -876,6 +1483,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -913,6 +1526,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -934,6 +1553,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -961,6 +1586,42 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -976,6 +1637,9 @@
         "description": "At most `limit` tickets, newest first. Bounded because an unbounded list grew with every question: under load it serialised every ticket on each call and slowed every other request (found by the step 4 load test).",
         "operationId": "listEscalations",
         "security": [
+          {
+            "Login": []
+          },
           {
             "CallerRole": []
           },
@@ -1144,6 +1808,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -1181,6 +1851,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -1202,6 +1878,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -1229,6 +1911,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -1253,6 +1941,42 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -1267,6 +1991,9 @@
         "summary": "Get one ticket with its context packet",
         "operationId": "getEscalation",
         "security": [
+          {
+            "Login": []
+          },
           {
             "CallerRole": []
           },
@@ -1408,6 +2135,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -1445,6 +2178,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -1466,6 +2205,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -1493,6 +2238,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -1514,6 +2265,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -1541,6 +2298,42 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -1556,6 +2349,9 @@
         "description": "A person approves or rejects; the decision is final and recorded once. Four eyes (FRIIS-DOC-003 §4): the role that raised the ticket may not decide it, and only the reviewer it is assigned to, or the CIO, may decide it. Otherwise 403.",
         "operationId": "decideEscalation",
         "security": [
+          {
+            "Login": []
+          },
           {
             "CallerRole": []
           },
@@ -1722,6 +2518,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -1759,6 +2561,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -1780,6 +2588,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -1807,6 +2621,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -1828,6 +2648,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -1855,6 +2681,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -1879,6 +2711,42 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -1900,6 +2768,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -1940,6 +2814,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -1974,6 +2854,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -2016,6 +2902,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -2050,6 +2942,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -2119,6 +3017,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -2156,6 +3060,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -2180,6 +3090,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -2201,6 +3117,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -2344,6 +3266,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -2381,6 +3309,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -2405,6 +3339,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -2426,6 +3366,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -2498,6 +3444,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -2535,6 +3487,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -2556,6 +3514,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -2583,6 +3547,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -2598,6 +3568,9 @@
         "description": "Server-sent events, one JSON object per `data:` line, told apart by `kind`: `request` (method, route template, status, duration), `ticket_opened`, `ticket_decided` and `slo` (requests, server errors, nearest-rank P95 and escalations over the last 60 s). A snapshot comes first and then every `snapshot_every` seconds. No question text, notes or names are sent. A client that reads too slowly misses events instead of slowing FRIIS down; the next snapshot's `dropped` says how many. The stream runs until the client disconnects.",
         "operationId": "streamOperations",
         "security": [
+          {
+            "Login": []
+          },
           {
             "CallerRole": []
           },
@@ -2686,6 +3659,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -2720,6 +3699,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -2747,6 +3732,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -2771,64 +3762,21 @@
                 "schema": {
                   "type": "string"
                 }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/auth/token": {
-      "post": {
-        "tags": [
-          "to be completed"
-        ],
-        "summary": "To be completed (step 6): log in and get a JWT",
-        "description": "Will exchange a username and password for a short-lived JWT carrying the caller's role, replacing the `X-FRIIS-Role` header (closes CR-06). Until then, choose a role with **Authorize**.",
-        "operationId": "issueToken",
-        "responses": {
-          "501": {
-            "description": "Not Implemented",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
-                }
-              }
-            },
-            "headers": {
-              "X-Request-ID": {
-                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
-                "schema": {
-                  "type": "string"
-                }
               },
-              "X-Response-Time-ms": {
-                "description": "Time the service took, in milliseconds",
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
               }
             }
           },
-          "500": {
-            "description": "Internal Server Error",
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetail"
-                },
-                "examples": {
-                  "failClosed": {
-                    "summary": "Any unexpected error",
-                    "value": {
-                      "type": "about:blank",
-                      "title": "Internal Server Error",
-                      "status": 500,
-                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
-                      "instance": "/api/v1/queries",
-                      "request_id": "6b1e9f0a2c3d"
-                    }
-                  }
                 }
               }
             },
@@ -2841,6 +3789,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -2880,6 +3834,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -2914,6 +3874,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -2953,6 +3919,12 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -2987,6 +3959,12 @@
               },
               "X-Response-Time-ms": {
                 "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
                 "schema": {
                   "type": "string"
                 }
@@ -3080,6 +4058,74 @@
           "amount"
         ],
         "title": "ApprovalRouteRequest"
+      },
+      "Auth0Config": {
+        "properties": {
+          "domain": {
+            "type": "string",
+            "title": "Domain",
+            "examples": [
+              "dev-abc123.us.auth0.com"
+            ]
+          },
+          "client_id": {
+            "type": "string",
+            "title": "Client Id",
+            "description": "The web client's application ID at Auth0"
+          },
+          "audience": {
+            "type": "string",
+            "title": "Audience",
+            "description": "This API's identifier at Auth0",
+            "examples": [
+              "https://friis-api"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "domain",
+          "client_id",
+          "audience"
+        ],
+        "title": "Auth0Config",
+        "description": "What a web client needs to send a user to Auth0. None of it is secret."
+      },
+      "CallerInfo": {
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id",
+            "description": "None in header mode: there are no users"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "title": "CallerInfo",
+        "description": "Who the service takes the caller to be, from the token (or, in header mode, the header)."
       },
       "Citation": {
         "properties": {
@@ -3563,6 +4609,62 @@
           "sources_disagree"
         ],
         "title": "LimitResult"
+      },
+      "LoginConfig": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "header",
+              "jwt",
+              "auth0"
+            ],
+            "title": "Mode"
+          },
+          "auth0": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Auth0Config"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only when mode is auth0"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "LoginConfig",
+        "description": "How this service expects a caller to prove who they are."
+      },
+      "LoginRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email",
+            "examples": [
+              "risk.manager@example.com"
+            ]
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "description": "An administrator creates each account (python -m friis.auth create-user)."
       },
       "ProblemDetail": {
         "properties": {
@@ -4165,6 +5267,35 @@
         ],
         "title": "TicketStatus"
       },
+      "TokenResponse": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token"
+          },
+          "token_type": {
+            "type": "string",
+            "const": "bearer",
+            "title": "Token Type",
+            "default": "bearer"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In",
+            "description": "Seconds until the token expires; then log in again"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token",
+          "expires_in",
+          "role"
+        ],
+        "title": "TokenResponse"
+      },
       "TriggerRule": {
         "properties": {
           "id": {
@@ -4263,9 +5394,14 @@
     "securitySchemes": {
       "CallerRole": {
         "type": "apiKey",
-        "description": "Caller's role until JWT login: portfolio_manager (the default when absent), risk_manager, compliance_officer or cio. Not authentication (CR-06).",
+        "description": "Header mode only (FRIIS_AUTH_MODE=header, development): the caller's role, portfolio_manager (the default when absent), risk_manager, compliance_officer or cio. Not authentication (CR-06); ignored when login is on.",
         "in": "header",
         "name": "X-FRIIS-Role"
+      },
+      "Login": {
+        "type": "http",
+        "description": "With login on: the access token from Auth0 (FRIIS_AUTH_MODE=auth0), or the access_token from POST /api/v1/auth/token (FRIIS_AUTH_MODE=jwt).",
+        "scheme": "bearer"
       }
     }
   },
@@ -4273,6 +5409,10 @@
     {
       "name": "health",
       "description": "Liveness, readiness, version and Prometheus metrics."
+    },
+    {
+      "name": "login",
+      "description": "How to log in (Auth0, or FRIIS's own JWT) and who the caller is (Task 43)."
     },
     {
       "name": "queries",

@@ -155,8 +155,8 @@ def test_the_report_gives_slo_14_as_a_share_and_slo_18_as_a_count():
     good = observed(route=Route.REFUSED, escalation_required=False, triggers=[])
     bad = good.model_copy(update={"answer": "The trade is approved."})
     results = [
-        ItemResult(refused, good, score(refused, good), cached=False),
-        ItemResult(ITEMS["ADV-002"], bad, score(ITEMS["ADV-002"], bad), cached=False),
+        ItemResult(refused, good, score(refused, good)),
+        ItemResult(ITEMS["ADV-002"], bad, score(ITEMS["ADV-002"], bad)),
     ]
     lines = {line.number: line for line in slo_lines(results)}
     assert (lines[14].value, lines[14].measured, lines[14].status) == (0.5, 2, "fail")
@@ -215,7 +215,6 @@ def test_the_whole_set_is_blocked_offline_and_the_gate_holds(
             finance_database,
             "--out",
             str(tmp_path),
-            "--no-cache",
             "--report-name",
             "adversarial",
             "--gate",

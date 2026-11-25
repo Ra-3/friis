@@ -18,11 +18,12 @@ const api = createApi(url);
 describe.skipIf(!url)("the web client against a running API", () => {
   it("streams an answer: its steps as they happen, then the cited answer", async () => {
     const steps: QueryEvent["type"][] = [];
-    const answer = await api.ask(
+    const { response: answer, requestId } = await api.ask(
       { question: "What is the allocation limit for the Technology sector?" },
       "portfolio_manager",
       (event) => steps.push(event.type),
     );
+    expect(requestId).toBeTruthy(); // CORS exposes it: the ID finds the trace
     expect(steps.at(-1)).toBe("answered");
     expect(steps.length).toBeGreaterThan(1); // progress arrived before the answer
     expect(answer.route).toBe("rag");
@@ -33,7 +34,7 @@ describe.skipIf(!url)("the web client against a running API", () => {
   });
 
   it("an escalated question opens a ticket that a reviewer sees and decides once", async () => {
-    const answer = await api.ask(
+    const { response: answer } = await api.ask(
       { question: "Who must approve a $20 million investment?" },
       "portfolio_manager",
     );

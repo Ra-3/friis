@@ -25,7 +25,7 @@ from friis.escalation.triggers import EscalationFacts, evaluate
 from friis.llm.usage import Usage
 from friis.memory import InMemoryThreadMemory, ThreadMemory
 from friis.observability.metrics import Metrics
-from friis.observability.tracing import Tracer
+from friis.observability.tracing import Tracer, trace_labels
 from friis.orchestration.graph import initial_state
 from friis.schemas import Escalation, QueryRequest, QueryResponse, Role, Route
 from friis.services.events import (
@@ -64,13 +64,21 @@ class QueryService:
         self._metrics = metrics
 
     async def events(
-        self, request: QueryRequest, role: Role, request_id: str
+        self, request: QueryRequest, role: Role, request_id: str, owner_id: str | None = None
     ) -> AsyncIterator[QueryEvent]:
         seq = count(1)
+        # File the trace: who asked (the user once logged in, else the role) and in
+        # which conversation. The graph adds the route and the outcome as it runs.
+        trace_labels(
+            name="question",
+            user_id=owner_id or f"role:{role.value}",
+            session_id=request.thread_id,
+            tags=[f"role:{role.value}"],
+        )
         yield Received(seq=next(seq), thread_id=request.thread_id)
         if request.thread_id:  # short-term memory: the question joins its thread (Task 18)
-            await self._memory.append(
-                request.thread_id, "user", request.question, role.value, request_id
+            await self._memory.append(  # raises ThreadNotYours on another user's thread
+                request.thread_id, "user", request.question, role.value, request_id, owner_id
             )
 
         response: QueryResponse | None = None
@@ -103,7 +111,7 @@ class QueryService:
 
         if request.thread_id:
             await self._memory.append(
-                request.thread_id, "assistant", response.answer, role.value, request_id
+                request.thread_id, "assistant", response.answer, role.value, request_id, owner_id
             )
         yield Answered(seq=next(seq), response=response)
 
@@ -192,11 +200,13 @@ class QueryService:
             self._metrics.llm_cost.labels(model).inc(used["cost_usd"])
         self._metrics.question_cost.observe(usage.cost_usd)
 
-    async def answer(self, request: QueryRequest, role: Role, request_id: str) -> QueryResponse:
+    async def answer(
+        self, request: QueryRequest, role: Role, request_id: str, owner_id: str | None = None
+    ) -> QueryResponse:
         """The whole stream reduced to its final answer, for REST."""
         last: QueryEvent | None = None
         answers = 0
-        async for event in self.events(request, role, request_id):
+        async for event in self.events(request, role, request_id, owner_id):
             last = event
             answers += isinstance(event, Answered)
         if answers != 1 or not isinstance(last, Answered):

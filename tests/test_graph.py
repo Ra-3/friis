@@ -537,7 +537,6 @@ def test_the_command_line_runs_the_graph_and_gates_on_the_baseline(
         finance_database,
         "--out",
         str(tmp_path),
-        "--no-cache",
     ]
     assert evaluation_main([*common, "--write-baseline", str(baseline)]) == 0
     assert evaluation_main([*common, "--gate", str(baseline)]) == 0

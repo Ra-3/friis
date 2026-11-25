@@ -103,3 +103,23 @@ async def test_100_concurrent_failures_each_keep_their_own_request_id(app):
     assert all(r.status_code == 500 for r in responses)
     assert [r.headers["X-Request-ID"] for r in responses] == [f"fail-{i}" for i in range(100)]
     assert [r.json()["request_id"] for r in responses] == [f"fail-{i}" for i in range(100)]
+
+
+def test_no_response_may_be_cached_and_a_stream_keeps_its_own_header(app):
+    """Every request runs again (owner decision, Nov 24): a browser or a proxy that kept
+    an answer would replay it without FRIIS asking the model."""
+    with TestClient(app) as client:
+        for path in ("/health", "/api/v1/version", "/api/v1/policy/limits", "/boom"):
+            assert client.get(path).headers["Cache-Control"] == "no-store", path
+        asked = client.post("/api/v1/queries", json={"question": "What is a Tier 4 asset?"})
+        assert asked.headers["Cache-Control"] == "no-store"
+        ask = {"question": "What is a Tier 4 asset?"}
+        with client.stream("POST", "/api/v1/queries/stream", json=ask) as stream:
+            assert stream.headers["Cache-Control"] == "no-cache"  # the SSE response's own
+
+
+def test_readiness_says_where_traces_go_without_failing_on_it(app):
+    with TestClient(app) as client:
+        ready = client.get("/ready")
+    assert ready.status_code == 200
+    assert ready.json()["checks"]["tracing"] == "log only"  # no Langfuse keys in tests

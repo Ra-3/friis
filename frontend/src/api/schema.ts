@@ -30,7 +30,7 @@ export interface paths {
         };
         /**
          * Readiness probe: config loads; the database answers and is migrated
-         * @description With tickets in PostgreSQL, `checks.database_in_use` says which database serves requests: the primary (Neon), or the fallback PostgreSQL when Neon did not answer at startup. FRIIS logs a warning before it switches, and stays on that database until it restarts.
+         * @description With tickets in PostgreSQL, `checks.database_in_use` says which database serves requests: the primary (Neon), or the fallback PostgreSQL when Neon did not answer at startup. FRIIS logs a warning before it switches, and stays on that database until it restarts. `checks.search_index` says whether document search is ready and on which vector store, and `checks.tracing` where traces go; neither fails the probe.
          */
         get: operations["getReadiness"];
         put?: never;
@@ -72,6 +72,66 @@ export interface paths {
         get: operations["getVersion"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How this service expects a caller to log in
+         * @description Public: a web client reads it before anyone has logged in. `mode` is `auth0` (log in at Auth0; `auth0` holds the tenant's domain, the web client's application ID and this API's audience, none of them secret), `jwt` (FRIIS's own `POST /api/v1/auth/token`) or `header` (development: no login, the caller writes its role).
+         */
+        get: operations["getLoginConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who the service takes the caller to be
+         * @description The role and user the service read from the caller's token: what every other operation will act on. A web client calls it after login to show the right views. In header mode (development) it is the role the caller wrote, and there is no user.
+         */
+        get: operations["getCaller"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Log in: an email and password for a short-lived JWT
+         * @description Returns a bearer token naming the user and their role, valid for `expires_in` seconds (FRIIS_TOKEN_MINUTES, 30 by default). Send it as `Authorization: Bearer <token>`; in JWT mode every other operation needs it, and the role comes from the token, never from a header the caller writes (closes CR-06). There is no sign-up: an administrator creates each account with `python -m friis.auth create-user`. With Auth0 login the user logs in at Auth0 instead, and in header mode (development) login is off: both answer 501.
+         */
+        post: operations["issueToken"];
         delete?: never;
         options?: never;
         head?: never;
@@ -127,7 +187,7 @@ export interface paths {
         };
         /**
          * A conversation's history and what the next prompt will see
-         * @description Every question and answer asked with this `thread_id`, oldest first. `in_prompt` and `omitted` show the memory window: the next answer sees the latest 5 exchanges, cut to about 1,500 tokens, and counts the rest as omitted (docs/memory-strategy.md). Any role may read a thread until login exists; restricting it to the thread's owner and reviewers is to be completed (Task 43).
+         * @description Every question and answer asked with this `thread_id`, oldest first. `in_prompt` and `omitted` show the memory window: the next answer sees the latest 5 exchanges, cut to about 1,500 tokens, and counts the rest as omitted (docs/memory-strategy.md). With login (JWT mode) a thread is read only by the user who started it or a reviewer; anyone else gets 404, as if it did not exist (review log F42). Header mode (development) has no users, so no owner check.
          */
         get: operations["getThread"];
         put?: never;
@@ -300,26 +360,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/token": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * To be completed (step 6): log in and get a JWT
-         * @description Will exchange a username and password for a short-lived JWT carrying the caller's role, replacing the `X-FRIIS-Role` header (closes CR-06). Until then, choose a role with **Authorize**.
-         */
-        post: operations["issueToken"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/ingestions": {
         parameters: {
             query?: never;
@@ -397,6 +437,42 @@ export interface components {
             score: number;
             /** Amount */
             amount: number;
+        };
+        /**
+         * Auth0Config
+         * @description What a web client needs to send a user to Auth0. None of it is secret.
+         */
+        Auth0Config: {
+            /**
+             * Domain
+             * @example dev-abc123.us.auth0.com
+             */
+            domain: string;
+            /**
+             * Client Id
+             * @description The web client's application ID at Auth0
+             */
+            client_id: string;
+            /**
+             * Audience
+             * @description This API's identifier at Auth0
+             * @example https://friis-api
+             */
+            audience: string;
+        };
+        /**
+         * CallerInfo
+         * @description Who the service takes the caller to be, from the token (or, in header mode, the header).
+         */
+        CallerInfo: {
+            role: components["schemas"]["Role"];
+            /**
+             * User Id
+             * @description None in header mode: there are no users
+             */
+            user_id?: string | null;
+            /** Email */
+            email?: string | null;
         };
         /** Citation */
         Citation: {
@@ -604,6 +680,32 @@ export interface components {
             passed: boolean;
             /** Sources Disagree */
             sources_disagree: boolean;
+        };
+        /**
+         * LoginConfig
+         * @description How this service expects a caller to prove who they are.
+         */
+        LoginConfig: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "header" | "jwt" | "auth0";
+            /** @description Set only when mode is auth0 */
+            auth0?: components["schemas"]["Auth0Config"] | null;
+        };
+        /**
+         * LoginRequest
+         * @description An administrator creates each account (python -m friis.auth create-user).
+         */
+        LoginRequest: {
+            /**
+             * Email
+             * @example risk.manager@example.com
+             */
+            email: string;
+            /** Password */
+            password: string;
         };
         /**
          * ProblemDetail
@@ -873,6 +975,23 @@ export interface components {
          * @enum {string}
          */
         TicketStatus: "pending" | "approved" | "rejected";
+        /** TokenResponse */
+        TokenResponse: {
+            /** Access Token */
+            access_token: string;
+            /**
+             * Token Type
+             * @default bearer
+             * @constant
+             */
+            token_type: "bearer";
+            /**
+             * Expires In
+             * @description Seconds until the token expires; then log in again
+             */
+            expires_in: number;
+            role: components["schemas"]["Role"];
+        };
         /** TriggerRule */
         TriggerRule: {
             /** Id */
@@ -940,6 +1059,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -953,6 +1074,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -977,6 +1100,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -990,6 +1115,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1003,6 +1130,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1027,6 +1156,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1040,6 +1171,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1064,6 +1197,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1077,6 +1212,210 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    getLoginConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginConfig"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    getCaller: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallerInfo"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    issueToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenResponse"];
+                };
+            };
+            /** @description Bad Request: the body is not valid JSON */
+            400: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1105,6 +1444,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1118,6 +1459,23 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1131,6 +1489,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1144,6 +1504,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1157,6 +1519,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1185,6 +1549,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1198,6 +1564,23 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1211,6 +1594,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1224,6 +1609,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1237,6 +1624,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1263,10 +1652,27 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ThreadHistory"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
             /** @description Not Found */
@@ -1276,6 +1682,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1289,6 +1697,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1302,6 +1712,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1330,10 +1742,27 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["EscalationTicket"][];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
             /** @description Forbidden */
@@ -1343,6 +1772,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1356,6 +1787,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1369,6 +1802,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1382,6 +1817,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1408,10 +1845,27 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["EscalationTicket"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
             /** @description Forbidden */
@@ -1421,6 +1875,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1434,6 +1890,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1447,6 +1905,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1460,6 +1920,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1473,6 +1935,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1503,6 +1967,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1516,6 +1982,23 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1529,6 +2012,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1542,6 +2027,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1555,6 +2042,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1568,6 +2057,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1581,6 +2072,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1594,6 +2087,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1618,6 +2113,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1633,6 +2130,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1657,6 +2156,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1670,6 +2171,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1698,6 +2201,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1711,6 +2216,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1724,6 +2231,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1737,6 +2246,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1765,6 +2276,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1778,6 +2291,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1791,6 +2306,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1804,6 +2321,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1832,6 +2351,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1845,6 +2366,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1858,6 +2381,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1871,6 +2396,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1898,10 +2425,27 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "text/event-stream": unknown;
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
             /** @description Forbidden */
@@ -1911,6 +2455,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1924,6 +2470,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1937,43 +2485,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
-        };
-    };
-    issueToken: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
-                    "X-Request-ID"?: string;
-                    /** @description Time the service took, in milliseconds */
-                    "X-Response-Time-ms"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
-                    "X-Request-ID"?: string;
-                    /** @description Time the service took, in milliseconds */
-                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1998,6 +2511,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2011,6 +2526,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2035,6 +2552,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2048,6 +2567,8 @@ export interface operations {
                     "X-Request-ID"?: string;
                     /** @description Time the service took, in milliseconds */
                     "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {

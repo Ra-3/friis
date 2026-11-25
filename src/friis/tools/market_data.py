@@ -2,19 +2,18 @@
 
 Real index returns give UC-06 public context next to the seeded benchmark column.
 The public chart endpoint needs no key; an index without a quoted symbol uses a
-listed ETF that tracks it, and the result says so (`proxy`). Results are cached for
-an hour and stamped with the time they were fetched, so an answer can say exactly
-which data it used. Market data is context: limits and verdicts never depend on it.
+listed ETF that tracks it, and the result says so (`proxy`). Every call asks Yahoo
+Finance (nothing is cached), and the result is stamped with the time it was fetched, so
+an answer can say exactly which data it used. Market data is context: limits and
+verdicts never depend on it.
 """
 
-import time
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 
 import httpx
 
 CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
-CACHE_SECONDS = 3600
 # The portfolios' benchmarks (portfolios.benchmark_index) -> (symbol, is a proxy ETF).
 SYMBOLS = {
     "S&P 500": ("^GSPC", False),
@@ -46,9 +45,6 @@ class BenchmarkReturns:
     source: str = field(default="Yahoo Finance (external)")
 
 
-_cache: dict[tuple[str, int], tuple[float, BenchmarkReturns]] = {}
-
-
 def benchmark_returns(
     index: str, months: int = 12, client: httpx.Client | None = None
 ) -> BenchmarkReturns:
@@ -58,9 +54,6 @@ def benchmark_returns(
     if not 1 <= months <= 60:
         raise MarketDataError("months must be between 1 and 60")
     symbol, proxy = SYMBOLS[index]
-    hit = _cache.get((symbol, months))
-    if hit and time.monotonic() - hit[0] < CACHE_SECONDS:
-        return hit[1]
     own = client is None
     client = client or httpx.Client(timeout=10, headers={"User-Agent": "FRIIS research tool"})
     try:
@@ -91,6 +84,4 @@ def benchmark_returns(
     ]
     if not monthly:
         raise MarketDataError("Yahoo Finance returned fewer than two monthly prices")
-    found = BenchmarkReturns(index, symbol, proxy, monthly[-months:], datetime.now(UTC))
-    _cache[(symbol, months)] = (time.monotonic(), found)
-    return found
+    return BenchmarkReturns(index, symbol, proxy, monthly[-months:], datetime.now(UTC))

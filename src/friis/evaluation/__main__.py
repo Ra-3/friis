@@ -7,9 +7,9 @@
              --split dev --gate eval/baseline-dev.json       # the merge-request gate
     push     --items eval/golden_v1.jsonl --dataset friis-golden-v1   # needs Langfuse keys
 
-`run` writes a Markdown report to eval/reports/ and caches observations in
-eval/.cache/, so the next run only calls the system for what changed (--no-cache to
-force). --split dev runs the dev split only: the quick check on every merge request.
+`run` writes a Markdown report to eval/reports/. Every run asks the system every item:
+nothing is cached. --split dev runs the dev split only: the quick check on every merge
+request.
 --ids GQ-001,GQ-024 runs only those items: a live run costs money for every item.
 --budget-usd 0.25 stops starting new items once the run has spent that much.
 
@@ -38,7 +38,6 @@ from friis.evaluation.harness import (
     ApiSystem,
     GraphSystem,
     ItemResult,
-    ResultCache,
     RulesSystem,
     System,
     code_fingerprint,
@@ -54,11 +53,12 @@ from friis.settings import REPO_ROOT, get_settings
 if TYPE_CHECKING:
     from friis.evaluation.judge import Judge
 
-CACHE_DIR = REPO_ROOT / "eval" / ".cache"
-
 
 class NoSearchIndex(RuntimeError):
     """The graph system cannot search the documents, so its run would mean nothing."""
+
+
+VECTOR_STORE_WAKE_S = 180.0  # how long a run waits for a hibernated vector database
 
 
 REPORTS_DIR = REPO_ROOT / "eval" / "reports"
@@ -80,10 +80,7 @@ def _parser() -> argparse.ArgumentParser:
             cmd.add_argument("--split", choices=["all", "dev", "test"], default="all")
             cmd.add_argument("--ids", help="run only these items, e.g. GQ-001,GQ-024")
             cmd.add_argument("--out", type=Path, default=REPORTS_DIR)
-            cmd.add_argument("--no-cache", action="store_true")
-            cmd.add_argument(
-                "--repeat", type=int, default=1, help="1 or at least 3 uncached graph runs"
-            )
+            cmd.add_argument("--repeat", type=int, default=1, help="1 or at least 3 graph runs")
             cmd.add_argument("--concurrency", type=int, default=8)
             cmd.add_argument(
                 "--budget-usd", type=float, help="stop starting items once this much is spent"
@@ -118,7 +115,7 @@ def _summary(items: list[EvalItem]) -> str:
 
 
 async def _graph_run(
-    args: argparse.Namespace, items: list[EvalItem], cache: ResultCache | None
+    args: argparse.Namespace, items: list[EvalItem]
 ) -> tuple[System, list[ItemResult]]:
     # Imported here: the graph pulls in LangGraph, which the other systems never need.
     from psycopg_pool import AsyncConnectionPool  # noqa: PLC0415
@@ -135,12 +132,13 @@ async def _graph_run(
         kwargs={"autocommit": True},
     )
     await pool.open(wait=True)
-    observer = None
+    # Every evaluated question is traced when Langfuse is configured: its steps, its
+    # model calls with tokens and cost, and this run's scores for it (Nov 24). Until
+    # then only a --langfuse-dataset experiment was, so a plain run left no trace.
+    observer = observer_from_environment(environment="evaluation")
     try:
-        if args.langfuse_dataset:
-            observer = observer_from_environment()
-            if observer is None:
-                raise ValueError("Langfuse is unavailable; no experiment was run")
+        if args.langfuse_dataset and observer is None:
+            raise ValueError("Langfuse is unavailable; no experiment was run")
         async with pool.connection() as conn:
             cur = await conn.execute(
                 "SELECT (SELECT version FROM dataset_versions ORDER BY loaded_at DESC LIMIT 1),"
@@ -163,7 +161,7 @@ async def _graph_run(
         # first connections open (F40). Without it every document question would
         # escalate, so the run stops here, before any spend.
         with tracer.span("retrieval.warmup", scope="evaluation_startup"):
-            retriever = await lazy.warm()
+            retriever = await lazy.warm(wait_s=VECTOR_STORE_WAKE_S)
         if retriever is None:
             raise NoSearchIndex(
                 "no search index: the database holds no chunks (python -m friis.retrieval"
@@ -174,7 +172,8 @@ async def _graph_run(
         run_name = args.report_name or datetime.now(UTC).strftime("friis-%Y%m%d-%H%M%S")
         for repetition in range(1, args.repeat + 1):
             remaining = None if args.budget_usd is None else max(0.0, args.budget_usd - spent)
-            if observer is not None:
+            system.session = run_name if args.repeat == 1 else f"{run_name}-{repetition}"
+            if observer is not None and args.langfuse_dataset:
                 from friis.evaluation.experiments import experiment  # noqa: PLC0415
 
                 results, url, experiment_id = await experiment(
@@ -192,19 +191,27 @@ async def _graph_run(
                 results = await run(
                     items,
                     system,
-                    cache,
                     concurrency=args.concurrency,
                     budget_usd=remaining,
                     judge=args.judge_model,
                 )
+                if observer is not None:  # each trace carries what this run scored it
+                    for result in results:
+                        if result.observation.request_id:
+                            observer.score(
+                                result.observation.request_id,
+                                {f"eval.{name}": value for name, value in result.scores.items()},
+                            )
             runs.append(results)
-            spent += sum(r.observation.cost_usd or 0.0 for r in results if not r.cached)
+            spent += sum(r.observation.cost_usd or 0.0 for r in results)
         if args.repeat > 1:
             from friis.evaluation.repeatability import compare  # noqa: PLC0415
 
             args.repeatability = compare(runs, system.fingerprint)
             args.repeatability["llm_cost_usd_all_runs"] = spent
-            if observer is not None:
+            # Only an experiment has runs to attach the comparison to. A plain run is
+            # traced too since Nov 24, and has none (it crashed here on that day).
+            if observer is not None and args.langfuse_dataset:
                 from friis.evaluation.experiments import publish_repeatability  # noqa: PLC0415
 
                 await asyncio.to_thread(
@@ -260,11 +267,10 @@ async def _run(args: argparse.Namespace, items: list[EvalItem]) -> tuple[Path, l
         items = [i for i in items if i.metadata.split == args.split]
     if args.ids:
         items = [i for i in items if i.metadata.id in _ids(args.ids)]
-    cache = None if args.no_cache else ResultCache(CACHE_DIR / f"{args.system}.jsonl")
     args.judge_model = _judge() if args.judge else None
     system: System
     if args.system == "graph":
-        system, results = await _graph_run(args, items, cache)
+        system, results = await _graph_run(args, items)
     else:
         async with httpx.AsyncClient(base_url=args.url, timeout=60) as client:
             if args.system == "api":
@@ -275,7 +281,6 @@ async def _run(args: argparse.Namespace, items: list[EvalItem]) -> tuple[Path, l
             results = await run(
                 items,
                 system,
-                cache,
                 concurrency=args.concurrency,
                 budget_usd=args.budget_usd,
                 judge=args.judge_model,
@@ -344,14 +349,14 @@ def main(argv: list[str]) -> int:
     if args.system == "graph" and not args.database_url:
         print("--system graph needs --database-url or FRIIS_EVAL_DATABASE_URL", file=sys.stderr)
         return 2
-    if args.langfuse_dataset and (args.system != "graph" or not args.no_cache):
-        print("--langfuse-dataset requires --system graph --no-cache", file=sys.stderr)
+    if args.langfuse_dataset and args.system != "graph":
+        print("--langfuse-dataset requires --system graph", file=sys.stderr)
         return 2
     if args.judge and args.langfuse_dataset:
         print("--judge does not run inside a Langfuse experiment yet", file=sys.stderr)
         return 2
-    if args.repeat != 1 and (args.repeat < 3 or args.system != "graph" or not args.no_cache):
-        print("--repeat needs at least 3 runs and --system graph --no-cache", file=sys.stderr)
+    if args.repeat != 1 and (args.repeat < 3 or args.system != "graph"):
+        print("--repeat needs at least 3 runs and --system graph", file=sys.stderr)
         return 2
     if args.ids:
         unknown = sorted(_ids(args.ids) - {i.metadata.id for i in items})

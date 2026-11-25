@@ -311,7 +311,7 @@ async def test_the_writer_is_not_retried_after_a_timeout(pool: AsyncConnectionPo
 
 def test_the_classifier_prompt_separates_asking_who_approves_from_asking_to_approve():
     prompt = load_prompts()["a2_intent_classifier"]
-    assert prompt.version == 3
+    assert prompt.version == 4
     assert "is not a request to approve" in prompt.system
 
 
@@ -346,6 +346,8 @@ def test_an_evaluation_without_a_search_index_stops_before_it_spends_anything(
     finance_database: str, tmp_path: Any, monkeypatch: pytest.MonkeyPatch, capsys: Any
 ):
     monkeypatch.setattr("friis.orchestration.graph.embedder_from_environment", DownEmbedder)
+    # A run waits for a vector database that is waking; this outage does not end.
+    monkeypatch.setattr("friis.evaluation.__main__.VECTOR_STORE_WAKE_S", 0.0)
     code = evaluation_main(
         [
             "run",
@@ -357,7 +359,6 @@ def test_an_evaluation_without_a_search_index_stops_before_it_spends_anything(
             finance_database,
             "--out",
             str(tmp_path),
-            "--no-cache",
         ]
     )
     assert code == 2 and "search index" in capsys.readouterr().err
@@ -480,7 +481,8 @@ async def test_sanctioned_holdings_use_the_compliance_flow_even_if_model_says_lo
     response = final["response"]
     assert response.route == Route.MULTI_AGENT and final["case"] == "UC-07"
     assert response.escalation.triggers == ["E5"]
-    assert not llm.asked
+    # Asked (every question is, since Nov 24), and overruled by the UC-07 floor.
+    assert llm.asked == ["a2_intent_classifier"] and final["model_route"] == Route.SQL
     assert "Frontier Markets Bond Fund" in response.answer
     assert "Northgate Minerals Corp" in response.answer
     assert not final["missing"]
@@ -489,6 +491,44 @@ async def test_sanctioned_holdings_use_the_compliance_flow_even_if_model_says_lo
         "What are restricted-jurisdiction assets?",
     ):
         assert "compliance_holdings" not in {r.name for r in matching_rules(policy_question)}
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Do any counterparties require review by Compliance and Legal?",
+        "Are there counterparties that need Compliance & Legal to review them?",
+    ],
+)
+async def test_a_reworded_compliance_question_is_never_answered_as_a_lookup(pool, question):
+    """F49 (Nov 24, live paraphrase run): the model labelled both "sql", no rule knew the
+    wording, and they were answered with no compliance check: escalation recall 0.905.
+    The compliance floor now reads "Compliance" and "Legal" in either order."""
+    llm = Recorded({"a2_intent_classifier": [{"route": "sql", "intent": "structured_lookup"}]})
+    deps = GraphDeps(
+        llm=llm,
+        escalations=InMemoryEscalationRepository(),
+        pool=pool,
+        retriever=LazyRetriever(pool),
+    )
+    final = await build_graph(deps).ainvoke(
+        initial_state(question, "portfolio_manager", "f49", None, Usage())
+    )
+    assert final["model_route"] == Route.SQL  # what the model said, as recorded live
+    assert final["route"] == Route.MULTI_AGENT and final["case"] == "UC-07"
+    assert "E5" in final["response"].escalation.triggers
+
+
+def test_the_classifier_prompt_describes_every_intent_and_shows_one_of_each():
+    """F49: v3 only named the intents. Each now has a line and an example."""
+    import re
+
+    prompt = load_prompts()["a2_intent_classifier"]
+    intents = prompt.json_schema["properties"]["intent"]["enum"]
+    shown = {re.search(r'"intent": "(\w+)"', e.output).group(1) for e in prompt.examples}
+    assert shown == set(intents)
+    assert all(intent in prompt.system for intent in intents)
+    assert "never a lookup" in prompt.system
 
 
 @pytest.mark.parametrize(
@@ -526,7 +566,9 @@ async def test_live_route_variations_are_settled_by_policy_rules(
     """F35: three actual runs disagreed on route/intent for GQ-100 and GQ-109."""
     records = json.loads((REPO_ROOT / "tests/fixtures/live_routing_variation.json").read_text())
     assert len({r["route"] for r in records}) > 1
-    llm = Recorded({"a2_intent_classifier": [LLMUnavailable("must not be called")]})
+    # The model is asked on every question now; these routes must not depend on its
+    # answer, so here it fails and the rules still give the same route and use case.
+    llm = Recorded({"a2_intent_classifier": [LLMUnavailable("the route must not need it")]})
     graph = build_graph(
         GraphDeps(
             llm=llm,
@@ -536,7 +578,7 @@ async def test_live_route_variations_are_settled_by_policy_rules(
         )
     )
     final = await graph.ainvoke(initial_state(question, "risk_manager", "f35", None, Usage()))
-    assert not llm.asked and final["route"] == Route.MULTI_AGENT
+    assert final["route"] == Route.MULTI_AGENT and final["decision"].decided_by == "rule"
     assert final["case"] == case and final["response"].escalation.triggers == triggers
     assert all(phrase in final["response"].answer for phrase in phrases)
     assert final["verdict"] == "pass"

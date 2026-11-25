@@ -120,9 +120,9 @@ async def test_dataset_drift_stops_before_any_execution(monkeypatch, drift):
     assert not client.outputs
 
 
-def test_repeatability_rejects_missing_cached_errors_and_changed_facts():
-    def result(obs: Observation, cached=False) -> ItemResult:
-        return ItemResult(ITEMS[0], obs, score(ITEMS[0], obs), cached)
+def test_repeatability_rejects_missing_errors_and_changed_facts():
+    def result(obs: Observation) -> ItemResult:
+        return ItemResult(ITEMS[0], obs, score(ITEMS[0], obs))
 
     first = result(Observation(route="rag", answer="5%", citations=["a", "b"]))
     reordered = result(Observation(route="rag", answer="5%", citations=["b", "a"]))
@@ -130,7 +130,6 @@ def test_repeatability_rejects_missing_cached_errors_and_changed_facts():
     variants: list[Any] = [
         [],
         [result(Observation(error="unavailable"))],
-        [result(first.observation, cached=True)],
     ]
     for variant in variants:
         report = compare([[first], [first], variant], "test")
@@ -155,7 +154,7 @@ def test_command_runs_three_fresh_graph_experiments_and_writes_fact_comparison(
     observer = SimpleNamespace(
         client=client, start=lambda span: None, end=lambda span: None, shutdown=client.shutdown
     )
-    monkeypatch.setattr(cli, "observer_from_environment", lambda: observer)
+    monkeypatch.setattr(cli, "observer_from_environment", lambda **_: observer)
     code = cli.main(
         [
             "run",
@@ -169,7 +168,6 @@ def test_command_runs_three_fresh_graph_experiments_and_writes_fact_comparison(
             "GQ-001,GQ-002",
             "--langfuse-dataset",
             "test",
-            "--no-cache",
             "--repeat",
             "3",
             "--out",
@@ -190,6 +188,58 @@ def test_command_runs_three_fresh_graph_experiments_and_writes_fact_comparison(
         "repeat-test-2",
         "repeat-test-3",
     }
+    assert "2/2 stable" in capsys.readouterr().out
+
+
+def test_a_traced_run_without_a_dataset_repeats_and_scores_each_trace(
+    finance_database, tmp_path, monkeypatch, capsys
+):
+    """Nov 24: every evaluation is traced when Langfuse is configured, not only an
+    experiment. The final live run asked 360 questions and then crashed before its
+    report: the repeat path published to an experiment a plain run does not have."""
+    import json
+
+    from friis.evaluation import __main__ as cli
+
+    scored: list[tuple[str, dict[str, Any]]] = []
+    client = Client()
+    observer = SimpleNamespace(
+        client=client,
+        start=lambda span: None,
+        end=lambda span: None,
+        shutdown=client.shutdown,
+        score=lambda request_id, scores: scored.append((request_id, scores)),
+    )
+    monkeypatch.setattr(cli, "observer_from_environment", lambda **_: observer)
+    code = cli.main(
+        [
+            "run",
+            "--items",
+            "eval/golden_v1.jsonl",
+            "--system",
+            "graph",
+            "--database-url",
+            finance_database,
+            "--ids",
+            "GQ-001,GQ-002",
+            "--repeat",
+            "3",
+            "--out",
+            str(tmp_path),
+            "--report-name",
+            "plain-repeat",
+            "--concurrency",
+            "1",
+        ]
+    )
+    assert code == 0
+    assert (tmp_path / "plain-repeat.md").exists()  # the report is written
+    report = json.loads((tmp_path / "plain-repeat.repeatability.json").read_text())
+    assert report["stable_items"] == 2 and report["repetitions"] == 3
+    assert not client.outputs and not client.run_scores  # no experiment was touched
+    # Each of the 6 traces carries what its run scored it.
+    assert len(scored) == 6 and len({request_id for request_id, _ in scored}) == 6
+    assert all("eval.task_success" in scores for _, scores in scored)
     assert "2/2 stable" in capsys.readouterr().out
 
 

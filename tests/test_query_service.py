@@ -97,7 +97,9 @@ class StreamWithout(QueryService):
         super().__init__(InMemoryEscalationRepository())
         self.ending = ending
 
-    async def events(self, request: QueryRequest, role: Role, request_id: str):
+    async def events(
+        self, request: QueryRequest, role: Role, request_id: str, owner_id: str | None = None
+    ):
         yield Received(seq=1, thread_id=None)
         final = QueryResponse(
             answer="x",

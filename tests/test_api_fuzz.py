@@ -25,6 +25,9 @@ schema = (
     schemathesis.openapi.from_asgi("/openapi.json", create_app())
     .exclude(path="/api/v1/ops/stream")
     .exclude(tag="to be completed")
+    # Login answers 501 in header mode (the default here) by design: login is off, and a
+    # fuzzer counts every 5xx as a server error. tests/test_auth.py covers JWT mode.
+    .exclude(operation_id="issueToken")
 )
 
 

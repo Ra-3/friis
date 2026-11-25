@@ -169,3 +169,104 @@ def test_half_an_azure_configuration_is_an_error_not_a_quiet_fallback(
         client_from_environment(MODEL)
     with pytest.raises(ValueError, match=missing):
         embedder_from_environment()
+
+
+# ---- What each request asks for (Nov 24: refined model calls) -------------------------------
+
+
+@pytest.mark.anyio
+async def test_a_request_carries_the_examples_a_strict_schema_and_stores_nothing(
+    sent: list[httpx.Request], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The classifier prompt is few-shot: its examples must reach the model (they were
+    in the file and never sent). Its reply is bound to a strict JSON Schema, and the
+    service is told to keep no copy."""
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    await _classify(Usage())
+    body = json.loads(sent[0].content)
+    prompt = load_prompts()["a2_intent_classifier"]
+    assert prompt.examples and all(e.input in body["instructions"] for e in prompt.examples)
+    assert body["text"]["format"] == {
+        "type": "json_schema",
+        "name": "a2_intent_classifier",
+        "schema": prompt.json_schema,
+        "strict": True,
+    }
+    assert body["store"] is False
+    assert body["max_output_tokens"] == prompt.max_output_tokens
+
+
+@pytest.mark.anyio
+async def test_a_prompt_without_a_json_schema_asks_for_a_json_object_and_describes_it(
+    sent: list[httpx.Request], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    prompt = load_prompts()["a3_query_rewriter"]
+    assert prompt.json_schema is None
+    await client_from_environment(MODEL).complete(
+        prompt, {"question": "risk tier for 78?", "first_query": "risk tier"}, usage=Usage()
+    )
+    body = json.loads(sent[0].content)
+    assert body["text"]["format"] == {"type": "json_object"}
+    assert "Answer with JSON matching" in body["instructions"]
+
+
+@pytest.mark.anyio
+async def test_a_reply_cut_off_at_the_output_limit_is_unavailable_and_still_billed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F31: a reply cut off mid-JSON cannot be read. The service says so (`incomplete`),
+    FRIIS records the tokens it was billed, and the caller falls back or escalates."""
+    cut = {
+        "status": "incomplete",
+        "incomplete_details": {"reason": "max_output_tokens"},
+        "output": [{"type": "reasoning"}],
+        "usage": {"input_tokens": 200, "output_tokens": 60},
+    }
+    _serve(monkeypatch, lambda _: httpx.Response(200, json=cut))
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    usage = Usage()
+    with pytest.raises(LLMUnavailable, match="cut off \\(max_output_tokens\\)"):
+        await _classify(usage)
+    assert usage.calls == 1 and usage.output_tokens == 60 and usage.cost_usd > 0
+
+
+@pytest.mark.anyio
+async def test_a_reply_that_is_json_but_not_an_object_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body = {"output": [{"content": [{"text": '["rag"]'}]}], "usage": {}}
+    _serve(monkeypatch, lambda _: httpx.Response(200, json=body))
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    with pytest.raises(LLMUnavailable, match="ValueError"):
+        await _classify(Usage())
+
+
+def test_every_embedding_call_asks_the_model_and_its_cost_joins_the_question(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nothing is cached (owner decision, Nov 24): the same text twice is two requests.
+    Inside `using(usage)` each request's tokens and cost are the question's (SLO 17),
+    without counting as an LLM call."""
+    from friis.llm.usage import using
+
+    sent: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        texts = json.loads(request.content)["input"]
+        vectors = [{"embedding": [0.0] * DIMENSIONS} for _ in texts]
+        return httpx.Response(200, json={"data": vectors, "usage": {"prompt_tokens": 9}})
+
+    _serve(monkeypatch, answer)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    embedder = embedder_from_environment()
+    usage = Usage()
+    with using(usage):
+        embedder.embed(["Tier 4 limit"])
+        embedder.embed(["Tier 4 limit", "Tier 4 limit"])  # repeated in one call: sent once
+    assert len(sent) == 2
+    assert [json.loads(r.content)["input"] for r in sent] == [["Tier 4 limit"]] * 2
+    assert usage.embedding_tokens == 18 and usage.calls == 0
+    assert usage.cost_usd == usage.embedding_cost_usd > 0
+    assert usage.by_model == {}  # the LLM metrics are fed from by_model: embeddings stay out

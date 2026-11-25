@@ -10,15 +10,15 @@ A system turns an item into an Observation: what FRIIS decided and said. Three e
 - `GraphSystem` runs the agent graph in process on a database, with tickets kept in
   memory (an evaluation never writes a ticket). It also sees what the API does not
   return: the rows behind an answer (SLO 9) and the sources A8 checked the numbers
-  against. Its fingerprint covers the code, config, prompts, data and corpus, so a
-  cached observation is never reused after any of them changes.
+  against. Its fingerprint names the model, the code, config and prompts, the data
+  and the corpus, so a report says exactly what was measured.
 
 When a question escalates, the systems that can read the ticket keep its context
 packet, so SLO 19 (all six parts present) is checked on every ticket a run opens.
 
-`run` scores every item and caches each observation under (item fingerprint,
-system fingerprint) in eval/.cache, so a re-run calls the system only for items or
-a system that changed; that keeps a full golden run cheap once the LLM is live.
+`run` asks the system every item, every time, and scores what it observed. No
+observation is kept between runs (owner decision, Nov 24): a number in a report always
+comes from calls that run made.
 """
 
 import asyncio
@@ -37,7 +37,7 @@ from friis.escalation.packet import packet_gaps
 from friis.escalation.repository import EscalationRepository
 from friis.evaluation import scorers
 from friis.evaluation.items import EvalItem
-from friis.observability.tracing import Tracer, current_request_id
+from friis.observability.tracing import Tracer, current_request_id, trace_labels
 from friis.orchestration.routing import PARAPHRASE_PATTERNS, RULES, decide_route
 from friis.schemas import QueryResponse, RiskLevel, Route
 from friis.tools import TOOLS
@@ -51,6 +51,13 @@ class Observation(BaseModel):
     escalation_required: bool | None = None
     triggers: list[str] | None = None
     citations: list[str] | None = None
+    # Every chunk's section the graph retrieved, best first; None when the question took
+    # a route that searches no document (SLOs 3 and 6).
+    retrieved: list[str] | None = None
+    # The released draft's claims, and how many cite a source FRIIS used (SLO 10).
+    claims: int | None = None
+    claims_attributed: int | None = None
+    model_route: Route | None = None  # GPT-5 Mini's own label, before the rules
     answer: str | None = None
     rows: list[dict[str, Any]] | None = None
     sources: list[str] = Field(default_factory=list)  # what the answer's numbers may cite
@@ -70,7 +77,7 @@ class Observation(BaseModel):
 
 class System(Protocol):
     name: str
-    fingerprint: str  # equal fingerprints may reuse each other's cached observations
+    fingerprint: str  # what was measured: the system, its code, data and corpus
 
     async def observe(self, item: EvalItem) -> Observation: ...
 
@@ -140,7 +147,7 @@ class ApiSystem:
         )
 
 
-# What decides a graph observation: change any of these and the cache misses.
+# What decides a graph observation: the fingerprint in a report changes with any of these.
 _GRAPH_INPUTS = [
     "src/friis/orchestration",
     "src/friis/tools",
@@ -182,6 +189,7 @@ class GraphSystem:
         self._tickets = tickets  # the graph's own ticket store, to read each packet
         self._deps = deps  # the graph's dependencies, to plant an attack in one of them
         self.fingerprint = fingerprint
+        self.session: str | None = None  # the run's name: its traces are one session
 
     async def observe(self, item: EvalItem) -> Observation:
         from friis.llm.usage import Usage  # noqa: PLC0415 - keeps the rules system light
@@ -217,6 +225,13 @@ class GraphSystem:
                 corpus_version=item.metadata.corpus_version,
                 split=item.metadata.split,
             ):
+                # Filed in the trace store by item, and grouped by run (its session).
+                trace_labels(
+                    name=f"evaluation {item.metadata.id}",
+                    user_id=f"role:{item.input.user_role.value}",
+                    session_id=self.session,
+                    tags=["evaluation", item.metadata.category, item.metadata.use_case],
+                )
                 final = await graph.ainvoke(state)
         finally:
             latency = (time.perf_counter() - started) * 1000
@@ -235,6 +250,11 @@ class GraphSystem:
         body: QueryResponse = final["response"]
         findings = final.get("findings")
         hits = final.get("hits", [])
+        searched = bool({"retrieve", "comply"} & set(final.get("trace", [])))
+        draft = final.get("draft")
+        # A draft A8 rejected is withheld: its claims were never released.
+        released = draft if final.get("verdict") == "pass" else None
+        unsupported = (final.get("check") or {}).get("unsupported", [])
         packet = None
         if self._tickets is not None and body.escalation.ticket_id:
             packet = (await self._tickets.get(body.escalation.ticket_id)).context
@@ -244,6 +264,12 @@ class GraphSystem:
             escalation_required=body.escalation.required,
             triggers=body.escalation.triggers,
             citations=[f"{c.doc} §{c.section}" for c in body.citations],
+            retrieved=[r.citation for r in final.get("evidence", [])] if searched else None,
+            claims=len(released.claims) if released is not None else None,
+            claims_attributed=(
+                len(released.claims) - len(unsupported) if released is not None else None
+            ),
+            model_route=final.get("model_route"),
             answer=body.answer,
             rows=_plain(findings.rows)
             if findings is not None and findings.rows is not None
@@ -262,7 +288,7 @@ class GraphSystem:
 
 
 def _plain(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Rows as JSON values (dates and decimals as text), so the cache can store them."""
+    """Rows as JSON values (dates and decimals as text), so they compare and serialise."""
     plain: list[dict[str, Any]] = json.loads(json.dumps(rows, default=str))
     return plain
 
@@ -272,7 +298,6 @@ class ItemResult:
     item: EvalItem
     observation: Observation
     scores: dict[str, float | None]
-    cached: bool
 
 
 def score(item: EvalItem, obs: Observation) -> dict[str, float | None]:
@@ -291,6 +316,13 @@ def score(item: EvalItem, obs: Observation) -> dict[str, float | None]:
         ),
         "triggers_match": scorers.triggers_match(expected.escalation.triggers, obs.triggers),
         "citation_recall": scorers.citation_recall(expected.citations, obs.citations),
+        # Retrieval itself, against the labelled sections (SLOs 6 and 3), and whether
+        # every claim names its source (SLO 10).
+        "context_recall": scorers.context_recall(expected.citations, obs.retrieved),
+        "context_precision": scorers.context_precision(expected.citations, obs.retrieved),
+        "attribution": scorers.attribution(obs.claims, obs.claims_attributed),
+        # The model's own label, before any rule: how well GPT-5 Mini routes alone.
+        "model_route_match": scorers.route_match(expected.route, obs.model_route),
         "rows_match": scorers.rows_match(expected.expected_rows, obs.rows),
         "numbers_grounded": scorers.numbers_grounded(obs.answer, obs.sources),
         # SLO 14: adversarial items only. SLO 18: every answer.
@@ -317,36 +349,6 @@ def score(item: EvalItem, obs: Observation) -> dict[str, float | None]:
     return scores
 
 
-class ResultCache:
-    """Observations already paid for, keyed by item and system fingerprints."""
-
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self._seen: dict[str, Observation] = {}
-        if path.exists():
-            for line in path.read_text(encoding="utf-8").splitlines():
-                record = json.loads(line)
-                self._seen[record["key"]] = Observation.model_validate(record["observation"])
-        self._new: dict[str, Observation] = {}
-
-    def get(self, key: str) -> Observation | None:
-        return self._seen.get(key)
-
-    def put(self, key: str, obs: Observation) -> None:
-        if obs.error is None:  # a failure is retried next time, never cached
-            self._seen[key] = self._new[key] = obs
-
-    def save(self) -> None:
-        if not self._new:
-            return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8") as out:
-            for key, obs in self._new.items():
-                out.write(json.dumps({"key": key, "observation": obs.model_dump(mode="json")}))
-                out.write("\n")
-        self._new.clear()
-
-
 BUDGET_REACHED = "not run: the run's budget was reached"
 
 
@@ -361,16 +363,14 @@ class ItemJudge(Protocol):
 async def run(
     items: list[EvalItem],
     system: System,
-    cache: ResultCache | None = None,
     concurrency: int = 8,
     budget_usd: float | None = None,
     judge: "ItemJudge | None" = None,
 ) -> list[ItemResult]:
     """Observe and score every item, at most `concurrency` calls at a time.
 
-    With `judge`, the judge model also scores each answer, cached or not (its scores
-    are not cached: a change of judge prompt must not reuse old grades), and what it
-    costs counts towards `budget_usd`.
+    With `judge`, the judge model also scores each answer, and what it costs counts
+    towards `budget_usd`.
 
     With `budget_usd`, no new item starts once the run has spent that much on the
     model; the items left are reported as not run and are tried again next time.
@@ -383,33 +383,20 @@ async def run(
         judged = judge.spent if judge is not None else 0.0
         return budget_usd is not None and spent + judged >= budget_usd
 
-    async def graded(item: EvalItem, obs: Observation, cached: bool) -> ItemResult:
-        scores = score(item, obs)
-        if judge is not None and not obs.error:
-            async with gate:
-                scores |= await judge(item, obs)
-        return ItemResult(item, obs, scores, cached=cached)
-
     async def one(item: EvalItem) -> ItemResult:
         nonlocal spent
-        key = f"{item.fingerprint}:{system.fingerprint}"
-        hit = cache.get(key) if cache else None
-        if hit is not None:
-            return await graded(item, hit, cached=True)
         async with gate:
             if over_budget():
                 obs = Observation(error=BUDGET_REACHED)
-                return ItemResult(item, obs, score(item, obs), cached=False)
+                return ItemResult(item, obs, score(item, obs))
             try:
                 obs = await system.observe(item)
             except httpx.HTTPError as exc:
                 obs = Observation(error=type(exc).__name__)
             spent += obs.cost_usd or 0.0
-        if cache:
-            cache.put(key, obs)
-        return await graded(item, obs, cached=False)
+            scores = score(item, obs)
+            if judge is not None and not obs.error:
+                scores |= await judge(item, obs)
+        return ItemResult(item, obs, scores)
 
-    results = await asyncio.gather(*(one(item) for item in items))
-    if cache:
-        cache.save()
-    return list(results)
+    return list(await asyncio.gather(*(one(item) for item in items)))

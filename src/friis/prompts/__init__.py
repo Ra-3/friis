@@ -37,6 +37,12 @@ class PromptTemplate(BaseModel):
     system: str
     user_template: str
     output_schema: dict[str, Any]
+    # The reply's exact shape as JSON Schema. When a prompt has one, the request asks for
+    # strict structured output: the model cannot return other keys, a label outside an
+    # enum, or broken JSON (live finding F31). `output_schema` stays as the description
+    # a person reads.
+    json_schema: dict[str, Any] | None = None
+    # Worked examples, sent to the model with the system prompt (few-shot).
     examples: list[PromptExample] = Field(default_factory=list)
 
     @model_validator(mode="after")

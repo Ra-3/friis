@@ -137,13 +137,28 @@ async def test_the_model_is_asked_when_the_rule_and_the_keywords_disagree(pool):
 
 
 async def test_in_always_mode_the_model_is_asked_even_when_they_agree(pool):
+    """Every question makes a live model call (owner decision D11, Nov 24). A route the
+    rules settle still stands, and the model's own label is kept beside it."""
     llm = Recorded()
     final = await run(pool, llm, LOOKUP, budgets=budgets("always"))
-    assert llm.asked == ["a2_intent_classifier"] and final["decision"].decided_by == "model"
+    assert llm.asked == ["a2_intent_classifier"] and final["usage"].calls == 1
+    assert final["decision"].decided_by == "rule" and final["model_route"] == Route.SQL
+
+
+async def test_a_settled_route_stands_when_the_model_says_otherwise_or_fails(pool, monkeypatch):
+    """Live runs labelled the same question differently (F35): the rules' route holds."""
+    monkeypatch.setitem(CLASSIFY, LOOKUP, {"intent": "risk_exposure", "route": "multi_agent"})
+    final = await run(pool, Recorded(), LOOKUP, budgets=budgets("always"))
+    assert final["route"] == Route.SQL and final["model_route"] == Route.MULTI_AGENT
+    monkeypatch.delitem(CLASSIFY, LOOKUP)  # the recorded model now fails on this question
+    failing = Recorded()
+    final = await run(pool, failing, LOOKUP, budgets=budgets("always"))
+    assert final["route"] == Route.SQL and final["model_route"] is None
+    assert failing.asked == ["a2_intent_classifier"]  # asked once: no retry to wait for
 
 
 def test_the_setting_is_one_of_two_named_modes():
-    assert load_budgets().graph.classify_with_model == "when_rules_do_not_settle"
+    assert load_budgets().graph.classify_with_model == "always"  # D11, re-decided Nov 24
     with pytest.raises(ValueError):
         Budgets.model_validate(
             load_budgets().model_dump() | {"graph": {"classify_with_model": "sometimes"}}
@@ -155,7 +170,10 @@ def test_the_setting_is_one_of_two_named_modes():
 
 def test_the_writer_prompt_asks_for_claims_only():
     prompt = load_prompts()["a1_answer_writer"]
-    assert prompt.version == 2 and set(prompt.output_schema) == {"claims", "conflict", "missing"}
+    assert prompt.version == 3 and set(prompt.output_schema) == {"claims", "conflict", "missing"}
+    # v3: the same shape, enforced by the model service (strict JSON Schema).
+    assert prompt.json_schema is not None
+    assert set(prompt.json_schema["required"]) == set(prompt.output_schema)
     assert prompt.max_output_tokens <= load_budgets().agents["a1_supervisor"].max_output_tokens
 
 
@@ -222,7 +240,7 @@ def test_the_report_shows_latency_by_route_and_by_step(tmp_path: Path):
 
     def result(item: Any, **observed: Any) -> ItemResult:
         obs = Observation(route=item.expected_output.route, escalation_required=False, **observed)
-        return ItemResult(item, obs, score(item, obs), cached=False)
+        return ItemResult(item, obs, score(item, obs))
 
     results = [
         result(

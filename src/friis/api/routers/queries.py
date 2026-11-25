@@ -8,7 +8,7 @@ from fastapi import APIRouter, Body
 from fastapi.sse import EventSourceResponse
 
 from friis.api import examples
-from friis.api.deps import CallerRole, QueryServiceDep, RequestId
+from friis.api.deps import CallerDep, QueryServiceDep, RequestId
 from friis.api.errors import PROBLEM_RESPONSE
 from friis.schemas import QueryRequest, QueryResponse
 from friis.services.events import Answered, Failed, QueryEvent
@@ -36,11 +36,11 @@ router = APIRouter(prefix="/queries", tags=["queries"])
 )
 async def create_query(
     body: Annotated[QueryRequest, Body(openapi_examples=examples.QUERY_REQUEST)],
-    role: CallerRole,
+    caller: CallerDep,
     request_id: RequestId,
     service: QueryServiceDep,
 ) -> QueryResponse:
-    return await service.answer(body, role, request_id)
+    return await service.answer(body, caller.role, request_id, caller.user_id)
 
 
 @router.post(
@@ -60,7 +60,7 @@ async def create_query(
 )
 async def stream_query(
     body: Annotated[QueryRequest, Body(openapi_examples=examples.QUERY_REQUEST)],
-    role: CallerRole,
+    caller: CallerDep,
     request_id: RequestId,
     service: QueryServiceDep,
 ) -> AsyncIterator[QueryEvent]:
@@ -68,7 +68,7 @@ async def stream_query(
     # it becomes a final `failed` event instead (fail closed: no answer).
     seq, answers = 0, 0
     try:
-        async for event in service.events(body, role, request_id):
+        async for event in service.events(body, caller.role, request_id, caller.user_id):
             seq, answers = event.seq, answers + isinstance(event, Answered)
             yield event
     except Exception:

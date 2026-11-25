@@ -1,11 +1,12 @@
-"""Deterministic ranking: fusion, diversity, small-to-big and the retrieval grade."""
+"""Deterministic ranking: fusion, one hit per section, small-to-big and the retrieval grade."""
 
 from friis.retrieval.ranking import (
+    best_per_section,
     best_rows,
     expand_to_parents,
     grade_retrieval,
-    mmr_select,
     reciprocal_rank_fusion,
+    section_of,
 )
 from friis.retrieval.search import Retrieved, attach_rows
 
@@ -21,14 +22,29 @@ def test_rrf_ties_break_on_chunk_id_and_ignore_list_order():
     assert [chunk for chunk, _ in reciprocal_rank_fusion(rankings)] == ["x", "y"]
 
 
-def test_mmr_skips_a_near_duplicate():
-    same = {frozenset({"doc2-s4-high", "doc2-s4-high-copy"})}
+def test_the_rows_of_one_table_do_not_crowd_out_a_second_source():
+    """F44: five hits were often five rows of one table. Each section gets one place,
+    taken by its best-ranked chunk; the rest of its rows arrive with that hit."""
+    candidates = [
+        ("FRIIS-DOC-002:4:row:3", 0.033),
+        ("FRIIS-DOC-002:4:row:1", 0.032),
+        ("FRIIS-DOC-002:4", 0.031),
+        ("FRIIS-DOC-005:4:row:2", 0.030),
+        ("FRIIS-DOC-001:3:clause:1", 0.016),
+    ]
+    assert best_per_section(candidates, k=2) == ["FRIIS-DOC-002:4:row:3", "FRIIS-DOC-005:4:row:2"]
+    assert best_per_section(candidates, k=5) == [
+        "FRIIS-DOC-002:4:row:3",
+        "FRIIS-DOC-005:4:row:2",
+        "FRIIS-DOC-001:3:clause:1",
+    ]  # three sections were found: three hits, never a second row to fill a place
+    assert best_per_section(candidates, k=0) == [] and best_per_section([], k=5) == []
 
-    def similarity(a: str, b: str) -> float:
-        return 1.0 if frozenset({a, b}) in same else 0.0
 
-    candidates = [("doc2-s4-high", 0.90), ("doc2-s4-high-copy", 0.89), ("doc1-s3-tech", 0.60)]
-    assert mmr_select(candidates, similarity, k=2) == ["doc2-s4-high", "doc1-s3-tech"]
+def test_a_chunk_names_its_section():
+    assert section_of("FRIIS-DOC-002:4:row:3") == "FRIIS-DOC-002:4"
+    assert section_of("FRIIS-DOC-002:4") == "FRIIS-DOC-002:4"  # the section's own chunk
+    assert section_of("FRIIS-DOC-007:2.1:clause:2") == "FRIIS-DOC-007:2.1"
 
 
 def test_small_to_big_returns_each_table_once_in_rank_order():
@@ -63,14 +79,14 @@ def test_two_strong_chunks_are_ambiguous_and_a_score_at_the_threshold_counts():
     assert grade_retrieval([0.5, 0.5, 0.5], threshold=0.5) == "correct"
 
 
-def test_mmr_breaks_ties_by_chunk_id_whatever_the_input_order():
+def test_equal_scores_are_taken_in_chunk_id_order_whatever_the_input_order():
     # Determinism (SLO 20): equal scores must not fall back on the order the search
     # happened to return. Found by mutation testing, where only random inputs covered it.
-    def no_similarity(a: str, b: str) -> float:
-        return 0.0
-
-    assert mmr_select([("b", 0.5), ("a", 0.5), ("c", 0.5)], no_similarity, k=2) == ["a", "b"]
-    assert mmr_select([("c", 0.5), ("b", 0.5), ("a", 0.5)], no_similarity, k=3) == ["a", "b", "c"]
+    tied = [("D:2", 0.5), ("D:1", 0.5), ("D:3", 0.5)]
+    assert best_per_section(tied, k=2) == ["D:1", "D:2"]
+    assert best_per_section(tied[::-1], k=3) == ["D:1", "D:2", "D:3"]
+    # Within one section the tie goes to the lower chunk ID too.
+    assert best_per_section([("D:1:row:2", 0.5), ("D:1:row:1", 0.5)], k=5) == ["D:1:row:1"]
 
 
 # ---- best_rows: the rows a lead-in introduces that the question points at (Task 39) ---

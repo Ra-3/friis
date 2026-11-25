@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from friis.escalation.repository import TicketAlreadyDecidedError, TicketNotFoundError
+from friis.memory import ThreadNotYours
 from friis.schemas import ProblemDetail
 
 PROBLEM_JSON = "application/problem+json"
@@ -77,6 +78,10 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(TicketNotFoundError)
     async def ticket_not_found(request: Request, exc: TicketNotFoundError) -> JSONResponse:
         return problem(request, 404, f"No escalation ticket {exc.args[0]}.")
+
+    @app.exception_handler(ThreadNotYours)
+    async def thread_not_yours(request: Request, exc: ThreadNotYours) -> JSONResponse:
+        return problem(request, 403, f"Thread {exc.args[0]!r} was started by another user.")
 
     @app.exception_handler(TicketAlreadyDecidedError)
     async def ticket_decided(request: Request, exc: TicketAlreadyDecidedError) -> JSONResponse:

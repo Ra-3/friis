@@ -90,14 +90,14 @@ uv run python -m friis.evaluation run --items eval/golden_v1.jsonl --system api 
 | Item schema (`items.py`) | Validates every item against the datasets plan §2. Unknown fields, unknown triggers, malformed citations and duplicate IDs are refused. |
 | Code scorers (`scorers.py`) | `route_match`, `risk_match`, `misclassified_lower`, `escalation_match`, `triggers_match`, `citation_recall`, `rows_match` (any order, numbers to 0.01) and `numbers_grounded`. They are deterministic and free. |
 | Systems (`harness.py`) | `rules` needs no LLM: it reports only what the router's rules decide, and leaves the rest undecided. `api` asks a running FRIIS through `POST /api/v1/queries`. `graph` runs the agent graph in process on a named database (never a default), with tickets in memory; it also sees the rows behind an answer (SLO 9) and the sources its numbers were checked against. |
-| Cache | Observations are kept under (item fingerprint, system fingerprint) in `eval/.cache/`, so a re-run calls the system only for what changed. The graph's fingerprint hashes the code, config, prompts, model, data version and corpus version. Failed calls are retried, never cached. |
+| Cache | None (owner decision, Nov 24). Every run asks the system every item, so a report's numbers always come from that run's own calls. The system's fingerprint (model, code, config, prompts, data and corpus versions) is in the report's header, and a companion `.items.json` keeps each item's scores |
 | Report (`report.py`) | An SLO table with the value, the target from `config/slos.yaml`, and how many items it was measured on; the code checks and P95 latency per route; each check by use case. Anything that needs the LLM, a judge model, a load run or another dataset reads **not measured** with the reason; nothing is estimated. |
 | Gate (`__main__.py`) | `--gate eval/baseline-dev.json` exits 1 when a code check falls below the committed baseline; `--write-baseline` records a new one, by hand only. |
 | Langfuse (`langfuse_sync.py`) | `push` copies a dataset to Langfuse with stable item IDs. It needs keys; the files in `eval/` stay the source of truth. |
 
 **How the evaluation stays cheap.**
 - The code scorers run on every item.
-- The LLM-judge scorers run only once a key exists, and then only on items whose cached observation changed.
+- The LLM-judge scorers run only with a model key and `--judge`, on every answer of the run.
 - `--split dev` is the quick check on a merge request; the test split runs at gates.
 
 - The runner calls the API like a user would, so routing, guardrails and escalation are all in the measurement.

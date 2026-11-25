@@ -40,13 +40,7 @@ class VectorStore(Protocol):
 
     def search(self, vector: list[float], k: int) -> list[tuple[str, float]]: ...
 
-    def vector(self, chunk_id: str) -> list[float] | None: ...
-
     def delete_corpus(self, corpus_version: str) -> int: ...
-
-    def prefetch(self, chunk_ids: list[str]) -> None:
-        """Make these chunks' vectors local before many vector() calls (MMR)."""
-        ...
 
 
 class InMemoryVectorStore:
@@ -86,13 +80,6 @@ class InMemoryVectorStore:
         scored = [(c, round(float(s), 10)) for c, s in zip(ids, rows @ query, strict=True)]
         return sorted(scored, key=lambda item: (-item[1], item[0]))[:k]
 
-    def vector(self, chunk_id: str) -> list[float] | None:
-        record = self._records.get(chunk_id)
-        return record.vector if record else None
-
-    def prefetch(self, chunk_ids: list[str]) -> None:
-        """Every vector is already in memory."""
-
     def delete_corpus(self, corpus_version: str) -> int:
         doomed = [c for c, r in self._records.items() if r.corpus_version == corpus_version]
         for chunk_id in doomed:
@@ -118,9 +105,9 @@ class AstraVectorStore:
     """Astra DB through its Data API (astrapy), one collection for the corpus.
 
     The collection is created on first use (1536 dimensions, cosine). The corpus is
-    written in batches, and a search returns each hit's vector with it, so MMR's
-    comparisons between candidates need no further request: a question costs one
-    round trip to Astra, not one per comparison.
+    written in batches. A search is one request to Astra, which returns chunk IDs and
+    similarities: no vector travels back, and none is kept here, so every question
+    reads Astra itself.
     """
 
     name = "astra-db"
@@ -149,7 +136,6 @@ class AstraVectorStore:
                 .build()
             )
             self._collection = database.create_collection(COLLECTION, definition=definition)
-        self._vectors: dict[str, list[float] | None] = {}  # fetched once, for MMR
 
     def upsert(self, records: list[VectorRecord]) -> None:
         for start in range(0, len(records), self.BATCH):
@@ -171,38 +157,10 @@ class AstraVectorStore:
             )
 
     def search(self, vector: list[float], k: int) -> list[tuple[str, float]]:
-        hits = self._collection.find(
-            {},
-            sort={"$vector": vector},
-            limit=k,
-            include_similarity=True,
-            projection={"$vector": True},
-        )
-        scored = []
-        for hit in hits:
-            if "$vector" in hit:
-                self._vectors[hit["_id"]] = hit["$vector"]
-            # Astra reports cosine rescaled to 0-1 ((1 + cos) / 2): back to plain cosine.
-            scored.append((hit["_id"], round(2 * float(hit["$similarity"]) - 1, 10)))
+        hits = self._collection.find({}, sort={"$vector": vector}, limit=k, include_similarity=True)
+        # Astra reports cosine rescaled to 0-1 ((1 + cos) / 2): back to plain cosine.
+        scored = [(hit["_id"], round(2 * float(hit["$similarity"]) - 1, 10)) for hit in hits]
         return sorted(scored, key=lambda item: (-item[1], item[0]))
-
-    def prefetch(self, chunk_ids: list[str]) -> None:
-        """One request for every vector not already local (keyword-only candidates)."""
-        wanted = [c for c in dict.fromkeys(chunk_ids) if c not in self._vectors]
-        if not wanted:
-            return
-        found = self._collection.find({"_id": {"$in": wanted}}, projection={"$vector": True})
-        for hit in found:
-            self._vectors[hit["_id"]] = hit["$vector"]
-        for chunk_id in wanted:
-            self._vectors.setdefault(chunk_id, None)  # unknown: not asked for again
-
-    def vector(self, chunk_id: str) -> list[float] | None:
-        if chunk_id in self._vectors:
-            return self._vectors[chunk_id]
-        hit = self._collection.find_one({"_id": chunk_id}, projection={"$vector": True})
-        self._vectors[chunk_id] = hit["$vector"] if hit else None
-        return self._vectors[chunk_id]
 
     def delete_corpus(self, corpus_version: str) -> int:
         result = self._collection.delete_many({"corpus_version": corpus_version})

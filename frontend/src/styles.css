@@ -2,9 +2,11 @@
  * FRIIS web client.
  *
  * One idea carries the design: an answer is a filed sheet. Its coloured spine and top
- * line say who decides (FRIIS answered, a person has it, or it was refused), and its
- * sources sit in the margin beside the text, the way a policy clause carries its
- * reference. Everything around the sheet stays quiet.
+ * line say who decides (FRIIS answered, a person has it, or it was refused). A quoted
+ * clause is set as a quotation under its reference, and database rows as a table. The
+ * margin holds what a reviewer checks: the numbered sources, how sure FRIIS is against
+ * the line where a person takes over, and the routing slip, each step of the run
+ * signed by the agent that did it. Everything around the sheet stays quiet.
  *
  * Text is Source Serif 4 where FRIIS speaks (answers, clauses, headings) and Public
  * Sans for the controls and data around it.
@@ -137,6 +139,10 @@ a {
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
+  /* Stays in view beside a long answer: who is signed in is always on screen. */
+  position: sticky;
+  top: 0;
+  height: 100vh;
 }
 
 .rail__name {
@@ -214,6 +220,14 @@ main {
   max-width: 68rem;
 }
 
+/* A grid child is as wide as its widest content unless told otherwise: without this a
+   wide table pushes the whole page sideways on a phone instead of scrolling in place. */
+.view > *,
+.sheet__body > *,
+.sheet__answer > * {
+  min-width: 0;
+}
+
 .lede {
   max-width: var(--measure);
   color: var(--ink-soft);
@@ -285,28 +299,49 @@ main {
   line-height: 1.35;
 }
 
-/* The steps of a run are a real sequence, so they are numbered. */
-.trail {
-  counter-reset: step;
+/* The routing slip: the steps of a run are a real sequence, each signed by the agent
+   that did it (A2 classifies, A3 retrieves, … A7 hands over). */
+.slip {
   display: grid;
-  gap: 0.3rem;
-  max-width: var(--measure);
+  gap: 0.35rem;
+  font-size: var(--step--1);
+}
+
+.slip__step {
+  display: grid;
+  grid-template-columns: 3.25rem 1fr;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.slip__actor {
+  padding: 0.05rem 0.3rem;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--paper);
+  font-weight: 600;
+  text-align: center;
+}
+
+.slip__step--escalated .slip__actor {
+  border-color: var(--person);
+  color: var(--person);
+}
+
+.slip__step--waiting {
   color: var(--ink-soft);
 }
 
-.trail li {
-  counter-increment: step;
-  display: grid;
-  grid-template-columns: 1.75rem 1fr;
+.running {
+  max-width: var(--measure);
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--rule);
+  border-left: 0.5rem solid var(--rule);
+  background: var(--sheet);
 }
 
-.trail li::before {
-  content: counter(step);
-  font-weight: 600;
-}
-
-.trail__waiting {
-  color: var(--ink);
+.running .slip {
+  font-size: var(--step-0);
 }
 
 .problem {
@@ -359,7 +394,7 @@ main {
 
 .sheet__body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 17rem;
+  grid-template-columns: minmax(0, 1fr) 20rem;
 }
 
 .sheet__answer {
@@ -402,27 +437,162 @@ main {
   color: var(--person);
 }
 
-.sheet__sources {
+.sheet__margin {
   display: grid;
-  gap: 0.75rem;
+  gap: 1.25rem;
   align-content: start;
   padding: 1.5rem 1.25rem;
   border-left: 1px solid var(--rule);
   font-size: var(--step--1);
 }
 
-.sheet__sources ul {
+.sheet__margin section {
   display: grid;
-  gap: 0.4rem;
+  gap: 0.5rem;
 }
 
-.sheet__sources li {
+/* Sources are numbered: a quoted clause points at its number. */
+.sources {
+  display: grid;
+  gap: 0.4rem;
+  padding-left: 1.5rem;
+  list-style: decimal;
+}
+
+.sources li {
   font-size: var(--step-0);
   font-weight: 600;
 }
 
-.sheet__sources li .quiet {
+.sources li .quiet {
   font-weight: 400;
+}
+
+.sources li:target {
+  background: var(--wash);
+}
+
+/* A policy clause, quoted: the text in the serif, its reference beneath it. */
+.clause {
+  margin: 0;
+  padding-left: 1rem;
+  border-left: 2px solid var(--rule);
+}
+
+.clause blockquote {
+  margin: 0;
+}
+
+/* A quoted table row: its columns side by side, as in the document's table. */
+.clause__fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.75rem;
+}
+
+.clause__fields dt {
+  font-family: var(--sans);
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.clause figcaption {
+  margin-top: 0.2rem;
+  font-family: var(--sans);
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.clause__ref {
+  margin-left: 0.35rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* Database rows: figures line up in columns, as they do in the table they came from. */
+.rows {
+  width: 100%;
+  font-family: var(--sans);
+}
+
+.rows caption {
+  padding-bottom: 0.4rem;
+  font-family: var(--serif);
+  font-size: var(--step-1);
+  text-align: left;
+}
+
+.rows th {
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.rows .figure {
+  text-align: right;
+}
+
+.sheet__handoff {
+  font-family: var(--sans);
+  font-size: var(--step-0);
+  font-weight: 600;
+  color: var(--person);
+}
+
+.sheet__gap {
+  padding: 0.6rem 0.8rem;
+  background: var(--wash-person);
+  font-family: var(--sans);
+  font-size: var(--step-0);
+}
+
+.sheet__answer .quiet {
+  font-family: var(--sans);
+}
+
+.sheet__trace {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--rule);
+}
+
+/* Confidence against the line (0.70) below which a person decides. */
+.meter {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.meter__track {
+  position: relative;
+  height: 0.6rem;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+
+.meter__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--answered);
+}
+
+.meter__track--below .meter__fill {
+  background: var(--person);
+}
+
+.meter__floor {
+  position: absolute;
+  top: -0.25rem;
+  bottom: -0.25rem;
+  width: 2px;
+  background: var(--ink);
+}
+
+.risk {
+  text-transform: capitalize;
+  font-weight: 600;
+}
+
+.risk--high,
+.risk--critical {
+  color: var(--refused);
 }
 
 .sheet__facts {
@@ -620,6 +790,8 @@ thead th {
   }
 
   .rail {
+    position: static;
+    height: auto;
     padding: 1rem 1.25rem;
     border-right: 0;
     border-bottom: 1px solid var(--rule);
@@ -666,8 +838,61 @@ thead th {
     grid-template-columns: 1fr;
   }
 
-  .sheet__sources {
+  .sheet__margin {
     border-left: 0;
     border-top: 1px solid var(--rule);
   }
+}
+
+/* Sign-in (Task 43): one centred sheet, no rail until signed in. The same sheet says
+   "opening" and "not reachable". */
+.door {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  max-width: 28rem;
+  margin: 12vh auto 0;
+}
+
+.shell--signed-out {
+  display: block;
+}
+
+.sign-in {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 26rem;
+  margin: 12vh auto 0;
+  padding: 2rem;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-left: 0.5rem solid var(--ledger);
+}
+
+.sign-in .button {
+  justify-self: start;
+}
+
+.sign-in h1 {
+  margin: 0 0 0.5rem;
+}
+
+.sign-in input {
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.25rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--sheet);
+}
+
+.sign-in button {
+  margin-top: 0.75rem;
+}
+
+.sign-in__error {
+  color: var(--refused);
+  background: var(--wash-refused);
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.25rem;
 }

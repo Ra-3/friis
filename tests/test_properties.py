@@ -15,10 +15,11 @@ from friis.guardrails.numbers import ungrounded_numbers
 from friis.orchestration.routing import STRICTNESS, decide_route, matching_rules
 from friis.policy import load_policy
 from friis.retrieval.ranking import (
+    best_per_section,
     expand_to_parents,
     grade_retrieval,
-    mmr_select,
     reciprocal_rank_fusion,
+    section_of,
 )
 from friis.schemas import Route
 from friis.tools.approval_route import approval_route
@@ -154,18 +155,24 @@ candidates = st.lists(
 )
 
 
-@given(candidates, st.integers(0, 6), st.floats(min_value=0, max_value=1))
-def test_mmr_picks_at_most_k_distinct_candidates(cands, k, diversity):
-    picked = mmr_select(cands, lambda a, b: 1.0 if a[0] == b[0] else 0.0, k, diversity)
-    assert len(picked) == min(k, len(cands))
-    assert len(set(picked)) == len(picked)
-    assert set(picked) <= {c for c, _ in cands}
-
-
 @given(candidates, st.integers(0, 6))
-def test_mmr_without_diversity_is_plain_top_k(cands, k):
-    top = sorted(cands, key=lambda c: (-round(c[1], 10), c[0]))[:k]
-    assert mmr_select(cands, lambda a, b: 0.0, k, diversity=0.0) == [c for c, _ in top]
+def test_one_hit_per_section_at_most_k_and_always_the_sections_best(cands, k):
+    picked = best_per_section(cands, k)
+    sections = [section_of(c) for c in picked]
+    assert len(picked) <= k and len(set(sections)) == len(sections)
+    assert set(picked) <= {c for c, _ in cands}
+    assert len(picked) == min(k, len({section_of(c) for c, _ in cands}))
+    scores = dict(cands)
+    for chunk in picked:  # no other chunk of its section ranks above the one taken
+        rivals = [c for c, _ in cands if section_of(c) == section_of(chunk)]
+        assert min(rivals, key=lambda c: (-scores[c], c)) == chunk
+
+
+@given(candidates, st.randoms())
+def test_one_hit_per_section_ignores_the_order_candidates_arrive_in(cands, rnd):
+    shuffled = list(cands)
+    rnd.shuffle(shuffled)
+    assert best_per_section(cands, 5) == best_per_section(shuffled, 5)
 
 
 @given(st.lists(ids, max_size=10), st.dictionaries(ids, st.none() | ids))

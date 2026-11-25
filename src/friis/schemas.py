@@ -160,3 +160,42 @@ class ProblemDetail(BaseModel):
     instance: str | None = None
     request_id: str | None = None
     errors: list[dict[str, Any]] | None = None
+
+
+class LoginRequest(BaseModel):
+    """An administrator creates each account (python -m friis.auth create-user)."""
+
+    email: str = Field(min_length=3, max_length=254, examples=["risk.manager@example.com"])
+    password: str = Field(min_length=1, max_length=256)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int = Field(description="Seconds until the token expires; then log in again")
+    role: Role
+
+
+class Auth0Config(BaseModel):
+    """What a web client needs to send a user to Auth0. None of it is secret."""
+
+    domain: str = Field(examples=["dev-abc123.us.auth0.com"])
+    client_id: str = Field(description="The web client's application ID at Auth0")
+    audience: str = Field(
+        description="This API's identifier at Auth0", examples=["https://friis-api"]
+    )
+
+
+class LoginConfig(BaseModel):
+    """How this service expects a caller to prove who they are."""
+
+    mode: Literal["header", "jwt", "auth0"]
+    auth0: Auth0Config | None = Field(None, description="Set only when mode is auth0")
+
+
+class CallerInfo(BaseModel):
+    """Who the service takes the caller to be, from the token (or, in header mode, the header)."""
+
+    role: Role
+    user_id: str | None = Field(None, description="None in header mode: there are no users")
+    email: str | None = None

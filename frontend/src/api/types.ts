@@ -18,6 +18,11 @@ export type TriggerRule = Schemas["TriggerRule"];
 export type ReadinessStatus = Schemas["ReadinessStatus"];
 export type VersionInfo = Schemas["VersionInfo"];
 export type ProblemDetail = Schemas["ProblemDetail"];
+export type LoginRequest = Schemas["LoginRequest"];
+export type TokenResponse = Schemas["TokenResponse"];
+export type LoginConfig = Schemas["LoginConfig"];
+export type Auth0Config = Schemas["Auth0Config"];
+export type CallerInfo = Schemas["CallerInfo"];
 
 /** One step of a question's run, as the stream sends it. */
 export type QueryEvent =

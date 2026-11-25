@@ -51,7 +51,7 @@ async def experiment(
         else:
             obs = await system.observe(item)
         spent += obs.cost_usd or 0.0
-        results[key] = ItemResult(item, obs, score(item, obs), cached=False)
+        results[key] = ItemResult(item, obs, score(item, obs))
         # No answer, source text, row values or ticket packet in the remote output.
         return {
             "item_id": key,

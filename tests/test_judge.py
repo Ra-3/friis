@@ -89,12 +89,10 @@ async def test_accuracy_needs_reference_facts():
 
 
 def test_judged_slos_are_reported_with_the_judge_named_or_say_how_to_measure_them():
-    plain = ItemResult(ITEM, ANSWER, score(ITEM, ANSWER), cached=False)
+    plain = ItemResult(ITEM, ANSWER, score(ITEM, ANSWER))
     lines = {line.number: line for line in slo_lines([plain])}
     assert lines[1].status == "not measured: run with --judge (D3)"
-    judged = ItemResult(
-        ITEM, ANSWER, score(ITEM, ANSWER) | dict.fromkeys(JUDGED, 0.75), cached=False
-    )
+    judged = ItemResult(ITEM, ANSWER, score(ITEM, ANSWER) | dict.fromkeys(JUDGED, 0.75))
     lines = {line.number: line for line in slo_lines([judged])}
     assert lines[1].value == 0.75 and lines[1].status == "fail"  # target 0.80
     assert "the writer's own model" in lines[7].name

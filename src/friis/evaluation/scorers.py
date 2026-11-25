@@ -49,20 +49,56 @@ def triggers_match(expected: list[str], observed: list[str] | None) -> float | N
     return float(set(observed) == set(expected))
 
 
+def _covers(want: str, got: str) -> bool:
+    """A found section counts for a labelled one: the same, or below it ('§2.1' for '§2')."""
+    doc, _, section = want.partition(" §")
+    got_doc, _, got_section = got.partition(" §")
+    return got_doc == doc and (got_section == section or got_section.startswith(section + "."))
+
+
 def citation_recall(expected: list[str], observed: list[str] | None) -> float | None:
     """Share of expected sections the answer cites; '§2.1' counts for an expected '§2'."""
     if not expected or observed is None:
         return None
+    return sum(any(_covers(want, got) for got in observed) for want in expected) / len(expected)
 
-    def cited(want: str) -> bool:
-        doc, _, section = want.partition(" §")
-        for got in observed:
-            got_doc, _, got_section = got.partition(" §")
-            if got_doc == doc and (got_section == section or got_section.startswith(section + ".")):
-                return True
-        return False
 
-    return sum(cited(c) for c in expected) / len(expected)
+def context_recall(expected: list[str], retrieved: list[str] | None) -> float | None:
+    """SLO 6: the share of the labelled sections among the chunks FRIIS retrieved.
+
+    Against the item's labels, by code: no judge model. None when the item labels no
+    section, or the question took a route that searches no document.
+    """
+    if not expected or retrieved is None:
+        return None
+    return sum(any(_covers(want, got) for got in retrieved) for want in expected) / len(expected)
+
+
+def context_precision(expected: list[str], retrieved: list[str] | None) -> float | None:
+    """SLO 3: are the relevant chunks ranked first? Average precision over the ranks.
+
+    A retrieved chunk is relevant when its section is one the item labels. At each rank
+    holding a relevant chunk, take the share of relevant chunks down to that rank; the
+    score is their mean. So one relevant chunk ranked first scores 1.0, ranked third
+    0.33, and nothing relevant 0.0. A chunk that helps but is not labelled counts
+    against the score, so this is a lower bound.
+    """
+    if not expected or not retrieved:
+        return None
+    hits, total = 0, 0.0
+    for rank, got in enumerate(retrieved, start=1):
+        if any(_covers(want, got) for want in expected):
+            hits += 1
+            total += hits / rank
+    return total / hits if hits else 0.0
+
+
+def attribution(claims: int | None, attributed: int | None) -> float | None:
+    """SLO 10: the share of a released answer's claims that cite a source FRIIS used:
+    a clause it retrieved or applied (document and section), or a tool with its table."""
+    if not claims or attributed is None:
+        return None
+    return attributed / claims
 
 
 def rows_match(

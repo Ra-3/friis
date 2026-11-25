@@ -80,7 +80,7 @@ class Breaks(QueryService):
         self.how = how
 
     async def events(
-        self, request: QueryRequest, role: Role, request_id: str
+        self, request: QueryRequest, role: Role, request_id: str, owner_id: str | None = None
     ) -> AsyncIterator[QueryEvent]:
         yield Received(seq=1, thread_id=None)
         if self.how == "raises":

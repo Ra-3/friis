@@ -109,7 +109,6 @@ def test_the_in_memory_store_ranks_by_similarity_then_id_and_drops_a_corpus():
         ]
     )
     assert store.search([1.0, 0.0], 2) == [("a", 1.0), ("b", 1.0)]  # a tie: by ID
-    assert store.vector("c") == [0.0, 1.0] and store.vector("missing") is None
     assert store.delete_corpus("v1") == 2 and len(store) == 1
     assert isinstance(store_from_environment(), InMemoryVectorStore)  # no Astra keys in tests
 

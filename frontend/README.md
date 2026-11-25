@@ -43,6 +43,18 @@ The address is read at run time from `config.json`, served next to `index.html`:
 
 One build therefore runs against any backend: replace that file when deploying, and nothing is compiled in. If the file is missing, the client falls back to `http://localhost:8000`.
 
+## Signing in
+
+The client does not decide how to log in: it asks the API (`GET /api/v1/auth/config`) when it opens, so the page and the API cannot disagree (`src/App.tsx`, `src/auth.ts`).
+
+- **`auth0`**: one button leaves for Auth0's own login page (Authorization Code with PKCE). This page never sees a password. It comes back with an access token for the FRIIS API, held in memory only, sends it with every request, and asks the API who that token is (`GET /api/v1/auth/me`) to know the role. The Auth0 SDK is downloaded only in this mode. A login that Auth0 accepts and FRIIS does not (no FRIIS role) is said plainly, with a way to log out.
+- **`jwt`**: FRIIS's own email-and-password form; the session lasts for the tab.
+- **`header`** (development): no login; the role is chosen in the page.
+
+## What an answer shows
+
+An answer is a filed sheet (`src/components/AnswerSheet.tsx`): who decides (FRIIS answered, a person has it, or it was refused), each policy clause as a quotation under its reference, database rows as a table, the numbered sources, the confidence against the 0.70 line below which a person decides, and the routing slip: each step of the run signed by the agent that did it, with who chose the route (a rule or the model). The request ID under it finds the same run in the API's logs and in Langfuse. `src/answer.ts` reads the answer's lines into those parts; a line it does not recognise stays a paragraph.
+
 ## Hosting
 
 The build is plain static files and makes no assumption about its host:

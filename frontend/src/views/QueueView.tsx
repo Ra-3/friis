@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { type Api, ApiProblem } from "../api/client";
 import type { DecisionRequest, EscalationTicket, Role } from "../api/types";
 import { TicketDetail } from "../components/TicketDetail";
-import { REVIEWERS } from "../roles";
+import { REVIEWERS, ROLES } from "../roles";
 
 /** The tickets waiting for a person, and one ticket's packet with the decision form. */
 export function QueueView({ api, role }: { api: Api; role: Role }) {
@@ -37,7 +37,8 @@ export function QueueView({ api, role }: { api: Api; role: Role }) {
         <h1>Sign-off queue</h1>
         <p className="lede">
           Only a risk manager, a compliance officer or the chief investment officer can open and
-          decide tickets. Change your role to see the queue.
+          decide tickets. You are asking as a {ROLES.find((r) => r.value === role)?.label.toLowerCase() ?? role}, so
+          the queue stays closed; the API refuses it too.
         </p>
       </div>
     );

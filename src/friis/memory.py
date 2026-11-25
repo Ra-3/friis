@@ -9,7 +9,9 @@ Strategy (docs/memory-strategy.md):
   earlier turns omitted". Summarising them needs an LLM call, a budgeted step that
   comes with the graph (CR-15).
 - Turns older than 30 days are purged.
-- Only the text, the asking role and the request ID are stored.
+- Only the text, the asking role, the request ID and, with login, the owner are
+  stored. A thread belongs to the user who started it: nobody else may add to it or
+  read it (review log F42; reviewers read it through a ticket's packet).
 """
 
 from dataclasses import dataclass
@@ -32,6 +34,11 @@ class Turn:
     user_role: str | None
     request_id: str | None
     created_at: datetime
+    owner_id: str | None = None  # the user who started the thread; None without login
+
+
+class ThreadNotYours(Exception):
+    """The thread was started by another user (review log F42)."""
 
 
 @dataclass(frozen=True)
@@ -56,6 +63,7 @@ class ThreadMemory(Protocol):
         text: str,
         user_role: str | None = None,
         request_id: str | None = None,
+        owner_id: str | None = None,
     ) -> Turn: ...
 
     async def history(self, thread_id: str, limit: int = 100) -> list[Turn]: ...
@@ -74,10 +82,20 @@ class InMemoryThreadMemory:
         text: str,
         user_role: str | None = None,
         request_id: str | None = None,
+        owner_id: str | None = None,
     ) -> Turn:
         turns = self._threads.setdefault(thread_id, [])
+        if any(t.owner_id != owner_id for t in turns):
+            raise ThreadNotYours(thread_id)
         turn = Turn(
-            thread_id, len(turns) + 1, speaker, text, user_role, request_id, datetime.now(UTC)
+            thread_id,
+            len(turns) + 1,
+            speaker,
+            text,
+            user_role,
+            request_id,
+            datetime.now(UTC),
+            owner_id,
         )
         turns.append(turn)
         return turn
@@ -99,14 +117,21 @@ class InMemoryThreadMemory:
 
 
 # One statement: the next turn number and the row together (one round trip, ADR-006).
+# HAVING writes nothing when an earlier turn of the thread has another owner (F42): a
+# new thread has no turns (bool_and is NULL), so its first turn is always written.
 _APPEND = (
-    "INSERT INTO conversation_turns (thread_id, turn, speaker, text, user_role, request_id)"
+    "INSERT INTO conversation_turns"
+    " (thread_id, turn, speaker, text, user_role, request_id, owner_id)"
     " SELECT %(thread_id)s::text, coalesce(max(turn), 0) + 1, %(speaker)s, %(text)s,"
-    " %(user_role)s, %(request_id)s FROM conversation_turns WHERE thread_id = %(thread_id)s::text"
-    " RETURNING thread_id, turn, speaker, text, user_role, request_id, created_at"
+    " %(user_role)s, %(request_id)s, %(owner_id)s::text"
+    " FROM conversation_turns WHERE thread_id = %(thread_id)s::text"
+    " HAVING bool_and(owner_id IS NOT DISTINCT FROM %(owner_id)s::text) IS NOT FALSE"
+    " RETURNING thread_id, turn, speaker, text, user_role, request_id, created_at,"
+    " owner_id"
 )
 _HISTORY = (
-    "SELECT thread_id, turn, speaker, text, user_role, request_id, created_at FROM ("
+    "SELECT thread_id, turn, speaker, text, user_role, request_id, created_at,"
+    " owner_id FROM ("
     " SELECT * FROM conversation_turns WHERE thread_id = %s ORDER BY turn DESC LIMIT %s"
     ") latest ORDER BY turn"
 )
@@ -123,6 +148,7 @@ class PostgresThreadMemory:
         text: str,
         user_role: str | None = None,
         request_id: str | None = None,
+        owner_id: str | None = None,
     ) -> Turn:
         params = {
             "thread_id": thread_id,
@@ -130,6 +156,7 @@ class PostgresThreadMemory:
             "text": text,
             "user_role": user_role,
             "request_id": request_id,
+            "owner_id": owner_id,
         }
         for attempt in (1, 2):  # two writers on one thread race for the same number once
             try:
@@ -140,8 +167,8 @@ class PostgresThreadMemory:
             except psycopg.errors.UniqueViolation:
                 if attempt == 2:
                     raise
-        if row is None:  # INSERT … RETURNING always returns the row it wrote
-            raise RuntimeError("the turn insert returned no row")
+        if row is None:  # HAVING refused it: another user's thread
+            raise ThreadNotYours(thread_id)
         return Turn(**row)
 
     async def history(self, thread_id: str, limit: int = 100) -> list[Turn]:

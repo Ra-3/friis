@@ -68,11 +68,15 @@ def test_role_is_one_security_scheme_not_a_header_on_each_route():
     for name, op in operations():
         assert "x-friis-role" not in [p["name"].lower() for p in op.get("parameters", [])], name
     secured = {name for name, op in operations() if op.get("security")}
-    # {} means the header may be left out: the default role applies (CR-06).
+    # JWT mode: the Login token. Header mode: the role header, or nothing ({}), when the
+    # least-privileged role applies (development only, CR-06).
     assert all(
-        op["security"] == [{"CallerRole": []}, {}] for _, op in operations() if op.get("security")
+        op["security"] == [{"Login": []}, {"CallerRole": []}, {}] and "401" in op["responses"]
+        for _, op in operations()
+        if op.get("security")
     )
     assert secured == {
+        f"GET {V1}/auth/me",
         f"POST {V1}/queries",
         f"POST {V1}/queries/stream",
         f"GET {V1}/threads/{{thread_id}}",

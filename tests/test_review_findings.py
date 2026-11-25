@@ -142,14 +142,14 @@ def test_cr10_a_new_prompt_file_is_not_used_until_its_version_is_pinned(tmp_path
 
     prompts = tmp_path / "prompts"
     shutil.copytree(REPO_ROOT / "src" / "friis" / "prompts", prompts)
-    live = (prompts / "a2_intent_classifier.v3.yaml").read_text(encoding="utf-8")
-    newer = live.replace("version: 3", "version: 9")
+    live = (prompts / "a2_intent_classifier.v4.yaml").read_text(encoding="utf-8")
+    newer = live.replace("version: 4", "version: 9")
     (prompts / "a2_intent_classifier.v9.yaml").write_text(newer, encoding="utf-8")
     monkeypatch.setenv("FRIIS_PROMPTS_DIR", str(prompts))
     get_settings.cache_clear()
     load_prompts.cache_clear()
     try:
-        assert load_prompts()["a2_intent_classifier"].version == 3  # the pinned one
+        assert load_prompts()["a2_intent_classifier"].version == 4  # the pinned one
     finally:
         get_settings.cache_clear()
         load_prompts.cache_clear()
