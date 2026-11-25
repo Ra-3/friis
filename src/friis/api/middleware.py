@@ -26,6 +26,12 @@ CACHE_HEADER = "Cache-Control"
 # Polled by an orchestrator or a scraper every few seconds. Each is logged and counted
 # like any request, but marked so it is never sent to the trace store as a trace.
 PROBES = {"/health", "/ready", "/metrics", "/docs", "/redoc", "/openapi.json", "/favicon.ico"}
+# The requests that become a trace in the trace store: a question, and a reviewer's
+# decision on a ticket. Every other request (the web client loading a page, a tool check,
+# a read of the queue) is logged, counted and listed like any request, and marked so it
+# is never sent. Of the 18 traces of one afternoon, 17 were page loads, each a lone
+# "http", and the one question was hard to find among them (review log F59).
+TRACED = re.compile(r"/(queries(/stream)?|escalations/[^/]+/decision)$")
 _SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 log = logging.getLogger("friis.api")
@@ -80,7 +86,12 @@ class RequestContextMiddleware:
         request_token = current_request_id.set(request_id)  # logs and spans find it
         path = scope["path"].removeprefix(scope.get("root_path", ""))
         polled = self.polled is not None and path.startswith(self.polled)
-        marks = {"probe": True} if path in PROBES or polled else {}
+        if path in PROBES or polled:
+            marks = {"probe": True}
+        elif scope.get("method") == "POST" and TRACED.search(path):
+            marks = {}  # a question or a decision: the trace store gets its trace
+        else:
+            marks = {"log_only": True}
         try:
             # The request's root span; its trace ID is the request ID.
             with self.tracer.span("http", method=scope.get("method"), **marks) as span:

@@ -109,7 +109,9 @@ class RequestRow(BaseModel):
     scores: dict[str, float] = Field(description="confidence, verified, escalated")
     model_calls: int
     cost_usd: float = Field(description="Model and embedding spend of this request")
-    langfuse_url: str | None = Field(description="The same trace in Langfuse, when connected")
+    langfuse_url: str | None = Field(
+        description="The same trace in Langfuse, when connected: a question or a decision has one"
+    )
 
 
 class Step(BaseModel):
@@ -198,6 +200,14 @@ def _row(root: Span, spans: list[Span], trace_url: str | None) -> RequestRow:
     )
 
 
+def _link(root: Span, url_of: Link | None) -> str | None:
+    """Where the request's trace is in the trace store. Only a question or a decision is
+    sent there (the middleware marks every other request `log_only`), so only they link."""
+    if url_of is None or root.attributes.get("log_only"):
+        return None
+    return url_of(root.trace_id)
+
+
 class OpsView:
     def __init__(self, metrics: Metrics, tracer: Tracer, logs: RecentLogs = RECENT_LOGS) -> None:
         self._metrics = metrics
@@ -211,8 +221,7 @@ class OpsView:
         for root in self._tracer.roots():
             if root.name != "http" or root.attributes.get("probe"):
                 continue
-            url = url_of(root.trace_id) if url_of else None
-            rows.append(_row(root, self._tracer.trace(root.trace_id), url))
+            rows.append(_row(root, self._tracer.trace(root.trace_id), _link(root, url_of)))
             if len(rows) == limit:
                 break
         return rows
@@ -224,7 +233,7 @@ class OpsView:
         if root is None:
             return None
         names = {s.span_id: s.name for s in spans}
-        hidden = {"observation_type", "usage_known", "method", "probe"}
+        hidden = {"observation_type", "usage_known", "method", "probe", "log_only"}
         steps = [
             Step(
                 name=s.name,
@@ -238,8 +247,7 @@ class OpsView:
             )
             for s in spans
         ]
-        url = url_of(request_id) if url_of else None
-        return RequestTrace(**_row(root, spans, url).model_dump(), steps=steps)
+        return RequestTrace(**_row(root, spans, _link(root, url_of)).model_dump(), steps=steps)
 
     def logs(self, limit: int, level: str) -> list[LogLine]:
         return self._logs.lines(limit, logging.getLevelName(level.upper()))

@@ -132,7 +132,10 @@ export function TraceDrawer({
               Open in Langfuse
             </a>
           ) : (
-            <p className="quiet">Langfuse is not connected, so there is no trace to link to.</p>
+            <p className="quiet">
+              No trace in Langfuse to link to. A question or a decision has one when Langfuse is
+              connected.
+            </p>
           )}
           <h3>Steps</h3>
           <ol className="waterfall" aria-label="Steps of the request">

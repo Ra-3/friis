@@ -218,6 +218,13 @@ items:
     unblocks: "A Server errors figure that means a failed request"
     how: "Nov 25: /ready answered 503 once while the search index woke, and the dashboard showed 1 server error for a service that had failed nothing. Left as it is: every 5xx is counted. Options: leave it; show not-ready answers as their own figure beside it; or leave /ready out of the count. /metrics keeps every status either way"
     task: "22"
+  - id: D17
+    kind: Decision
+    status: Open
+    item: "F61: how far one question must give the same plan every time, with the model asked on every question and nothing cached"
+    unblocks: "A repeatability figure (SLO 20) that does not depend on GPT-5 Mini's choice on a borderline question"
+    how: "Everything after the plan is code and repeats. The plan is GPT-5 Mini's where no rule settles the route, and the endpoint refuses seed, temperature and top_p (tried Nov 25), so its choice cannot be pinned. Nov 25: the same facts in 118, 119 and 120 of 120 over the three full runs (target 0.98, met), and in 49 of 52 on the dev split in the evening (0.942, missed): the planner named a different plan between runs for GQ-020 and GQ-045, and GQ-013 failed closed after two failed model calls on a dropping connection. Options: let rules settle more routes, measured on a new reworded set first (D15); accept the target as measured on the full set; or keep each question's plan for the next time it is asked, which is a cache and was ruled out on Nov 24"
+    task: "24, 33"
 
   - id: D12
     kind: Decision

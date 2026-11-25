@@ -33,11 +33,12 @@ describe("TraceDrawer", () => {
     expect(steps.getByText('{"input":1042,"output":18}')).toBeInTheDocument();
   });
 
-  it("says so when Langfuse is not connected, and a step with nothing to show cannot open", () => {
+  it("says so when a request has no trace in Langfuse, and a step with nothing to show cannot open", () => {
     const trace = { ...opsTrace(), langfuse_url: null };
     trace.steps[1] = { ...trace.steps[1]!, decided: {} };
     render(<TraceDrawer trace={trace} problem={null} onClose={() => undefined} />);
-    expect(screen.getByText(/Langfuse is not connected/)).toBeInTheDocument();
+    // A page load is never sent to Langfuse, connected or not: only a question or a decision is.
+    expect(screen.getByText(/No trace in Langfuse to link to/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open in Langfuse" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /graph\.guard/ })).toBeDisabled();
   });

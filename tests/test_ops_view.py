@@ -187,3 +187,10 @@ def test_a_request_links_to_its_langfuse_trace_when_langfuse_is_connected(monkey
         )
         summary = api.get(f"{V1}/ops/summary", headers=REVIEWER).json()
         assert summary["tracing"] == "langfuse" and summary["langfuse_url"] == observer.traces_url
+        # A page load is listed like any request and links to no trace: only a question
+        # or a reviewer's decision is sent to Langfuse (review log F59).
+        api.get(f"{V1}/version", headers={"X-Request-ID": "page-1"})
+        rows = {r["request_id"]: r for r in api.get(f"{V1}/ops/requests", headers=REVIEWER).json()}
+        assert rows["page-1"]["route"] == f"{V1}/version" and rows["page-1"]["langfuse_url"] is None
+        opened = api.get(f"{V1}/ops/requests/page-1", headers=REVIEWER).json()
+        assert opened["langfuse_url"] is None and "log_only" not in str(opened["steps"])

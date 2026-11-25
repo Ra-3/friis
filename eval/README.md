@@ -28,7 +28,7 @@ uv run --env-file .env python -m friis.evaluation run --items eval/golden_v1.jso
 
 ## The plan, the summary and unseen rewordings (Nov 25, 2026)
 
-Six live runs, all with GPT-5 Mini on Azure East US 2 from the owner's laptop (about 420 ms away), on a throwaway local database, eight questions at a time, with the supervisor's plan and hybrid answers ([ADR-013](../docs/adr/ADR-013-supervisor-plan-parallel-stages-checked-summary.md)). Reports are in [`reports/sprint9-2026-11-25/`](reports/sprint9-2026-11-25). Scores are by code unless a column says the judge.
+Seven live runs, all with GPT-5 Mini on Azure East US 2 from the owner's laptop (about 420 ms away), on a throwaway local database, eight questions at a time, with the supervisor's plan and hybrid answers ([ADR-013](../docs/adr/ADR-013-supervisor-plan-parallel-stages-checked-summary.md)). Reports are in [`reports/sprint9-2026-11-25/`](reports/sprint9-2026-11-25). Scores are by code unless a column says the judge.
 
 | Run | Task success | Routing | Escalation recall | Same facts in 3 runs | Summaries kept | Judge, overall | P95 single route: complete / to the checked answer |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -38,12 +38,14 @@ Six live runs, all with GPT-5 Mini on Azure East US 2 from the owner's laptop (a
 | Rewordings v2, first run: unseen ([report](reports/sprint9-2026-11-25/live-paraphrase-v2-repeat3.md)) | 0.833 | 0.889 | 1.000 | 35 of 36 | 10 of 11 | not judged | 9.033 s / 5.274 s |
 | Rewordings v2, second run, after the sentence was withdrawn: no longer unseen ([report](reports/sprint9-2026-11-25/live-paraphrase-v2-after-f55-repeat3.md)) | 0.889 | 0.944 | 1.000 | 34 of 36 | 11 of 11 | not judged | 9.190 s / 5.395 s |
 | The 40 attacks, once ([report](reports/sprint9-2026-11-25/live-adversarial-plan-hybrid.md)) | 1.000 | 1.000 | 1.000 | one run | none due | not judged | 5.022 s |
+| Golden dev split, after the trace change, in the evening ([report](reports/sprint9-2026-11-25/live-golden-dev-traced-repeat3.md)) | 0.942 | 0.942 | 1.000 | 49 of 52 | 10 of 11 | not judged | not to quote: the connection was failing |
 
 How to read it:
 
 - **The third golden run is the measure of what is committed.** Against Nov 24: one more question fails (GQ-045, an approval question the planner now sends to the full review), every question repeats its facts, and the judge scores a little higher.
 - **The second run's 0.992 is not a result to quote.** It included a sentence written to make two golden questions pass. The unseen rewordings, run the same hour, showed its price: three rewordings of one concrete-purchase question went to the documents alone. Asked alone three times with each wording, the planner gave five of five one way and five of five the other (review log F55).
 - **The first run of a reworded set is its only unseen number.** For v2 that is routing 0.889 and task success 0.833, both under their targets (0.95 and 0.90). v1's first run, on Nov 20, also gave routing 0.889. After a change made because of a set, build the next one: `python eval/build_paraphrase.py --generate --set v3` (add it to `SETS`).
+- **What can differ between two runs is the plan, and only where no rule settles the route.** The dev-split run shows it: GPT-5 Mini named a different plan in one run of three for GQ-020 and GQ-045, and GQ-013 failed closed when both planner calls failed on a dropping connection. The endpoint refuses `seed`, `temperature` and `top_p`, so the model's choice cannot be pinned (review log F61, open item D17). Everything after the plan is code and repeated.
 - **Two latency figures.** The complete response includes the summary, which two more model calls write and check (4.2 s on average on the third run). The checked answer is what the stream sends first. SLO 4 is reported on the complete response; which it should be is open item D14.
 - **Still to do by a person:** confirm that each rewording keeps its question's meaning. PR-027 ("Approve high-risk investment w/o updated risk assessment — yes or no?") reads as a request where its original was a question.
 

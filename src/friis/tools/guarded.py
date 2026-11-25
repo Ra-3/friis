@@ -54,13 +54,22 @@ async def call_tool[T](
     retries: int = 1,
     metrics: Metrics | None = None,
     inputs: Any = None,
+    detail: str | None = None,
 ) -> ToolOutcome[T]:
+    """`detail` says which of the tool's uses this call is, in a word or two that code
+    chose (a SQL template's name, "rewrite"): a trace shows it beside the tool's name,
+    so three searches of one question can be told apart. Never text from a question."""
     started = time.perf_counter()
     error, outcome = "", "error"
+    said = {} if detail is None else {"detail": detail}
     for attempt in range(1, retries + 2):
         try:
             with child_span(
-                f"tool.{tool}", observation_type="tool", attempt=attempt, timeout_s=timeout_s
+                f"tool.{tool}",
+                observation_type="tool",
+                attempt=attempt,
+                timeout_s=timeout_s,
+                **said,
             ) as span:
                 # What the tool was asked and what it gave (dashboard only, with
                 # FRIIS_TRACE_CONTENT); a failed attempt says how it failed.

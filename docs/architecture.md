@@ -233,6 +233,7 @@ Python 3.12, `uv`, Docker, GitLab CI and GitHub Actions. No RAG framework is use
 | --- | --- | --- |
 | Agent | `a<n>_<role>`; shown as `A<n>` | `a2_intent_classifier` |
 | Graph node | A verb | `classify`, `supervise`, `retrieve`, `query_data`, `assess`, `comply`, `draft`, `verify`, `triggers`, `summarise`, `critique` |
+| A step in a trace | `graph.<step>` in FRIIS's log; the agent and the step in Langfuse | `graph.classify`, shown as `A2 classify`; a model call as `ChatModel a2_intent_classifier.v5` |
 | Route | A snake_case value | `rag`, `sql`, `hybrid`, `multi_agent`, `escalation`, `refused` |
 | Prompt file | `<prompt_id>.v<version>.yaml` | `a2_intent_classifier.v5.yaml` |
 | REST path | `/api/v1/<plural-kebab-noun>` | `/api/v1/escalations/{ticket_id}/decision` |

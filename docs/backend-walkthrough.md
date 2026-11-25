@@ -233,7 +233,7 @@ One tracer ([tracing.py](../src/friis/observability/tracing.py)) is the source. 
 
 - **the log**: one JSON line per span, with the request ID, never the question's text;
 - **Prometheus** ([metrics.py](../src/friis/observability/metrics.py)): requests and latency by route, tool outcomes, model calls, tokens and cost, guardrail blocks;
-- **Langfuse** ([langfuse_trace.py](../src/friis/observability/langfuse_trace.py)): the same spans as nested observations. A model call is a generation with its prompt version, tokens and cost.
+- **Langfuse** ([langfuse_trace.py](../src/friis/observability/langfuse_trace.py)): the same spans as nested observations, under the names a reader of LangGraph and LangChain traces knows. The request holds one `LangGraph` chain, which holds each step by its agent (`A2 classify`, `A8 verify`). A model call is `ChatModel <prompt>`, a generation with its prompt version, tokens and cost. Each step carries LangGraph's own node name and step number, so A3 and A4 show the same step when they ran together.
 
 A trace in Langfuse is filed so it can be found: named "question", under the user, with the conversation as the session, tags for the route, the use case and "escalated", and three scores (A8's confidence, verified, escalated). Text is sent only with `FRIIS_TRACE_CONTENT=1`. A Langfuse failure never fails a request. `GET /ready` says whether tracing is connected and whether document search is ready.
 
@@ -242,7 +242,7 @@ A trace in Langfuse is filed so it can be found: named "question", under the use
 | Endpoint | What it returns | Read from |
 | --- | --- | --- |
 | `GET /api/v1/ops/summary` | Questions, P95 latency against the 3 s and 6 s targets, cost a question against $0.02, model calls and tokens, tool outcomes, tickets by trigger, and the address of the project's traces in Langfuse | The Prometheus registry (`Metrics.read`) and the tracer's recent requests |
-| `GET /api/v1/ops/requests` | The latest requests, newest first: who asked, the route, confidence, model calls, cost, and each one's Langfuse link | The tracer's finished root spans (`Tracer.roots`) |
+| `GET /api/v1/ops/requests` | The latest requests, newest first: who asked, the route, confidence, model calls, cost, and a question's or a decision's Langfuse link | The tracer's finished root spans (`Tracer.roots`) |
 | `GET /api/v1/ops/requests/{request_id}` | One request's steps as a timeline, each with what it decided | The tracer's spans of that trace |
 | `GET /api/v1/ops/logs` | Recent log lines at or above a level, each with its request ID | A ring buffer of 500 lines (`RecentLogs`, a logging handler) |
 

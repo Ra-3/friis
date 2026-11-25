@@ -5,48 +5,87 @@ Tracing in Langfuse, metrics in Prometheus, the operations dashboard, and a scri
 ## 1. In one minute
 
 1. **Every question becomes one trace.** FRIIS's own tracer records each step of a request. With the three `LANGFUSE_*` keys set, each step is mirrored to Langfuse in the same tree.
-2. **A trace is found by its request ID.** The `X-Request-ID` a user sees is the seed of the Langfuse trace ID.
-3. **Each model call is a generation**, with the model snapshot, the prompt version, the tokens and the cost in dollars.
-4. **Text is sent only with `FRIIS_TRACE_CONTENT=1`.** Without it, Langfuse gets step names, timings, decisions, tokens and cost.
-5. **Evaluation runs are traced too.** Each evaluated item links to its trace and carries its scores.
-6. **Langfuse is never on the critical path.** If its keys are wrong or the service is down, FRIIS logs it once and answers as usual.
+2. **Only a question and a reviewer's decision are traces.** A page load, a tool check or a poll is logged and counted, and never sent to Langfuse.
+3. **A trace reads in LangGraph's and LangChain's words:** the request, the run of the graph (`LangGraph`), each step by its agent (`A2 classify`), each model call (`ChatModel …`), each tool and each search.
+4. **A trace is found by its request ID.** The `X-Request-ID` a user sees is the seed of the Langfuse trace ID.
+5. **Each model call is a generation**, with the model snapshot, the prompt version, the tokens and the cost in dollars.
+6. **Text is sent only with `FRIIS_TRACE_CONTENT=1`.** Without it, Langfuse gets step names, timings, decisions, tokens and cost.
+7. **Langfuse is never on the critical path.** If its keys are wrong or the service is down, FRIIS logs it once and answers as usual.
 
 ## 2. The trace of one question
 
+Every step a question can take, as it reads in Langfuse (read back on Nov 25). No one question has them all: an answer that goes to a person gets no summary, and a released answer opens no ticket.
+
 ```text
-http (or experiment-item-task → evaluation.item)
-  graph.guard
-  graph.classify → llm.complete [generation, on every question an agent sees]
-  graph.plan
-  graph.retrieve → tool.hybrid_search → embedding.batch     ┐ one stage: sibling spans
-  graph.query_data → tool.sql_query                         ┘ that start at the same moment
-  graph.assess / graph.comply
-  graph.draft [writer=evidence-renderer-v2]
-  graph.verify [verdict, confidence]
-  graph.triggers / graph.escalate [trigger IDs]
-  graph.summarise → llm.complete
-  graph.critique → llm.complete
+question                                                 the trace's name
+  POST /api/v1/queries/stream                span        the request
+    LangGraph                                chain       the run of the graph
+      guard                                  guardrail
+      A2 classify                            agent
+        ChatModel a2_intent_classifier.v5    generation
+      A1 plan                                agent
+      A3 retrieve                            agent       step 4 ┐ one stage: LangGraph ran
+        hybrid_search (search)               retriever          │ both in one super-step
+          Embeddings text-embedding-3-small  embedding          │
+        hybrid_search (conflict sections)    retriever          │
+      A4 query_data                          agent       step 4 ┘
+        sql_query (holdings_with_risk)       tool
+      A5 assess                              agent
+      A1 draft                               agent
+      A8 verify                              evaluator
+      A7 triggers                            agent
+      A7 escalate                            tool
+      A1 summarise                           agent
+        ChatModel a1_answer_summary.v1       generation
+      A8 critique                            evaluator
+        ChatModel a8_answer_verifier.v2      generation
 ```
 
-Steps appear only where the plan uses them: a lookup has no retrieval, and a refusal stops after `graph.guard`.
+Steps appear only where the plan uses them: a lookup has no retrieval, a refusal stops after `guard`, and a summary is written only for a released answer from the documents.
 
-| Step | What it decided (always sent) | Text, only with `FRIIS_TRACE_CONTENT=1` |
-| --- | --- | --- |
-| `http` | Method, route, status | The question and role; the whole response |
-| `graph.guard` | Passed, or refused with its rule | The question |
-| `graph.classify` | Route, intent, use case, who decided, rules matched | The question |
-| `graph.plan` | `stages`, `proposed` (what GPT-5 Mini named), `added` and `dropped` (what code changed) | The whole plan |
-| `graph.retrieve` | Grade, hits | Each clause found: citation, chunk ID, text |
-| `graph.query_data` | Templates and parameters | The rows each template returned (first 10) |
-| `graph.assess` / `graph.comply` | Risk level, escalation facts, flags | Findings with their sources |
-| `graph.draft` | Route, attempt, writer | The drafted answer |
-| `graph.verify` | Verdict, confidence, claims supported of total | The draft and what was wrong with it |
-| `graph.triggers` / `graph.escalate` | Each trigger that fired; the ticket ID | The facts evaluated |
-| `graph.summarise` | `attempt`, `sentences`, `writer` | The evidence lines shown and the summary written |
-| `graph.critique` | `verdict` (pass, revise, dropped), `checked_by` (code or model), `problems` | The summary and each problem named |
-| `llm.complete` | Model snapshot, prompt version, tokens, cost | The prompts and the parsed reply |
-| `tool.*` | Outcome and attempt | What the tool was asked |
-| `embedding.batch` | Tokens, cost, vectors returned | The texts embedded |
+**These are FRIIS's own steps under names a reader of LangChain traces knows.** FRIIS runs its graph on LangGraph and uses none of LangChain's model, tool or retriever classes: the model is called by FRIIS's own client. So a trace has no `ChatOpenAI` and no `RunnableSequence`, and nothing in it is a class that is not in the code. The mapping is one function, `shown_as` in `src/friis/observability/langfuse_trace.py`:
+
+| In Langfuse | Langfuse type | FRIIS's own span | What it decided (always sent) | Text, only with `FRIIS_TRACE_CONTENT=1` |
+| --- | --- | --- | --- | --- |
+| `POST /api/v1/queries` | span | `http` | Method, route, status | The question and role; the whole response |
+| `LangGraph` | chain | None: it exists only in Langfuse | The steps, in the order they started | The question; the whole response |
+| `guard` | guardrail | `graph.guard` | Passed, or refused with its rule | The question |
+| `A2 classify` | agent | `graph.classify` | Route, intent, use case, who decided, rules matched | The question |
+| `A1 plan` | agent | `graph.plan` | `stages`, `proposed`, `added`, `dropped` | The whole plan |
+| `A3 retrieve` | agent | `graph.retrieve` | Grade, hits | Each clause found |
+| `A4 query_data` | agent | `graph.query_data` | Templates | The rows each template returned (first 10) |
+| `A5 assess`, `A6 comply` | agent | `graph.assess`, `graph.comply` | Risk level, escalation facts, flags | Findings with their sources |
+| `A1 draft` | agent | `graph.draft` | Attempt, writer | The drafted answer |
+| `A8 verify` | evaluator | `graph.verify` | Verdict, confidence, claims supported | The draft and what was wrong with it |
+| `A7 triggers` | agent | `graph.triggers` | Each trigger that fired | The facts evaluated |
+| `A7 escalate` | tool | `graph.escalate` | Who the ticket is assigned to | The ticket ID |
+| `A1 summarise` | agent | `graph.summarise` | `attempt`, `sentences`, `writer` | The evidence shown and the summary written |
+| `A8 critique` | evaluator | `graph.critique` | `verdict`, `checked_by`, `problems` | The summary and each problem named |
+| `ChatModel <prompt>.v<n>` | generation | `llm.complete` | Model snapshot, prompt version, tokens, cost | The prompts and the parsed reply |
+| `<tool> (<which use>)` | tool | `tool.<name>` | Outcome and attempt | What the tool was asked |
+| `hybrid_search (<which use>)` | retriever | `tool.hybrid_search` | Outcome and attempt | The query |
+| `Embeddings <model>` | embedding | `embedding.batch` | Tokens, cost, vectors returned | The texts embedded |
+
+**Identifiers on every observation** (its metadata), so one thing can be told from another and found again:
+
+| Key | Holds |
+| --- | --- |
+| `request_id` | The request's `X-Request-ID` |
+| `span` | The name FRIIS logs the step under, so a log line finds its observation |
+| `agent` | The agent's ID in `config/agents.yaml` (`a2_intent_classifier`) |
+| `langgraph_node`, `langgraph_step` | LangGraph's own name for the node and its number for the super-step, read from the run. A step's model calls, tools and embeddings carry them too |
+| `detail` | Which use of a tool this call is: a SQL template's name, `search`, `rewrite`, `conflict sections`, `regulatory duties` |
+
+Because the steps are typed, Langfuse can also draw its agent graph for a question's trace.
+
+**Outcomes worth a second look are marked**, so a filter on level finds the traces where one happened:
+
+| Level | When |
+| --- | --- |
+| Error | A step raised; a request answered 5xx |
+| Warning | The guard refused the question; a clause or a database field that gave instructions was withheld; a search found no strong clause; a draft or a summary did not pass its check; a request answered 4xx |
+
+An escalation is not a warning: it is FRIIS working as it should, and it has its own tag and score.
 
 Each text field is cut at 20,000 characters, and text never goes to the local JSON log. Turn the switch off anywhere the data might be real. FRIIS's data is synthetic, so it is on in the owner's `.env` for demos.
 
@@ -54,16 +93,19 @@ Each text field is cut at 20,000 characters, and text never goes to the local JS
 
 | In Langfuse | Holds |
 | --- | --- |
-| Trace name | `question` for the API; `evaluation GQ-024` for an evaluated item |
+| Trace name | `question`; `decision` for a reviewer's decision; `evaluation GQ-024` for an evaluated item |
 | User | The logged-in user's ID, or `role:risk_manager` without login |
-| Session | The conversation (`thread_id`); for an evaluation, the run's name |
-| Tags | `role:…`, `route:…`, the use case, `decided_by:rule` or `model`, `escalated`, `guardrail:…` |
+| Session | The conversation (`thread_id`). A decision is filed in the session of the question that opened its ticket. For an evaluation, the run's name |
+| Tags | `role:…`, `route:…`, the use case, `decided_by:rule` or `model`, `escalated` with each trigger that fired (`E8`), `guardrail:…`; on a decision, `outcome:approved`, `rejected` or `refused` |
 | Scores | `confidence`, `verified`, `escalated`, `summarised`; an evaluation adds `eval.task_success`, `eval.route_match` and the rest |
 | Environment, release | `FRIIS_ENVIRONMENT`, or `evaluation`; the FRIIS version |
 
 - **By request ID:** the trace ID is `Langfuse.create_trace_id(seed=request_id)`, so a quoted `X-Request-ID` finds its trace with no lookup table.
-- **Dropped summaries:** filter on the score `summarised = 0`. The `graph.critique` span says whether code or the model rejected it.
-- **Probes are not traces.** `/health`, `/ready`, `/metrics`, the docs pages and every path under `/api/v1/ops/` are logged and counted but never sent (review log F47, F51).
+- **Every question:** filter on Name = `question`.
+- **Every question where a trigger fired:** filter on the tag, for example `E8`.
+- **Where something went wrong:** filter on Level = Warning or Error.
+- **Dropped summaries:** filter on the score `summarised = 0`. The `A8 critique` step says whether code or the model rejected it.
+- **What is not a trace.** The middleware marks every request that is neither a question nor a decision `log_only`, and every poll (`/health`, `/ready`, `/metrics`, the docs pages, every path under `/api/v1/ops/`) `probe`. Both are logged and counted, and neither is sent (review log F47, F51, F59).
 - **Is it connected?** Startup logs `Langfuse is connected: traces go to …`, and `GET /ready` reports `checks.tracing` (`langfuse` or `log only`).
 
 ## 4. The operations dashboard
@@ -74,7 +116,7 @@ For a reviewer, in the web client at `#/operations`. It is the quick look; Langf
 | --- | --- |
 | Whether latency and cost are inside their targets | The six figures at the top (`GET /api/v1/ops/summary`) |
 | Where one question's time went | Requests, then "Steps": a timeline of the request's steps |
-| What was asked and answered | "Langfuse" on that row. The dashboard itself never shows text |
+| What was asked and answered | "Langfuse" on a question's or a decision's row. Other rows have no trace to link to, and the dashboard itself never shows text |
 | Warnings and errors | The Log tab, filtered by level; a line's request ID opens that request |
 
 The figures are counted since the API process started, on that one process: the dashboard reads what the process holds (the metrics registry, 2,000 spans, 500 log lines) and stores nothing.
@@ -89,10 +131,13 @@ FRIIS does not call Langfuse from its agents. Every step opens a span on FRIIS's
 | Context variables | `tracing.py` | The request ID and the current span live in `ContextVar`s, so a step finds its parent without passing it around |
 | `attributes` and `content` | `tracing.py` | `attributes` are decisions and numbers: they go to the log, Prometheus, the dashboard and Langfuse. `content` is text: it goes only to Langfuse, and only with the switch on |
 | `RequestContextMiddleware` | `src/friis/api/middleware.py` | Takes or makes the `X-Request-ID` and opens the root span `http` around the request |
-| Graph nodes | `src/friis/orchestration/graph.py` | Each node opens `graph.<name>` |
+| Graph steps | `src/friis/orchestration/graph.py` | Each step opens `graph.<name>` through `step()`, which adds its agent and LangGraph's own node and step number |
+| `call_tool(..., detail=)` | `src/friis/tools/guarded.py` | Says which of a tool's uses a call is |
 | `call_tool` | `src/friis/tools/guarded.py` | Each tool attempt is its own `tool.<name>` span, with a time limit and one retry |
 | `OpenAIClient.complete` | `src/friis/llm/client.py` | The model call is a generation. Billed usage is recorded even when the reply cannot be parsed |
-| `LangfuseObserver` | `src/friis/observability/langfuse_trace.py` | Mirrors each span as a Langfuse observation |
+| `LangfuseObserver` | `src/friis/observability/langfuse_trace.py` | Mirrors each span as a Langfuse observation, and holds a run's steps in one `LangGraph` observation |
+| `shown_as` | `langfuse_trace.py` | The whole mapping from FRIIS's span to the name and type Langfuse shows |
+| `TRACED` | `src/friis/api/middleware.py` | The two kinds of request that become a trace |
 | `ops_view` | `src/friis/observability/ops_view.py` | The dashboard's views. It never reads a span's `content` |
 
 **Details reviewers notice**
@@ -165,17 +210,17 @@ After each question, open the newest trace and walk the tree. Then switch the ro
 
 **What to say at each step**
 
-| Step | Say |
+| Step in Langfuse | Say |
 | --- | --- |
-| `graph.guard` | "Prompt injection and buy/sell advice are refused here, in code, before any model sees them." |
-| `graph.classify` | "GPT-5 Mini names the specialists this question needs, from a closed list. Here are the prompt, the reply, the tokens and the cost." |
-| `graph.plan` | "Code completes the plan and holds it to what the rules require. These two specialists ran at the same time." |
-| `graph.retrieve` | "These are the clauses found: Astra DB vectors and PostgreSQL full text, with citations." |
-| `graph.query_data` | "Data comes only from allow-listed SQL templates. Here are the template, the parameters and the rows." |
-| `graph.draft` | "The answer is rendered from the evidence by code, so the same question gives the same answer." |
-| `graph.verify` | "A checker reads the draft: every number must come from a source and every claim must cite one." |
-| `graph.triggers` | "Nine escalation rules run on the facts. One fired, so a person decides." |
-| `graph.critique` | "The summary is the only text a model wrote. It is checked by code and by the model, and dropped if it fails twice." |
+| `LangGraph` | "This is the run of the graph. LangGraph runs the steps; each step under it is one node." |
+| `guard` | "Prompt injection and buy/sell advice are refused here, in code, before any model sees them." |
+| `A2 classify` and its `ChatModel` | "GPT-5 Mini names the specialists this question needs, from a closed list. Here are the prompt, the reply, the tokens and the cost." |
+| `A1 plan` | "Code completes the plan and holds it to what the rules require." |
+| `A3 retrieve`, `A4 query_data` | "These two ran at the same time: both carry LangGraph step 4. The search is Astra DB vectors and PostgreSQL full text; the data comes only from allow-listed SQL templates." |
+| `A1 draft` | "The answer is rendered from the evidence by code, so the same question gives the same answer." |
+| `A8 verify` | "A checker reads the draft: every number must come from a source and every claim must cite one." |
+| `A7 triggers` | "Nine escalation rules run on the facts. One fired, so a person decides." |
+| `A8 critique` | "The summary is the only text a model wrote. It is checked by code and by the model, and dropped if it fails twice." |
 
 **Where the numbers come from**
 
@@ -195,6 +240,8 @@ After each question, open the newest trace and walk the tree. Then switch the ro
 | Why does the verifier say pass when the question escalated? | The verifier checks the draft. Escalation is a separate rule: for example two policies disagree, so a person decides even though the answer is grounded |
 | Is the model allowed to approve anything? | No. There is no approval path in the API, the guard refuses override requests, and the verifier rejects approval wording |
 | Why your own tracer? | It is vendor-neutral. Langfuse is one observer of it, which another backend could replace |
+| Where are `ChatOpenAI` and the other LangChain names? | FRIIS uses LangGraph to run the graph and calls the model with its own client, so no LangChain class runs. The trace uses the same words for the same things: `LangGraph`, an agent for each node, `ChatModel`, tool, retriever, `Embeddings` |
+| Is the model called on every question? | Every question an agent sees has the planner's `ChatModel` call in its trace, and nothing is cached. A question the guard refuses, or an override a rule decides, never reaches a model |
 
 **If something goes wrong**
 
@@ -211,4 +258,6 @@ After each question, open the newest trace and walk the tree. Then switch the ro
 - **Nov 15:** a readback of 360 experiment items and 3,903 item scores matched the local results ([record](../eval/reports/audit-2026-11-15/langfuse-final-readback.json)); Prometheus scraped a real request and all four alert rules passed their fixtures ([record](../eval/reports/audit-2026-11-15/monitoring-smoke.json)).
 - **Nov 21:** `scripts/observability_check.py` follows one request through the logs, the metrics and Langfuse.
 - **Nov 25:** the four traces linked from the operations dashboard were read back from Langfuse with the same steps.
+- **Nov 25, after the change to what is traced and how it reads (review log F59, F60):** a second API on a throwaway database answered six questions, served four page loads and took one decision. Read back from Langfuse: the page loads left nothing; each question read as in section 2, with A3 and A4 at the same LangGraph step; the decision was filed in its question's session.
+- **Nov 25, the levels at work:** a repeat run gave three questions different facts between runs. A filter on Level = Error found two failed `ChatModel` calls and six searches that ended in `ConnectError`, and the `A2 classify` steps' metadata showed which plans GPT-5 Mini itself had changed (review log F61).
 - The live test (`FRIIS_RUN_EXTERNAL=1`) sends one synthetic question, then reads back its spans under the expected trace ID.

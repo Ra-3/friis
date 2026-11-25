@@ -6,9 +6,10 @@ from typing import Annotated
 from fastapi import APIRouter, Body, HTTPException, Query
 
 from friis.api import examples
-from friis.api.deps import Escalations, ReviewerRole
+from friis.api.deps import CallerDep, Escalations, ReviewerRole
 from friis.api.errors import PROBLEM_RESPONSE
 from friis.escalation.decide import decision_refused
+from friis.observability.tracing import trace_content, trace_labels
 from friis.schemas import Decision, DecisionRequest, EscalationTicket, TicketStatus
 
 router = APIRouter(
@@ -64,11 +65,26 @@ async def decide_escalation(
     body: Annotated[DecisionRequest, Body(openapi_examples=examples.DECISION_REQUEST)],
     repo: Escalations,
     role: ReviewerRole,
+    caller: CallerDep,
 ) -> EscalationTicket:
-    refused = decision_refused(await repo.get(ticket_id), role)
+    # A decision is one of the two kinds of request the trace store keeps (the other is
+    # a question): file it by who decided, and say which ticket (sent only with
+    # FRIIS_TRACE_CONTENT, like a question's text).
+    trace_labels(
+        name="decision", user_id=caller.user_id or f"role:{role.value}", tags=[f"role:{role.value}"]
+    )
+    trace_content(input={"ticket_id": ticket_id, "outcome": body.outcome, "note": body.note})
+    ticket = await repo.get(ticket_id)
+    # The same conversation as the question that opened the ticket, and its triggers.
+    trace_labels(session_id=ticket.context.get("thread_id"), tags=list(ticket.triggers))
+    refused = decision_refused(ticket, role)
     if refused:
+        trace_labels(tags=["outcome:refused"])
         raise HTTPException(403, refused)
     decision = Decision(
         outcome=body.outcome, note=body.note, decided_by=role, decided_at=datetime.now(UTC)
     )
-    return await repo.decide(ticket_id, decision)
+    decided = await repo.decide(ticket_id, decision)
+    trace_labels(tags=[f"outcome:{decided.status.value}"])
+    trace_content(output={"status": decided.status.value})
+    return decided

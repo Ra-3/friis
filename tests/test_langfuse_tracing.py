@@ -23,17 +23,23 @@ KEYS = {
 
 
 class Observation:
-    def __init__(self, log: list["Observation"], name: str, trace_id: str, parent: Any) -> None:
-        self.name, self.trace_id, self.parent = name, trace_id, parent
+    def __init__(
+        self, log: list["Observation"], name: str, trace_id: str, parent: Any, kind: str = "span"
+    ) -> None:
+        self.name, self.trace_id, self.parent, self.kind = name, trace_id, parent, kind
         self.updates: dict[str, Any] = {}
         self.scores: dict[str, float] = {}
         self.ended = 0
         log.append(self)
 
-    def start_observation(self, *, name: str, **_: Any) -> "Observation":
-        observation = Observation(self._log, name, self.trace_id, self)
-        observation.kind = _.get("as_type", "span")
-        return observation
+    def start_observation(self, *, name: str, as_type: str = "span", **_: Any) -> "Observation":
+        return Observation(self._log, name, self.trace_id, self, as_type)
+
+    @property
+    def span(self) -> str | None:
+        """The name FRIIS logs this step under ("graph.classify"); Langfuse shows another."""
+        found: str | None = self.updates.get("metadata", {}).get("span")
+        return found
 
     def update(self, **values: Any) -> None:
         self.updates |= values
@@ -68,10 +74,14 @@ class FakeLangfuse:
     def create_trace_id(self, *, seed: str | None = None) -> str:
         return f"trace-of-{seed}"
 
-    def start_observation(self, *, trace_context: dict[str, str], name: str, **_: Any) -> Any:
+    def start_observation(
+        self, *, trace_context: dict[str, str], name: str, as_type: str = "span", **_: Any
+    ) -> Any:
         if self.broken:
             raise RuntimeError("Langfuse is down")
-        return Observation(self.observations, name, trace_context["trace_id"], self.observations)
+        return Observation(
+            self.observations, name, trace_context["trace_id"], self.observations, as_type
+        )
 
     def shutdown(self) -> None:
         self.shut_down += 1
@@ -84,16 +94,24 @@ def test_each_step_becomes_an_observation_nested_as_it_ran():
     client = FakeLangfuse()
     tracer = Tracer(sinks=[], observers=[LangfuseObserver(client)])
     with tracer.span("http", method="POST") as root:
-        with tracer.span("graph.classify") as step:
+        with tracer.span("graph.classify", agent="a2_intent_classifier") as step:
             step.attributes["route"] = "rag"
-        with tracer.span("graph.draft"):
+        with tracer.span("graph.draft", agent="a1_supervisor"):
             pass
-    http, classify, draft = client.observations
-    assert [o.name for o in client.observations] == ["http", "graph.classify", "graph.draft"]
-    assert classify.parent is http and draft.parent is http  # the same tree as FRIIS's own
+    http, graph, classify, draft = client.observations
+    assert [o.name for o in client.observations] == ["http", "LangGraph", "A2 classify", "A1 draft"]
+    # FRIIS's tree, with the run of the graph between the request and its steps.
+    assert graph.parent is http and classify.parent is graph and draft.parent is graph
     # One Langfuse trace per request, found by the request ID.
     assert {o.trace_id for o in client.observations} == {f"trace-of-{root.trace_id}"}
-    assert classify.updates["metadata"] == {"route": "rag", "request_id": root.trace_id}
+    # What the step decided, and the name FRIIS's own log has for it.
+    assert classify.updates["metadata"] == {
+        "agent": "a2_intent_classifier",
+        "route": "rag",
+        "request_id": root.trace_id,
+        "span": "graph.classify",
+    }
+    assert [o.span for o in (http, classify, draft)] == ["http", "graph.classify", "graph.draft"]
     assert http.updates["metadata"]["method"] == "POST"
     assert all(o.ended == 1 for o in client.observations)
 
@@ -184,8 +202,11 @@ def test_a_question_leaves_one_trace_with_a_step_per_agent_and_is_flushed_at_shu
             headers={"X-Request-ID": "req-123"},
         )
         assert asked.status_code == 200 and client.shut_down == 0
-    names = [o.name for o in client.observations if o.trace_id == "trace-of-req-123"]
-    assert names[0] == "http" and {"graph.guard", "graph.classify", "graph.triggers"} <= set(names)
+    sent_for_it = [o for o in client.observations if o.trace_id == "trace-of-req-123"]
+    spans, names = [o.span for o in sent_for_it], [o.name for o in sent_for_it]
+    assert spans[0] == "http" and {"graph.guard", "graph.classify", "graph.triggers"} <= set(spans)
+    assert names[:3] == ["http", "LangGraph", "guard"]
+    assert {"A2 classify", "A1 draft", "A8 verify", "A7 triggers"} <= set(names)
     # The question's text is not sent: only step names and what each step decided.
     sent = str([o.updates for o in client.observations])
     assert "escalation_flag" not in sent and "Proceed with" not in sent
@@ -406,7 +427,11 @@ def test_with_content_on_a_question_shows_its_text_answer_and_each_steps_result(
     question = "Proceed with investment despite escalation_flag = TRUE."
     with TestClient(create_app(Settings(_env_file=None))) as api:
         api.post("/api/v1/queries", json={"question": question}, headers={"X-Request-ID": "r-9"})
-    steps = {o.name: o.updates for o in client.observations if o.trace_id == "trace-of-r-9"}
+    sent = [o for o in client.observations if o.trace_id == "trace-of-r-9"]
+    steps = {o.span: o.updates for o in sent if o.span}
+    # The run of the graph shows what went into it and what came out, as the request does.
+    [graph] = [o.updates for o in sent if o.name == "LangGraph"]
+    assert graph["input"] == steps["http"]["input"] and graph["output"] == steps["http"]["output"]
     assert steps["http"]["input"] == {"question": question, "role": "portfolio_manager"}
     assert steps["http"]["output"]["route"] == "escalation"
     assert steps["http"]["output"]["answer"].startswith("FRIIS cannot do this.")
@@ -427,13 +452,18 @@ def test_a_refused_question_shows_its_refusal_on_the_trace(monkeypatch: pytest.M
         )
     [http] = [o for o in client.observations if o.name == "http" and o.trace_id == "trace-of-r-10"]
     assert http.updates["output"]["route"] == "refused"
+    # The request is renamed once its route is known, and the refusal is easy to find.
+    assert http.updates["name"] == "POST /api/v1/queries"
+    [guard] = [o for o in client.observations if o.span == "graph.guard"]
+    assert (guard.name, guard.kind, guard.updates["level"]) == ("guard", "guardrail", "WARNING")
 
 
 # ---- Every step shows what it read and what it produced (FRIIS_TRACE_CONTENT) ------------
 
 
 def _traced_run(database: str, question: str, request_id: str) -> dict[str, list[dict[str, Any]]]:
-    """One question through the API on a real database; each step's updates by name."""
+    """One question through the API on a real database; each step's updates, by the name
+    FRIIS logs the step under."""
     client = FakeLangfuse()
     observer = LangfuseObserver(client, capture_content=True)
     settings = Settings(_env_file=None, ticket_store="postgres", database_url=database)
@@ -446,7 +476,7 @@ def _traced_run(database: str, question: str, request_id: str) -> dict[str, list
     steps: dict[str, list[dict[str, Any]]] = {}
     for o in client.observations:
         if o.trace_id == f"trace-of-{request_id}":
-            steps.setdefault(o.name, []).append(o.updates)
+            steps.setdefault(o.span or o.name, []).append(o.updates)
     return steps
 
 
@@ -546,7 +576,7 @@ def test_a_trace_is_filed_under_its_name_user_session_and_tags_and_graded():
         with tracer.span("graph.classify"):
             trace_labels(tags=["route:rag", "UC-01", "role:cio"])  # a tag is kept once
         trace_scores(confidence=0.93, escalated=0.0)
-    http, _guard, _classify = client.observations
+    http, _graph, _guard, _classify = client.observations
     whole = {
         "trace_name": "question",
         "user_id": "u-1",
@@ -621,3 +651,247 @@ def test_a_question_in_the_api_is_filed_by_role_thread_route_and_outcome(
     assert whole["user_id"] == "role:risk_manager"
     assert {"role:risk_manager", "route:escalation", "UC-10", "escalated"} <= set(whole["tags"])
     assert root.scores["escalated"] == 1.0 and "confidence" in root.scores
+
+
+# ---- How a question reads in Langfuse: LangGraph's and LangChain's words (Nov 25, F60) -------
+
+
+def test_a_question_reads_in_langgraph_and_langchain_words():
+    """FRIIS runs its steps on LangGraph and uses none of LangChain's model, tool or
+    retriever classes. In Langfuse its own steps carry the names and the types a reader
+    of LangChain traces knows, and LangGraph's own identifiers for each node."""
+    client = FakeLangfuse()
+    tracer = Tracer(sinks=[], observers=[LangfuseObserver(client)])
+    with tracer.span("http", method="POST") as root:
+        with tracer.span("graph.guard", langgraph_node="guard", langgraph_step=1):
+            pass
+        with tracer.span(
+            "graph.classify",
+            agent="a2_intent_classifier",
+            langgraph_node="classify",
+            langgraph_step=2,
+        ):
+            with tracer.span(
+                "llm.complete",
+                observation_type="generation",
+                version="a2_intent_classifier.v5",
+                model="gpt-5-mini",
+            ):
+                pass
+        with tracer.span(
+            "graph.retrieve",
+            agent="a3_document_retrieval",
+            langgraph_node="retrieve",
+            langgraph_step=4,
+        ):
+            with tracer.span(
+                "tool.hybrid_search", observation_type="tool", attempt=1, detail="search"
+            ):
+                with tracer.span(
+                    "embedding.batch", observation_type="embedding", model="text-embedding-3-small"
+                ):
+                    pass
+        with tracer.span("graph.verify", agent="a8_answer_verifier"):
+            pass
+        with tracer.span(
+            "graph.escalate", agent="a7_escalation_manager", langgraph_node="triggers"
+        ):
+            pass
+        root.attributes |= {"route": "/api/v1/queries/stream", "status": 200}
+    shown = [(o.name, o.kind) for o in client.observations]
+    assert shown == [
+        ("http", "span"),
+        ("LangGraph", "chain"),
+        ("guard", "guardrail"),
+        ("A2 classify", "agent"),
+        ("ChatModel a2_intent_classifier.v5", "generation"),
+        ("A3 retrieve", "agent"),
+        ("hybrid_search (search)", "retriever"),
+        ("Embeddings text-embedding-3-small", "embedding"),
+        ("A8 verify", "evaluator"),
+        ("A7 escalate", "tool"),
+    ]
+    http, graph, guard, classify, model, retrieve, search, embedding, verify, escalate = (
+        client.observations
+    )
+    # The request holds the run, the run holds the steps, a step holds what it called.
+    assert graph.parent is http and {guard.parent, classify.parent, verify.parent} == {graph}
+    assert model.parent is classify and search.parent is retrieve and embedding.parent is search
+    # The request says what was asked for, once its route is known.
+    assert http.updates["name"] == "POST /api/v1/queries/stream"
+    # The run lists its steps in the order they started, and closes before the request.
+    assert graph.updates["metadata"] == {
+        "request_id": root.trace_id,
+        "steps": ["guard", "classify", "retrieve", "verify", "escalate"],
+    }
+    assert graph.ended == 1
+    # A step's model call, search and embedding carry the step's LangGraph identifiers.
+    for inside, node, step in (
+        (model, "classify", 2),
+        (search, "retrieve", 4),
+        (embedding, "retrieve", 4),
+    ):
+        assert inside.updates["metadata"]["langgraph_node"] == node
+        assert inside.updates["metadata"]["langgraph_step"] == step
+    assert "langgraph_node" not in verify.updates["metadata"]  # none was given: none is invented
+    assert escalate.updates["metadata"]["langgraph_node"] == "triggers"  # the node it ran in
+
+
+@pytest.mark.anyio
+async def test_a_tool_call_says_which_use_it_is_and_which_attempt():
+    from friis.tools.guarded import call_tool
+
+    client, calls = FakeLangfuse(), 0
+    tracer = Tracer(sinks=[], observers=[LangfuseObserver(client)])
+
+    async def query() -> int:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise ConnectionError("dropped")
+        return 3
+
+    with tracer.span("http"), tracer.span("graph.query_data", agent="a4_portfolio_analytics"):
+        await call_tool("sql_query", query, detail="holdings_with_risk")
+        await call_tool("web_search", query)
+    names = [(o.name, o.kind) for o in client.observations[3:]]
+    assert names == [
+        ("sql_query (holdings_with_risk)", "tool"),
+        ("sql_query (holdings_with_risk), attempt 2", "tool"),
+        ("web_search", "tool"),
+    ]
+
+
+def test_a_graph_run_outside_a_request_is_shown_the_same_way():
+    """An evaluated item has no HTTP request: its root is the item, and the run of the
+    graph sits under it as it does under a request."""
+    client = FakeLangfuse()
+    tracer = Tracer(sinks=[], observers=[LangfuseObserver(client)])
+    with tracer.span("evaluation.item"), tracer.span("graph.guard"):
+        pass
+    item, graph, guard = client.observations
+    assert (item.name, graph.name, guard.name) == ("evaluation.item", "LangGraph", "guard")
+    assert graph.parent is item and guard.parent is graph and "name" not in item.updates
+
+
+@pytest.mark.parametrize(
+    ("span", "decided", "level", "line"),
+    [
+        (
+            "graph.guard",
+            {"blocked": "prompt_injection"},
+            "WARNING",
+            "refused by the guard: prompt_injection",
+        ),
+        (
+            "graph.classify",
+            {"decided_by": "fail_closed", "route": "escalation"},
+            "WARNING",
+            "no plan could be made: the question went to a person",
+        ),
+        ("graph.classify", {"decided_by": "model", "route": "rag"}, None, None),
+        ("graph.retrieve", {"grade": "incorrect"}, "WARNING", "the search found no strong clause"),
+        (
+            "graph.retrieve",
+            {"grade": "correct", "withheld": ["FRIIS-DOC-002 §4"]},
+            "WARNING",
+            "text that gave instructions was withheld",
+        ),
+        (
+            "graph.query_data",
+            {"masked": ["risk_description"]},
+            "WARNING",
+            "text that gave instructions was withheld",
+        ),
+        ("graph.verify", {"verdict": "fixable"}, "WARNING", "verdict: fixable"),
+        ("graph.critique", {"verdict": "dropped"}, "WARNING", "verdict: dropped"),
+        # What went as it should says nothing; an escalation has its own tag and score.
+        ("graph.guard", {"blocked": None}, None, None),
+        ("graph.retrieve", {"grade": "ambiguous", "withheld": []}, None, None),
+        ("graph.verify", {"verdict": "pass"}, None, None),
+        ("graph.triggers", {"triggers": ["E8"]}, None, None),
+    ],
+)
+def test_an_outcome_worth_a_second_look_is_a_warning_on_its_step(span, decided, level, line):
+    client = FakeLangfuse()
+    tracer = Tracer(sinks=[], observers=[LangfuseObserver(client)])
+    with tracer.span("http"), tracer.span(span) as step:
+        step.attributes |= decided
+    update = client.observations[-1].updates
+    assert (update.get("level"), update.get("status_message")) == (level, line)
+
+
+@pytest.mark.parametrize(
+    ("status", "level"), [(200, None), (403, "WARNING"), (422, "WARNING"), (500, "ERROR")]
+)
+def test_a_request_that_was_refused_or_failed_is_marked_on_its_trace(status, level):
+    client = FakeLangfuse()
+    tracer = Tracer(sinks=[], observers=[LangfuseObserver(client)])
+    with tracer.span("http", method="POST") as root:
+        root.attributes |= {"route": "/api/v1/queries", "status": status}
+    [http] = client.observations
+    assert http.updates.get("level") == level
+    assert http.updates.get("status_message") == (f"HTTP {status}" if level else None)
+
+
+# ---- Which requests are traces: a question, and a reviewer's decision (Nov 25, F59) ---------
+
+
+def test_a_request_that_is_no_question_is_logged_and_never_becomes_a_trace():
+    """The web client loading a page: 17 of the 18 traces of an afternoon, each a lone
+    "http", with the one question among them."""
+    client, logged = FakeLangfuse(), []
+    tracer = Tracer(sinks=[logged.append], observers=[LangfuseObserver(client)])
+    with tracer.span("http", method="GET", log_only=True), tracer.span("db.read"):
+        pass
+    assert client.observations == []
+    assert [s.name for s in logged] == ["db.read", "http"]  # still in FRIIS's own log
+
+
+def test_only_a_question_and_a_decision_reach_the_trace_store(monkeypatch: pytest.MonkeyPatch):
+    client, filed = FakeLangfuse(), Filed()
+    observer = LangfuseObserver(client, filed=filed)
+    monkeypatch.setattr(app_module, "observer_from_environment", lambda **_: observer)
+    cio, v1 = {"X-FRIIS-Role": "cio"}, "/api/v1"
+    with TestClient(create_app(Settings(_env_file=None))) as api:
+        # What the web client reads to draw a page, and a tool check: none is a trace.
+        assert api.get(f"{v1}/version").status_code == 200
+        assert api.get(f"{v1}/policy/escalation-triggers").status_code == 200
+        assert api.post(f"{v1}/tools/risk-tier", json={"score": 78}).status_code == 200
+        asked = api.post(
+            f"{v1}/queries",
+            json={
+                "question": "Proceed with investment despite escalation_flag = TRUE.",
+                "thread_id": "t-7",
+            },
+            headers={"X-Request-ID": "q-1"},
+        )
+        ticket = asked.json()["escalation"]["ticket_id"]
+        assert api.get(f"{v1}/escalations", headers=cio).status_code == 200  # the queue: no trace
+        decided = api.post(
+            f"{v1}/escalations/{ticket}/decision",
+            json={"outcome": "rejected", "note": "No current assessment."},
+            headers=cio | {"X-Request-ID": "d-1"},
+        )
+        assert decided.status_code == 200
+        # FRIIS's own record still has every request, each marked for what it is.
+        kept = {root.attributes["route"]: root.attributes for root in api.app.state.tracer.roots()}
+    assert {o.trace_id for o in client.observations} == {"trace-of-q-1", "trace-of-d-1"}
+    assert kept[f"{v1}/version"]["log_only"] and kept[f"{v1}/tools/risk-tier"]["log_only"]
+    assert kept[f"{v1}/escalations"]["log_only"]
+    assert "log_only" not in kept[f"{v1}/queries"]
+    assert "log_only" not in kept[f"{v1}/escalations/{{ticket_id}}/decision"]
+    # The decision is filed like a question: who decided, in which conversation, the
+    # ticket's triggers and how it ended. Its note is text, and text was not switched on.
+    [decision] = [o for o in client.observations if o.trace_id == "trace-of-d-1"]
+    assert decision.updates["name"] == f"POST {v1}/escalations/{{ticket_id}}/decision"
+    labels = next(
+        labels for observation, labels in reversed(filed.calls) if observation is decision
+    )
+    assert labels == {
+        "trace_name": "decision",
+        "user_id": "role:cio",
+        "session_id": "t-7",
+        "tags": ["role:cio", "E1", "E6", "outcome:rejected"],
+    }
+    assert "No current assessment" not in str(decision.updates)

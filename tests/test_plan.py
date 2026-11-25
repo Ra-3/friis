@@ -9,10 +9,12 @@ from friis.orchestration.plan import (
     ROUTE_PLAN,
     SPECIALISTS,
     STAGES,
+    STEP_AGENT,
     complete,
     make_plan,
     route_of,
     rule_hints,
+    short_id,
     specialists_of,
 )
 from friis.orchestration.routing import stricter
@@ -99,3 +101,21 @@ def test_the_rule_hints_tell_the_planner_which_specialists_a_rule_requires():
         " explicit_lookup requires portfolio_analytics, risk_assessment"
     )
     assert specialists_of(Route.MULTI_AGENT) == list(SPECIALISTS)
+
+
+def test_every_step_of_the_graph_names_an_agent_that_has_a_budget():
+    """A trace and a report name each step by its agent ("A2 classify"). The table that
+    says who does what is held to the graph's own steps and to config/agents.yaml."""
+    import re
+    from pathlib import Path
+
+    from friis.agents.budgets import load_budgets
+    from friis.orchestration import graph
+
+    traced = set(re.findall(r'step\("(\w+)"', Path(graph.__file__).read_text(encoding="utf-8")))
+    assert traced == set(STEP_AGENT) | {"guard"}  # the guard is code, not an agent
+    assert set(STEP_AGENT.values()) <= set(load_budgets().agents)
+    # The specialists' agents are the ones the plan sends out.
+    for node, agent in SPECIALISTS.values():
+        assert short_id(STEP_AGENT[node]) == agent
+    assert short_id("a2_intent_classifier") == "A2"

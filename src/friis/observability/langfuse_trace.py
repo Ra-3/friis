@@ -15,8 +15,28 @@ turn it on only where the data may leave the machine (FRIIS's data is synthetic)
 A trace is filed so it can be found (Nov 24): its name ("question"), the user, the
 conversation as the session, tags (route, use case, escalated) and scores (A8's
 confidence, verified, escalated). The steps set these as they learn them
-(tracing.trace_labels, trace_scores). Liveness and metrics polls are logged but never
-sent: a scraper every 15 s would bury the questions.
+(tracing.trace_labels, trace_scores).
+
+Only a question and a reviewer's decision become traces (Nov 25, review log F59). The
+middleware marks every other request `log_only`, and a poll `probe`: both stay in the
+log and the metrics, and neither is sent. Page loads had buried the questions.
+
+In Langfuse a question reads in LangGraph's and LangChain's words (Nov 25, F60):
+
+    POST /api/v1/queries/stream                  the request
+      LangGraph                         chain    the run of the graph
+        guard                           guardrail
+        A2 classify                     agent
+          ChatModel a2_intent_classifier.v5      generation
+        A3 retrieve                     agent
+          hybrid_search (search)        retriever
+            Embeddings text-embedding-3-small    embedding
+        A8 verify                       evaluator
+
+FRIIS uses LangGraph to run the graph and none of LangChain's model, tool or retriever
+classes, so these are its own steps under the names a reader of such traces knows
+(`shown_as`). Each observation keeps the name FRIIS logs it under as `span` in its
+metadata, and a step's `langgraph_node` and `langgraph_step` are LangGraph's own.
 
 It is on only when LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY and LANGFUSE_BASE_URL are
 all set and Langfuse accepts them at startup. Otherwise FRIIS says why once and runs
@@ -57,6 +77,84 @@ def _bounded(value: Any) -> Any:
     return text[: MAX_CONTENT_CHARS - 6] + " [cut]"
 
 
+GRAPH = "LangGraph"  # what LangChain's own handler calls a run of a graph in a trace
+
+# Langfuse's types, where a step is more than a plain span. Langfuse can then tell an
+# agent from a tool from a model call, and it draws its agent graph for any trace that
+# has a typed step. A graph step not listed here is an agent's.
+KINDS = {
+    "graph.guard": "guardrail",  # refuses a prompt injection or an advice request
+    "graph.verify": "evaluator",  # A8 checks the draft
+    "graph.critique": "evaluator",  # A8 checks the summary
+    "graph.escalate": "tool",  # one action: the ticket is written
+    "tool.hybrid_search": "retriever",  # looks something up and changes nothing
+}
+# LangGraph's own identifiers for a node (orchestration/graph.py reads them from the
+# run). A step's model calls, tools and embeddings carry them too, as they do in a trace
+# made by LangChain's handler, so "every generation of node classify" is one filter.
+NODE_IDS = ("langgraph_node", "langgraph_step")
+
+
+def shown_as(span: Span) -> tuple[str, str]:
+    """The name and the Langfuse type a span is shown under.
+
+    graph.classify       A2 classify                         agent
+    graph.guard          guard                               guardrail
+    llm.complete         ChatModel a2_intent_classifier.v5   generation
+    tool.sql_query       sql_query (holdings_with_risk)      tool
+    tool.hybrid_search   hybrid_search (rewrite)             retriever
+    embedding.batch      Embeddings text-embedding-3-small   embedding
+    anything else        its own name                        what it says it is, or span
+    """
+    said = span.attributes
+    family, _, what = span.name.partition(".")
+    if family == "graph":
+        # An agent's ID is "a2_intent_classifier"; a person reads "A2".
+        agent = str(said.get("agent") or "").split("_", 1)[0].upper()
+        return f"{agent} {what}".strip(), KINDS.get(span.name, "agent")
+    if family == "llm":
+        return f"ChatModel {said.get('version', what)}", "generation"
+    if family == "embedding":
+        return f"Embeddings {said.get('model', what)}", "embedding"
+    if family == "tool":
+        detail = f" ({said['detail']})" if said.get("detail") else ""
+        again = f", attempt {said['attempt']}" if int(said.get("attempt") or 1) > 1 else ""
+        return f"{what}{detail}{again}", KINDS.get(span.name, "tool")
+    return span.name, str(said.get("observation_type", "span"))
+
+
+def _request(span: Span) -> str | None:
+    """What a request's root is renamed to once its route is known:
+    "POST /api/v1/queries/stream". It starts as "http", before any route has matched."""
+    method, route = span.attributes.get("method"), span.attributes.get("route")
+    return f"{method} {route}" if span.name == "http" and method and route else None
+
+
+def _notice(span: Span) -> tuple[str, str] | None:
+    """The level and the line for an outcome worth a second look, read from what the step
+    decided, so that a filter on level finds the traces where one happened: a failure, a
+    refusal, a question nothing could plan, text that gave orders, a search that found
+    nothing strong, a draft or a summary that did not pass. An escalation is not one: it
+    has its own tag and score."""
+    said = span.attributes
+    if span.status == "error":
+        return "ERROR", span.error or "error"
+    status = said.get("status")
+    if span.parent_id is None and isinstance(status, int) and status >= 400:
+        return ("ERROR" if status >= 500 else "WARNING"), f"HTTP {status}"
+    if said.get("blocked"):
+        return "WARNING", f"refused by the guard: {said['blocked']}"
+    if said.get("decided_by") == "fail_closed":
+        return "WARNING", "no plan could be made: the question went to a person"
+    if said.get("withheld") or said.get("masked"):
+        return "WARNING", "text that gave instructions was withheld"
+    if said.get("grade") == "incorrect":
+        return "WARNING", "the search found no strong clause"
+    if said.get("verdict") in ("fixable", "escalate", "revise", "dropped"):
+        return "WARNING", f"verdict: {said['verdict']}"
+    return None
+
+
 # Applies a trace's labels the SDK's way: `filed(observation, labels)` is a context
 # manager; inside it the labels are set on `observation` (when given) and on every
 # observation started. None in tests: the stand-in client has no labels to set.
@@ -79,24 +177,30 @@ class LangfuseObserver:
         self.traces_url = traces_url
         self._open: dict[str, Any] = {}  # span ID -> its Langfuse observation, until it ends
         self._roots: dict[str, Span] = {}  # trace ID -> its root span, until that ends
+        # trace ID -> the run of the graph ("LangGraph") and the steps it has started
+        self._graphs: dict[str, tuple[Any, list[str]]] = {}
+        self._ids: dict[str, dict[str, Any]] = {}  # span ID -> its node's LangGraph identifiers
         self._warned = False
 
     def start(self, span: Span) -> None:
         try:
-            options = {
-                "name": span.name,
-                "as_type": span.attributes.get("observation_type", "span"),
-            }
+            name, kind = shown_as(span)
+            options = {"name": name, "as_type": kind}
             if span.parent_id is not None:
                 parent = self._open.get(span.parent_id)
                 if parent is None:
-                    return  # its trace is not sent (a probe)
+                    return  # its trace is not sent (a probe, or a request kept to the log)
+                root = self._roots.get(span.trace_id)
                 # Labels known so far go on each step, so Langfuse's filters and its
                 # cost-by-user totals include the step and its model calls.
-                with self._labelled(None, self._roots.get(span.trace_id)):
+                with self._labelled(None, root):
+                    if span.name.startswith("graph.") and span.parent_id == getattr(
+                        root, "span_id", None
+                    ):
+                        parent = self._graph(span, parent)
                     observation = parent.start_observation(**options)
-            elif span.attributes.get("probe"):
-                return  # a liveness or metrics poll: in the log, never a trace
+            elif span.attributes.get("probe") or span.attributes.get("log_only"):
+                return  # a poll, or a request that is no question: in the log, never a trace
             elif span.name == "evaluation.item" and _has_active_context():
                 # An SDK experiment owns the root. Join its task observation so the
                 # dataset item, graph, generations and scores share one trace.
@@ -111,18 +215,57 @@ class LangfuseObserver:
                     trace_context={"trace_id": trace_id}, **options
                 )
             self._open[span.span_id] = observation
+            own = {key: span.attributes[key] for key in NODE_IDS if key in span.attributes}
+            self._ids[span.span_id] = own or self._ids.get(span.parent_id or "", {})
         except Exception as exc:  # tracing must never break the traced code
             self._warn(exc)
 
+    def _graph(self, span: Span, request: Any) -> Any:
+        """The run of the graph as one observation that holds its steps: opened under the
+        request when the first step starts, and closed with the request. It exists only
+        here: FRIIS's own tracer keeps no span open across the stream's `yield`s."""
+        run = self._graphs.get(span.trace_id)
+        if run is None:
+            run = self._graphs[span.trace_id] = (
+                request.start_observation(name=GRAPH, as_type="chain"),
+                [],
+            )
+        run[1].append(span.name.removeprefix("graph."))
+        return run[0]
+
+    def _end_graph(self, root: Span) -> None:
+        run = self._graphs.pop(root.trace_id, None)
+        if run is None:
+            return
+        observation, steps = run
+        try:
+            update: dict[str, Any] = {"metadata": {"request_id": root.trace_id, "steps": steps}}
+            if self.capture_content:  # what went into the graph, and what came out
+                update |= {
+                    k: _bounded(root.content[k]) for k in ("input", "output") if k in root.content
+                }
+            observation.update(**update)
+        finally:
+            observation.end()
+
     def end(self, span: Span) -> None:
         observation = self._open.pop(span.span_id, None)
-        if span.parent_id is None:
-            self._roots.pop(span.trace_id, None)
+        ids = self._ids.pop(span.span_id, {})
+        try:
+            if span.parent_id is None:
+                self._roots.pop(span.trace_id, None)
+                self._end_graph(span)
+        except Exception as exc:
+            self._warn(exc)
         if observation is None:
             return
         try:
             decided = json.loads(json.dumps(span.attributes, default=str))
-            update: dict[str, Any] = {"metadata": decided | {"request_id": span.trace_id}}
+            update: dict[str, Any] = {
+                "metadata": decided | ids | {"request_id": span.trace_id, "span": span.name}
+            }
+            if (renamed := _request(span)) is not None:
+                update["name"] = renamed
             for key in ("model", "model_parameters", "usage_details", "cost_details", "version"):
                 if key in decided:
                     update[key] = decided[key]
@@ -130,8 +273,8 @@ class LangfuseObserver:
                 for key in ("input", "output"):
                     if key in span.content:
                         update[key] = _bounded(span.content[key])
-            if span.status == "error":
-                update |= {"level": "ERROR", "status_message": span.error}
+            if (notice := _notice(span)) is not None:
+                update |= {"level": notice[0], "status_message": notice[1]}
             try:
                 observation.update(**update)
                 if span.parent_id is None:

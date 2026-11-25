@@ -52,11 +52,13 @@ import logging
 import operator
 import re
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Protocol, TypedDict
 
 import httpx
 import psycopg
+from langgraph.config import get_config
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from psycopg_pool import AsyncConnectionPool
@@ -74,7 +76,13 @@ from friis.llm.client import OFFLINE, LLMClient, LLMReply, LLMUnavailable, class
 from friis.llm.usage import BudgetExceeded, Usage, using
 from friis.memory import ThreadMemory, window
 from friis.observability.metrics import Metrics
-from friis.observability.tracing import Tracer, trace_content, trace_labels, trace_scores
+from friis.observability.tracing import (
+    Span,
+    Tracer,
+    trace_content,
+    trace_labels,
+    trace_scores,
+)
 from friis.orchestration import analytics
 from friis.orchestration.analytics import Findings, TemplateCall
 from friis.orchestration.compose import (
@@ -88,7 +96,15 @@ from friis.orchestration.compose import (
     quoted,
 )
 from friis.orchestration.entities import Entities, extract
-from friis.orchestration.plan import SPECIALISTS, Plan, complete, make_plan, route_of, rule_hints
+from friis.orchestration.plan import (
+    SPECIALISTS,
+    STEP_AGENT,
+    Plan,
+    complete,
+    make_plan,
+    route_of,
+    rule_hints,
+)
 from friis.orchestration.routing import RouteDecision, decide_route, matching_rules
 from friis.orchestration.summary import evidence_lines, rewrite_request, summary_problems
 from friis.policy import load_policy
@@ -441,11 +457,31 @@ def request_facts(question: str, e: Entities) -> dict[str, Any]:
     return facts
 
 
+def _langgraph_ids() -> dict[str, Any]:
+    """What LangGraph says about the node that is running: its name, and the number of
+    the super-step it runs in. Nothing when a node is called on its own, outside a run
+    of the graph (a unit test)."""
+    try:
+        told = get_config().get("metadata", {})
+    except RuntimeError:  # LangGraph: "Called get_config outside of a runnable context"
+        return {}
+    return {key: told[key] for key in ("langgraph_node", "langgraph_step") if key in told}
+
+
 def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg]
     prompts = load_prompts()
     policy = load_policy()
     tiers = {t["tier"]: t["level"] for t in policy["risk_tiers"]["tiers"]}
     reflection_retries = deps.budgets.graph.reflection_retries
+
+    def step(name: str, **attributes: Any) -> AbstractContextManager[Span]:
+        """The span of one step of the graph, named `graph.<name>`. It says who does the
+        step (the agent, where one does) and carries LangGraph's own identifiers for the
+        node running it, so a trace can be read in LangGraph's terms. The two nodes of
+        one stage carry the same step number: LangGraph ran them in one super-step."""
+        if name in STEP_AGENT:
+            attributes["agent"] = STEP_AGENT[name]
+        return deps.tracer.span(f"graph.{name}", **attributes, **_langgraph_ids())
 
     async def _ask(
         prompt_id: str,
@@ -478,7 +514,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         """guard_input: refuse a prompt injection or an advice request before any agent."""
         # The question on the trace, for the dashboard (sent only with FRIIS_TRACE_CONTENT).
         trace_content(input={"question": state["question"], "role": state["role"]})
-        with deps.tracer.span("graph.guard") as span:
+        with step("guard") as span:
             span.content["input"] = state["question"]
             blocked = guard_input(state["question"])
             span.attributes |= {"blocked": blocked.reason if blocked else None}
@@ -519,7 +555,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
 
     async def classify(state: GraphState) -> dict[str, Any]:
         question, usage = state["question"], state["usage"]
-        with deps.tracer.span("graph.classify") as span:
+        with step("classify") as span:
             span.content["input"] = {"question": question, "role": state["role"]}
             rules = matching_rules(question)
             # The same request in other words ("buy it anyway", "waive the limit"): CR-08.
@@ -666,7 +702,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         stage = state.get("stage", 0)
         if stage > 0:
             return _reports(state, state["plan"].stages[stage - 1]) | {"stage": stage + 1}
-        with deps.tracer.span("graph.plan") as span:
+        with step("plan") as span:
             plan = make_plan(
                 state["route"],
                 state.get("proposed"),
@@ -718,7 +754,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         question, route = state["question"], state["route"]
         missing: list[str] = []
         # using(): the embedding requests these searches make are costed to this question.
-        with deps.tracer.span("graph.retrieve") as span, using(state["usage"]):
+        with step("retrieve") as span, using(state["usage"]):
             span.content["input"] = {"question": question, "route": route.value}
             span.content["output"] = []  # replaced by the clauses found
             retriever = await deps.get_retriever()
@@ -737,6 +773,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 timeout_s=deps.tool_timeout_s,
                 metrics=deps.metrics,
                 inputs={"query": plan.search_text, "k": 5},
+                detail="search",
             )
             evidence = list(found.value or [])
             grade = _grade(evidence) if found.ok else "incorrect"
@@ -752,6 +789,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                         timeout_s=deps.tool_timeout_s,
                         metrics=deps.metrics,
                         inputs={"query": rewritten, "k": 5, "rewrite": True},
+                        detail="rewrite",
                     )
                     if again.ok and _grade(list(again.value or [])) != "incorrect":
                         evidence, grade = list(again.value or []), _grade(list(again.value or []))
@@ -766,6 +804,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     timeout_s=deps.tool_timeout_s,
                     metrics=deps.metrics,
                     inputs={"sections": list(dict.fromkeys(cited)), "query": plan.search_text},
+                    detail="conflict sections",
                 )
                 first = list(pinned.value or [])
                 ids = {r.chunk_id for r in first}
@@ -841,7 +880,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         missing: list[str] = []
         rows: dict[str, list[dict[str, Any]]] = {}
         provenance: list[DataProvenance] = []
-        with deps.tracer.span("graph.query_data") as span:
+        with step("query_data") as span:
             span.content["output"] = {}  # replaced by the rows each query returned
             calls = analytics.plan(case, question, state["entities"])
             if not calls and case == "UC-02":
@@ -864,6 +903,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     timeout_s=deps.tool_timeout_s,
                     metrics=deps.metrics,
                     inputs={"template": call.template, "params": _jsonable(call.params)},
+                    detail=call.template,
                 )
                 if outcome.ok and outcome.value is not None:
                     rows.setdefault(call.template, []).extend(outcome.value.rows)
@@ -898,7 +938,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         }
 
     async def assess(state: GraphState) -> dict[str, Any]:
-        with deps.tracer.span("graph.assess") as span:
+        with step("assess") as span:
             findings = analytics.assess(
                 state["case"], state["question"], state["entities"], state.get("rows", {})
             )
@@ -930,7 +970,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         clauses it finds go to the supervisor, which joins them (`_reports`)."""
         held = {r.chunk_id for r in state.get("evidence", [])}
         regulatory: list[Retrieved] = []
-        with deps.tracer.span("graph.comply") as span, using(state["usage"]):
+        with step("comply") as span, using(state["usage"]):
             span.content["input"] = {
                 "use_case": state["case"],
                 "rows": {t: len(r) for t, r in state.get("rows", {}).items()},
@@ -945,6 +985,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     timeout_s=deps.tool_timeout_s,
                     metrics=deps.metrics,
                     inputs={"query": f"{state['question']} {_REGULATORY_TERMS}", "k": 3},
+                    detail="regulatory duties",
                 )
                 regulatory = [r for r in search.value or [] if r.chunk_id not in held]
             regulatory, withheld = screen_chunks(regulatory)
@@ -988,7 +1029,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         evidence = state.get("evidence", [])
         conflicts = state.get("conflicts", [])
         written: Draft | None = None
-        with deps.tracer.span("graph.draft", attempt=attempt) as span:
+        with step("draft", attempt=attempt) as span:
             span.content["input"] = {
                 "route": route.value,
                 "attempt": attempt,
@@ -1058,7 +1099,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         findings = state.get("findings") or Findings()
         evidence = state.get("evidence", [])
         conflicts = state.get("conflicts", [])
-        with deps.tracer.span("graph.verify") as span:
+        with step("verify") as span:
             # The draft it checked, as written, before any withholding (dashboard only).
             span.content["input"] = {
                 "answer": written.answer,
@@ -1167,7 +1208,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
     async def triggers(state: GraphState) -> dict[str, Any]:
         findings = state.get("findings") or Findings()
         route = state["route"]
-        with deps.tracer.span("graph.triggers") as span:
+        with step("triggers") as span:
             stated = (
                 request_facts(state["question"], state["entities"])
                 if state.get("refusal")
@@ -1201,7 +1242,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     "events": [{"type": "released", "response": _response(state, [], None)}],
                 }
             return released
-        with deps.tracer.span("graph.escalate", assigned_to=hits[0].goes_to) as escalate_span:
+        with step("escalate", assigned_to=hits[0].goes_to) as escalate_span:
             escalate_span.content["input"] = {
                 "triggers": [h.id for h in hits],
                 "assigned_to": hits[0].goes_to,
@@ -1294,7 +1335,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         earlier, review = state.get("summary"), state.get("critique") or {}
         lines, sources = evidence_lines(state["draft"])
         summary: Summary | None = None
-        with deps.tracer.span("graph.summarise", attempt=attempt) as span:
+        with step("summarise", attempt=attempt) as span:
             span.content["input"] = {"evidence": lines, "critique": review.get("problems", [])}
             try:
                 if _time_left(state) < MIN_CALL_S:
@@ -1347,7 +1388,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         summary, attempt = state.get("summary"), state["summary_attempt"]
         written = state["draft"]
         checked_by, fixable = "code", True
-        with deps.tracer.span("graph.critique", attempt=attempt) as span:
+        with step("critique", attempt=attempt) as span:
             span.content["input"] = summary.model_dump() if summary else None
             if summary is None:
                 problems, fixable = ["the writer returned no summary"], False
@@ -1459,7 +1500,8 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         hits, summary = state.get("hits", []), state.get("summary")
         response = _response(state, hits, state.get("ticket_id"), summary)
         trace_content(output=response.model_dump(mode="json"))  # the answer, on the trace
-        trace_labels(tags=["escalated"] if hits else [])
+        # "escalated", and each trigger that fired: every E8 is then one filter away.
+        trace_labels(tags=["escalated", *(hit.id for hit in hits)] if hits else [])
         scores = {
             "confidence": state["confidence"],
             "verified": float(state.get("verdict") == "pass"),  # A8 passed the draft

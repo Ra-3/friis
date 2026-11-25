@@ -6,7 +6,7 @@ The React client for FRIIS (Tracker Task 30). It replaced the Streamlit chat on 
 | --- | --- | --- |
 | Ask | `#/ask` | A conversation. Sends a question to `POST /api/v1/queries/stream` and lights the agent pipeline while it runs. Each answer is a card that says who decides (answered by FRIIS, with a person, or refused), with tabs for the answer, its sources and the trace of the run. |
 | Sign-off queue | `#/queue` | For a risk manager, a compliance officer or the CIO: the tickets (waiting, decided or all, with a search), one ticket's six-part context packet, and the decision form. The navigation shows how many wait. |
-| Operations | `#/operations` | For the same three roles: the service against its targets, the recent requests with each one's steps and its Langfuse trace, the log, and a live feed. `#/operations?request=<id>` opens one request. |
+| Operations | `#/operations` | For the same three roles: the service against its targets, the recent requests with each one's steps (a question or a decision also links to its Langfuse trace), the log, and a live feed. `#/operations?request=<id>` opens one request. |
 | Service status | `#/status` | The API's readiness checks and version, and which API this page talks to. |
 
 ## Run it

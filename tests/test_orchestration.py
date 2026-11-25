@@ -244,6 +244,55 @@ async def test_a3_and_a4_run_at_the_same_time_and_one_after_another_when_told_to
     assert in_turn["missing"] == together["missing"]
 
 
+def steps_of(deps: GraphDeps) -> dict[str, dict[str, Any]]:
+    """What each step of the last run said about itself, by its name ("classify")."""
+    said = {}
+    for span in reversed(deps.tracer.roots()):  # in the order they ran
+        if span.name.startswith("graph."):
+            said[span.name.removeprefix("graph.")] = span.attributes
+    return said
+
+
+async def test_each_step_names_its_agent_and_carries_langgraphs_own_node_and_step(pool):
+    """A trace can be read in LangGraph's terms: each step says which node ran it and
+    LangGraph's own number for the super-step. The two specialists of a stage carry the
+    same number, because LangGraph ran them in one super-step."""
+    graph, deps = make(pool)
+    await ask(graph, LIMITS)
+    said = steps_of(deps)
+    assert {name: step.get("agent") for name, step in said.items()} == {
+        "guard": None,  # code, not an agent
+        "classify": "a2_intent_classifier",
+        "plan": "a1_supervisor",
+        "retrieve": "a3_document_retrieval",
+        "query_data": "a4_portfolio_analytics",
+        "assess": "a5_risk_assessment",
+        "draft": "a1_supervisor",
+        "verify": "a8_answer_verifier",
+        "triggers": "a7_escalation_manager",
+        "escalate": "a7_escalation_manager",
+    }
+    # The node is LangGraph's name for it: the plan is made in `supervise`, and the
+    # ticket is opened in `triggers`.
+    nodes = {name: step["langgraph_node"] for name, step in said.items()}
+    assert nodes == {name: name for name in said} | {"plan": "supervise", "escalate": "triggers"}
+    at = {name: step["langgraph_step"] for name, step in said.items()}
+    assert at["retrieve"] == at["query_data"]  # one stage, one super-step
+    order = ["guard", "classify", "plan", "retrieve", "assess", "draft", "verify", "triggers"]
+    assert [at[name] for name in order] == sorted({at[name] for name in order})
+
+    one_at_a_time, deps = make(pool, execution="sequential")
+    await ask(one_at_a_time, LIMITS)
+    at = {name: step["langgraph_step"] for name, step in steps_of(deps).items()}
+    assert at["retrieve"] < at["query_data"] < at["assess"]
+
+
+def test_a_node_called_on_its_own_has_no_langgraph_identifiers():
+    from friis.orchestration.graph import _langgraph_ids
+
+    assert _langgraph_ids() == {}  # outside a run LangGraph has nothing to say
+
+
 def facts(final: dict[str, Any], deps: GraphDeps, plan_too: bool = True) -> dict[str, Any]:
     """Everything a caller or a reviewer reads, without the ticket's own ID. The ticket's
     steps include the plan; `plan_too=False` leaves it out, to compare two layouts."""

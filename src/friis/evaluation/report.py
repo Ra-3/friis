@@ -17,6 +17,8 @@ from typing import Any
 import yaml
 
 from friis.evaluation.harness import ItemResult, Observation
+from friis.orchestration.plan import STEP_AGENT as STEP_OWNER
+from friis.orchestration.plan import short_id
 from friis.schemas import Route
 from friis.settings import REPO_ROOT
 
@@ -402,21 +404,9 @@ def _by_difficulty(results: list[ItemResult]) -> list[str]:
     return lines
 
 
-# The graph's steps and the agent that owns each (ADR-001, ADR-013); guard is code, not
-# an agent. A1 plans, drafts and summarises; A8 verifies the draft and critiques the summary.
-STEP_AGENT = {
-    "classify": "A2",
-    "plan": "A1",
-    "retrieve": "A3",
-    "query_data": "A4",
-    "assess": "A5",
-    "comply": "A6",
-    "draft": "A1",
-    "verify": "A8",
-    "triggers": "A7",
-    "summarise": "A1",
-    "critique": "A8",
-}
+# The graph's steps and the agent that owns each (orchestration/plan.py); guard is code,
+# not an agent. Opening the ticket is part of A7's step, so it is not listed apart.
+STEP_AGENT = {step: short_id(agent) for step, agent in STEP_OWNER.items() if step != "escalate"}
 SPECIALIST_STEPS = ("retrieve", "query_data", "assess", "comply")
 
 

@@ -388,8 +388,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The latest requests, newest first, each with its Langfuse link
-         * @description What this process still holds in memory: who asked (an opaque ID, or the role), the conversation, the route taken, A8's confidence, whether it escalated, the model calls and their cost. Liveness and metrics polls are left out, and so are the dashboard's own reads (every path under `/ops/`).
+         * The latest requests, newest first; a question or a decision links to its trace
+         * @description What this process still holds in memory: who asked (an opaque ID, or the role), the conversation, the route taken, A8's confidence, whether it escalated, the model calls and their cost. Liveness and metrics polls are left out, and so are the dashboard's own reads (every path under `/ops/`). Only a question and a reviewer's decision are sent to Langfuse, so only they have a `langfuse_url`.
          */
         get: operations["listRecentRequests"];
         put?: never;
@@ -409,7 +409,7 @@ export interface paths {
         };
         /**
          * One request's steps as a timeline
-         * @description Each step with when it started, how long it took and what it decided (route, grade, verdict, triggers, tokens). The same ID finds the request in the log and in Langfuse. 404 once the request has left this process's memory.
+         * @description Each step with when it started, how long it took and what it decided (route, grade, verdict, triggers, tokens), and for a step of the graph its agent and LangGraph's own node and step number. The same ID finds the request in the log and, for a question or a decision, in Langfuse. 404 once the request has left this process's memory.
          */
         get: operations["getRequestTrace"];
         put?: never;
@@ -1118,7 +1118,7 @@ export interface components {
             cost_usd: number;
             /**
              * Langfuse Url
-             * @description The same trace in Langfuse, when connected
+             * @description The same trace in Langfuse, when connected: a question or a decision has one
              */
             langfuse_url: string | null;
         };
@@ -1175,7 +1175,7 @@ export interface components {
             cost_usd: number;
             /**
              * Langfuse Url
-             * @description The same trace in Langfuse, when connected
+             * @description The same trace in Langfuse, when connected: a question or a decision has one
              */
             langfuse_url: string | null;
             /** Steps */

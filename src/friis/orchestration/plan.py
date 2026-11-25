@@ -31,6 +31,31 @@ SPECIALISTS: dict[str, tuple[str, str]] = {
     "compliance_validation": ("comply", "A6"),
 }
 AGENT_OF_NODE = dict(SPECIALISTS.values())  # "retrieve" -> "A3"
+# Who does each step of the graph, in the order a run takes them, by the agent's ID in
+# config/agents.yaml. The guard is code, not an agent. A1 plans, drafts and summarises;
+# A8 verifies the draft and critiques the summary; A7 applies the triggers and opens the
+# ticket. A trace names each step by its agent ("A2 classify"), and so does a report.
+STEP_AGENT: dict[str, str] = {
+    "classify": "a2_intent_classifier",
+    "plan": "a1_supervisor",
+    "retrieve": "a3_document_retrieval",
+    "query_data": "a4_portfolio_analytics",
+    "assess": "a5_risk_assessment",
+    "comply": "a6_compliance_validator",
+    "draft": "a1_supervisor",
+    "verify": "a8_answer_verifier",
+    "triggers": "a7_escalation_manager",
+    "escalate": "a7_escalation_manager",
+    "summarise": "a1_supervisor",
+    "critique": "a8_answer_verifier",
+}
+
+
+def short_id(agent: str) -> str:
+    """An agent as it is written everywhere a person reads it: "a2_intent_classifier" is A2."""
+    return agent.split("_", 1)[0].upper()
+
+
 # What a specialist cannot work without. A5 assesses A4's rows, and rows are never
 # released unassessed. A6 checks A5's findings against the duties A3's search finds.
 NEEDS: dict[str, frozenset[str]] = {
