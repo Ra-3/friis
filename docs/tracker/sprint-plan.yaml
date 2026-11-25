@@ -33,8 +33,8 @@ rows:
     evidence: "120 items (eval/golden_v1.jsonl) from eval/build_golden.py. Open: independent review (eval/reviews/FRIIS_Review_Workbook.xlsx)"
   - row: 29
     starts: "Eval harness"
-    status: In Progress
-    evidence: "python -m friis.evaluation: SQL row diff, routing, triggers, citations, latency, cost; --judge (gpt-5-mini, the writer's own model) scores faithfulness, relevance, accuracy, overall (Nov 20). Open: RAGAS-style context precision and recall"
+    status: Done
+    evidence: "python -m friis.evaluation: SQL row diff, routing, triggers, citations, latency; --judge scores faithfulness, relevance, accuracy, overall (gpt-5-mini, the writer's own model). Nov 24: context precision and recall against the labelled sections, source attribution and cost per question, all by code; nothing is cached, and each report lists its failed and slowest items"
   - row: 30
     starts: "pytest + coverage gate"
     status: Done
@@ -54,7 +54,7 @@ rows:
   - row: 41
     starts: "Structured logs + tracing"
     status: Done
-    evidence: "Span per graph node, mirrored to Langfuse since Nov 15 with tokens and cost per model call (docs/observability.md)"
+    evidence: "Span per graph node, mirrored to Langfuse with tokens and cost per model call. Nov 24 (F47): each trace is filed by name, user, session and tags and carries confidence, verified and escalated scores; probes are not sent; evaluation runs are traced with their scores (docs/observability.md)"
   - row: 44
     starts: "Graph skeleton router"
     status: Done
@@ -90,7 +90,7 @@ rows:
   - row: 61
     starts: "Security scans in CI"
     status: In Progress
-    evidence: "Done: Bandit, Semgrep (151 rules, 0 findings), pip-audit, npm audit, gitleaks; Trivy on the API image in GitHub CI (first run pending); prompt versions on every model call. Open: tag v0.2 (owner)"
+    evidence: "Done: Bandit, Semgrep, pip-audit, npm audit clean on Nov 24 (eval/reports/sprint9-2026-11-24/security-review-2026-11-24.md); gitleaks in pre-commit; prompt versions on every model call. Open: Trivy's first run in GitHub CI, tag v0.2 (owner)"
   - row: 64
     starts: "Run the 5 mandatory high-risk scenarios"
     status: Done
@@ -98,23 +98,23 @@ rows:
   - row: 69
     starts: "UI ↔ API integration"
     status: Done
-    evidence: "The client's own API code against the live API, Nov 21 (frontend/src/api/client.e2e.test.ts): streamed steps, then the cited answer; a ticket decided once; CORS admits the client's origin only"
+    evidence: "The client's own API code against the live API (frontend/src/api/client.e2e.test.ts), and since Nov 24 the page itself in headless Chrome (scripts/ui_e2e.mjs, 9 checks): streamed steps, the cited answer, a ticket decided once; CORS admits the client's origin and the Authorization header"
   - row: 70
     starts: "SLO dashboard"
     status: In Progress
-    evidence: "Prometheus rules with tests in deploy/monitoring (P95, cost per question); dashboard and notifications not deployed"
+    evidence: "Prometheus rules with tests in deploy/monitoring (P95, cost per question); Langfuse charts traces by route, user and score since Nov 24. Dashboard and notifications not deployed (A8)"
   - row: 71
     starts: "Latency and cost tuning"
     status: In Progress
-    evidence: "Evidence rendering, rules before the model (Task 29). Nov 20 with Astra DB, from the laptop: P95 3.679 s single route, 3.114 s multi-agent; 4.399 s single route with 16 questions at a time. Re-measure deployed (D9); parallel agents wait for D1"
+    evidence: "Nov 24, every question calling the model and nothing cached, from the laptop: P95 4.748 s single route (sql 1.964 s passes; rag 5.324 s and hybrid 4.765 s do not), 6.701 s multi-agent. One hit per section removed Astra's second request per search (F44); the classifier's reply is 40 tokens shorter (F45). Cost $0.00025 a question. Open: measure deployed in the region (D9); A2 and A3 at the same time waits for D1"
   - row: 74
     starts: "Load-test scripts"
     status: In Progress
-    evidence: "scripts/load_test.py run Nov 20 on a throwaway database: 8 users 0 errors, question P95 717 ms; 32 users 0 errors, 3,162 ms (eval/reports/sprint7-2026-11-20/load-test-2026-11-20.md). The frontend builds and tests in CI. Open: a Playwright smoke test"
+    evidence: "scripts/load_test.py, Nov 24 on a throwaway database: 8 users 0 errors, question P95 5.133 s; 16 users 0 errors, 4.099 s (eval/reports/sprint9-2026-11-24/load-test-2026-11-24.md). scripts/ui_e2e.mjs drives the page in headless Chrome (9 checks). Open: run both in CI"
   - row: 78
     starts: "RBAC"
     status: In Progress
-    evidence: "Roles from the X-FRIIS-Role header; tests/test_access_matrix.py: 0 violations of a declared rule over every operation and role. Open: login (Task 43, CR-06) and the thread owner check (F42)"
+    evidence: "Login with Auth0 (Nov 24, ADR-011) or FRIIS's own JWT: the role comes from a signed token; 40 role checks, 0 violations; threads owner-only (F42). Open: a real Auth0 tenant (A9), and portfolio managers limited to their own portfolios (D12)"
   - row: 79
     starts: "Red-team suite"
     status: Done
@@ -122,12 +122,12 @@ rows:
   - row: 80
     starts: "DevSecOps"
     status: In Progress
-    evidence: "Done: pip-audit, npm audit, an LLM cost alert. Open: OWASP ZAP, which needs a staging host"
+    evidence: "Done: pip-audit, npm audit, Bandit, Semgrep, an LLM cost alert, a budget of 8 model calls and $0.05 per question. Open: OWASP ZAP, which needs a staging host"
   - row: 84
     starts: "Runbook, incident template"
-    status: In Progress
-    evidence: "docs/observability.md is the tracing runbook. Open: incident template, production-readiness checklist"
+    status: Done
+    evidence: "docs/production-readiness.md: the review of Nov 24 (verdict: not ready to go live, with the reasons), the checklist, the order of work before go-live and what to do when something breaks in a demo. docs/observability.md is the tracing runbook. Open: an incident template"
   - row: 88
     starts: "UI: risk-tier badge"
     status: Done
-    evidence: "frontend/: the answer shows route, risk level and confidence; the review queue shows the six-part ticket packet and records the decision"
+    evidence: "frontend/: the answer sheet shows who decides, quoted clauses under their references, rows as a table, numbered sources, the risk level, confidence against the 0.70 line and the routing slip (which agent did what, and who chose the route); the review queue shows the six-part ticket packet and records the decision once"

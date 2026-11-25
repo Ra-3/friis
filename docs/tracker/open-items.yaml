@@ -16,7 +16,7 @@ items:
     status: Done
     item: ASTRA_DB_API_ENDPOINT and ASTRA_DB_APPLICATION_TOKEN
     unblocks: "Vectors in Astra DB, as Course 5 requires (ADR-007); in memory until then. Without it the API re-embeds all 374 chunks at every start (about 40 s and a fraction of a cent)"
-    how: "Added Nov 20. Database FRIIS_SLO (us-east-2), collection friis_chunks: 1536-d cosine, 374 vectors from text-embedding-3-small. Retrieval through Astra: policy recall 0.796, all 0.486. Rotate the token: its client ID and secret were shown in a session log"
+    how: "Added Nov 20. Database FRIIS_SLO (us-east-2), collection friis_chunks: 1536-d cosine, 374 vectors from text-embedding-3-small. Still to do: rotate the token (its client ID and secret were shown in a session log). The free plan hibernates an idle database: on Nov 24 its first requests failed for about a minute; FRIIS now waits and retries (F43), and /ready shows search_index. Open the Astra dashboard before a demo if it has been idle for days"
     task: "16"
   - id: K3
     kind: Key
@@ -100,6 +100,21 @@ items:
     how: "Use deploy/monitoring and docs/observability.md; choose and configure a notification destination"
     task: "22, 56"
 
+  - id: A9
+    kind: Action
+    status: Open
+    item: Create the Auth0 tenant and run one real login
+    unblocks: "Login with Auth0 in the running app (Task 43). The code is built and tested against a stand-in tenant; no real Auth0 login has been made"
+    how: "Follow deploy/README.md, 'Login with Auth0': an API (audience), a single-page application (client ID, callback URLs), four roles, one Action that writes the role claim. Then set FRIIS_AUTH_MODE=auth0 and FRIIS_AUTH0_DOMAIN, _AUDIENCE, _CLIENT_ID in .env, and log in through the web client"
+    task: "43"
+  - id: A10
+    kind: Action
+    status: Open
+    item: Confirm migrations 0005 and 0006 on Neon production, and apply them to the local failover
+    unblocks: "Users, thread owners, and Auth0 subjects as thread owners"
+    how: "On Nov 24 a migration command was run by mistake without naming the throwaway database, so it used FRIIS_DATABASE_URL: it most likely applied 0005 and 0006 to Neon production. This was not verified (no further connection to production was made). Check with: uv run --env-file .env python -m friis.db status. Both add structure and change no existing row: 0005 adds the users table and conversation_turns.owner_id; 0006 makes owner_id text and drops its link to users. To undo: ALTER TABLE conversation_turns DROP COLUMN owner_id; DROP TABLE users; DELETE FROM schema_migrations WHERE version IN (5, 6). The local failover (finance_risk_db) is still at 0004; ./start.sh migrates whichever database it uses"
+    task: "43"
+
   # ---- Decisions ------------------------------------------------------------------------
   - id: D1
     kind: Decision
@@ -158,9 +173,16 @@ items:
     kind: Decision
     status: Decided
     item: When A2 asks the model (config/agents.yaml, classify_with_model)
-    unblocks: "Latency and cost. Set to when_rules_do_not_settle: the model is not asked when a routing rule and the keyword classifier agree. 'always' asks every time, 2 to 3 s more"
-    how: "Decided Nov 20: keep when_rules_do_not_settle (the model is asked only when the rules do not settle the route)"
-    task: "29"
+    unblocks: "Every question that reaches an agent makes a live GPT-5 Mini call, so every trace and every evaluation run exercises the model. It costs about 1.5 s per question from the laptop"
+    how: "Re-decided Nov 24 by the owner: always, and nothing is cached (no evaluation cache, no embedding, vector or market-data cache, Cache-Control no-store). A route the rules settle still stands; the model's label is recorded beside it. Nov 20 had kept when_rules_do_not_settle"
+    task: "29, 55"
+  - id: D13
+    kind: Decision
+    status: Open
+    item: Who writes the answer, the evidence renderer or GPT-5 Mini (config/agents.yaml, answer_writer)
+    unblocks: "Whether the released wording comes from the model. Today A1 renders cited clauses and computed findings by code (ADR-010): the same facts and text every run. The model writer (prompt a1_answer_writer.v3, strict schema since Nov 24) is one line away, adds about 3 s per question and varies its wording"
+    how: "Keep evidence unless the reviewers ask for model-written prose. To compare, set answer_writer: model and run the golden set with --judge --repeat 3; report both"
+    task: "28, 55"
   - id: D8
     kind: Decision
     status: Open
@@ -169,12 +191,19 @@ items:
     how: "Built Nov 20: eval/paraphrase_v1.jsonl, 36 rewordings of 12 golden items by gpt-5-mini shown only the question. Live: routing 0.889, escalation recall 1.000. Still needs a person to confirm each keeps its meaning: sheet Paraphrase of eval/reviews/FRIIS_Review_Workbook.xlsx shows each beside its original (with A2)"
     task: "24, 28"
 
+  - id: D12
+    kind: Decision
+    status: Open
+    item: "How a user is linked to the portfolios they manage (Task 44, DOC-002 §7)"
+    unblocks: "Portfolio managers seeing only their own portfolios' positions and risk scores; the SQL tools filtering by the caller"
+    how: "The data names each portfolio's manager (portfolios.portfolio_manager, e.g. 'Rahul Kapoor'). Options: store that name on the user (ADR-005 allows only what login and access need), or a users-to-portfolios table. Either changes how the golden set's portfolio-manager questions are evaluated"
+    task: "44"
+
   # ---- Reviews the owner fixes -----------------------------------------------------------
   - id: R1
     kind: Review
     status: Open
-    status: Open
     item: Review findings CR-02, CR-04, CR-06 to CR-13, CR-18 (CR-14 and CR-15 are named but not written; CR-01 closed Nov 14 with the Streamlit UI)
     unblocks: "Gate quality; two are high severity (CR-02, CR-06)"
-    how: "Nov 20: CR-02, 04, 07, 08, 09, 10, 13 fixed; CR-18 measured and its safety gap fixed; CR-11 and CR-12 closed. Open: CR-06 (login, Task 43)"
+    how: "Nov 20: CR-02, 04, 07, 08, 09, 10, 13 fixed; CR-18 measured and its safety gap fixed; CR-11 and CR-12 closed. CR-06 closed Nov 21: JWT login (Task 43). Nov 24: live findings F43 to F48 found and fixed (docs/review-log.md). Nothing open"
     task: "-"
