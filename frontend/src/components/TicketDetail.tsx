@@ -80,7 +80,7 @@ export function TicketDetail({ ticket, onDecide }: Props) {
           <ul>
             {reasons.map((reason) => (
               <li key={reason.id}>
-                <span className="sheet__trigger">{reason.id}</span>
+                <span className="trigger">{reason.id}</span>
                 {reason.why} <span className="quiet">({reason.source})</span>
               </li>
             ))}
@@ -101,7 +101,7 @@ export function TicketDetail({ ticket, onDecide }: Props) {
           {(packet.conversation ?? []).map((turn, index) => (
             <li key={index}>
               <span className="quiet">{turn.speaker === "user" ? "Asked" : "FRIIS replied"}</span>
-              {turn.text}
+              <Turn text={turn.text} />
             </li>
           ))}
         </ol>
@@ -207,6 +207,28 @@ export function TicketDetail({ ticket, onDecide }: Props) {
         </section>
       )}
     </article>
+  );
+}
+
+const LINES_SHOWN = 2;
+
+/** One turn of the conversation. A long reply (a list of clauses or rows) opens on its
+    first lines, so the reviewer sees the whole conversation before any one answer. */
+function Turn({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const lines = text.split("\n").filter((line) => line.trim() !== "");
+  const shown = open ? lines : lines.slice(0, LINES_SHOWN);
+  return (
+    <>
+      {shown.map((line, index) => (
+        <p key={index}>{line}</p>
+      ))}
+      {lines.length > LINES_SHOWN && (
+        <button type="button" className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Show less" : `Show all ${lines.length} lines`}
+        </button>
+      )}
+    </>
   );
 }
 

@@ -87,6 +87,26 @@ class ThreadHistory(BaseModel):
     omitted: int = Field(description="Earlier turns outside the window")
 
 
+class SummarySentence(BaseModel):
+    text: str
+    sources: list[str] = Field(
+        description="The clauses and tools the sentence rests on, each one cited in `answer`",
+        examples=[["FRIIS-DOC-002 §4"]],
+    )
+
+
+class Summary(BaseModel):
+    """A short reading aid above the evidence (the hybrid answer, ADR-013).
+
+    GPT-5 Mini writes it from the evidence in `answer`; A8 checks it against that
+    evidence and has it rewritten once. It adds no fact: every number and every source
+    in it is in `answer`. A summary that fails its check is not sent at all.
+    """
+
+    sentences: list[SummarySentence]
+    writer: str = Field(description="The model that wrote it", examples=["gpt-5-mini-2025-08-07"])
+
+
 class QueryResponse(BaseModel):
     answer: str
     route: Route
@@ -95,6 +115,13 @@ class QueryResponse(BaseModel):
     citations: list[Citation] = Field(default_factory=list)
     data_provenance: list[DataProvenance] = Field(default_factory=list)
     escalation: Escalation
+    summary: Summary | None = Field(
+        None,
+        description=(
+            "Written only for an answer from the documents that is released as it stands:"
+            " never for a lookup, a refusal or a question passed to a person."
+        ),
+    )
 
 
 # ---- Escalation tickets (A7) ----------------------------------------------

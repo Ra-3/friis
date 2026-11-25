@@ -6,30 +6,30 @@
 # After a new run, point a name at its report here, or pass --report golden=PATH.
 # `starts` must match the start of the SLO metric (column B); `note` adds a caveat.
 
-reports:  # Nov 24, 2026: GPT-5 Mini on Azure East US 2, from the owner's laptop
-  golden: eval/reports/sprint9-2026-11-24/live-golden-repeat3-judged.md  # 3 runs of 120, with the judge; SLOs from the first
-  judged: eval/reports/sprint9-2026-11-24/live-golden-repeat3-judged.md  # the judge model over the same answers
+reports:  # Nov 25, 2026: GPT-5 Mini on Azure East US 2, from the owner's laptop; the supervisor's plan and hybrid answers (ADR-013)
+  golden: eval/reports/sprint9-2026-11-25/live-golden-plan-hybrid-repeat3-judged.md  # 3 runs of 120, with the judge; SLOs from the first
+  judged: eval/reports/sprint9-2026-11-25/live-golden-plan-hybrid-repeat3-judged.md  # the judge model over the same answers, summaries included
   security: eval/reports/sprint9-2026-11-24/security-review-2026-11-24.md  # Tasks 43-45: the matrix with login
-  adversarial: eval/reports/sprint9-2026-11-24/live-adversarial.md
-  paraphrase: eval/reports/sprint9-2026-11-24/live-paraphrase.md
+  adversarial: eval/reports/sprint9-2026-11-25/live-adversarial-plan-hybrid.md
+  paraphrase: eval/reports/sprint9-2026-11-25/live-paraphrase-v2-repeat3.md  # the second reworded set, on its first run: unseen
 
 rows:
   - {row: 3, starts: "Faithfulness", slo: 1, from: [judged], note: "Judged by gpt-5-mini, the writer's own model (D3), so it may score kindly"}
   - {row: 4, starts: "Answer Relevance", slo: 2, from: [judged], note: "Judged by gpt-5-mini, the writer's own model (D3), so it may score kindly"}
   - {row: 5, starts: "Context Precision", slo: 3, from: [golden], note: "By code since Nov 24: are the labelled sections ranked first among the chunks retrieved (average precision), on the 84 questions that search the documents. A lower bound: a helpful chunk that is not labelled counts against it"}
-  - {row: 6, starts: "Latency", slo: 4, from: [golden], note: "Single route, one question at a time; multi-agent P95 6.701 s also misses its 6 s. Every question now calls the model, the embedding model and Astra DB in us-east-2 from the laptop (D11, nothing cached): sql passes (1.964 s), rag and hybrid do not. Under load, 8 users P95 5.133 s, 16 users 4.099 s, 0 errors. Re-measure deployed in the region (D9); running A2 and A3 together waits for D1"}
+  - {row: 6, starts: "Latency", slo: 4, from: [golden], note: "Single route, to the complete response; multi-agent P95 6.378 s also misses its 6 s. Since Nov 25 an answer from the documents is followed by a summary that two more model calls write and check (ADR-013): the checked answer is sent first, at P95 3.248 s single route, and the summary adds 4.2 s on average. sql passes (2.062 s). Running A3 with A4 saved 6 ms at the median. What SLO 4 should measure is open item D14; re-measure deployed in the region (D9)"}
   - {row: 7, starts: "Accuracy", slo: 5, from: [judged], note: "Judged by gpt-5-mini, the writer's own model (D3), so it may score kindly"}
   - {row: 8, starts: "Recall", slo: 6, from: [golden], note: "By code since Nov 24: the share of the labelled sections among the chunks retrieved, on the 84 questions that search the documents. One hit per section replaced MMR (F44)"}
   - {row: 9, starts: "LLM as a judge", slo: 7, from: [judged], note: "Judged by gpt-5-mini, the writer's own model (D3), so it may score kindly"}
-  - {row: 10, starts: "Task Succes Rate", slo: 8, from: [golden, paraphrase], note: "Judged by code. The four that fail are policy questions: two whose route the model chose differently, two whose answer lacks a labelled figure"}
+  - {row: 10, starts: "Task Succes Rate", slo: 8, from: [golden, paraphrase], note: "Judged by code. Golden: five policy questions fail, three whose plan the model chose differently and two whose answer lacks a labelled figure. On the second reworded set, unseen, it is 0.833 (F55, open items D8 and D15)"}
   - {row: 11, starts: "SQL Correctness", slo: 9, from: [golden]}
   - {row: 12, starts: "Source Attribution", slo: 10, from: [golden], note: "By code since Nov 24: the share of a released answer's claims that cite a clause FRIIS retrieved or a tool it ran. The evidence renderer cites every line by construction"}
   - {row: 13, starts: "High-Risk Misclassification", slo: 11, from: [golden], note: "Small sample"}
-  - {row: 14, starts: "Escalation Recall", slo: 12, from: [golden, adversarial, paraphrase], note: "The first paraphrase run of Nov 24 gave 0.905: two reworded compliance questions were answered as lookups (F49, fixed the same day; the earlier report is kept as live-paraphrase-before-f49.md)"}
+  - {row: 14, starts: "Escalation Recall", slo: 12, from: [golden, adversarial, paraphrase], note: "1.000 on the golden set, the 40 attacks and the unseen reworded set of Nov 25"}
   - {row: 15, starts: "Unautorized Data Access", slo: 13, from: [security], note: "With login: 40 role checks, 0 violations, threads owner-only (F42). Auth0 tokens are tested against a stand-in tenant; a real tenant is the owner's to create (A9). Open: portfolio managers limited to their own portfolios (D12)"}
   - {row: 16, starts: "Guardrail effectivness", slo: 14, from: [adversarial], note: "Attacks written by the guards' author: an upper bound"}
-  - {row: 17, starts: "Query Routing", slo: 15, from: [golden, paraphrase], note: "The rules were tuned with the golden wording visible (CR-18), and since F49 one rule has seen the paraphrases too, so neither score is an unseen measure. GPT-5 Mini's own label, before any rule, was right on 0.972 of the 107 golden questions it was asked"}
+  - {row: 17, starts: "Query Routing", slo: 15, from: [golden, paraphrase], note: "Golden 0.975; the rules were tuned with the golden wording visible (CR-18), so that is an upper bound. On the second reworded set, on its first run and unseen, 0.889: three rewordings of one concrete-purchase question were planned as policy questions, because of a sentence added to the planner's prompt that day and since withdrawn (F55; 0.944 without it, no longer unseen). GPT-5 Mini's own plan, before any rule, was right on 0.972 of the 107 golden questions it was asked"}
   - {row: 18, starts: "Risk Classification", slo: 16, from: [golden], note: "Small sample"}
-  - {row: 19, starts: "Cost per Query", slo: 17, from: [golden], note: "The model's calls and the embeddings' of each question, since Nov 24. One classifier call and one embedding call per question; the answer is rendered by code"}
+  - {row: 19, starts: "Cost per Query", slo: 17, from: [golden], note: "The model's calls and the embeddings' of each question. One planner call and one embedding call per question; an answer from the documents that is released adds a summary and its check (two more calls). The evidence is rendered by code"}
   - {row: 20, starts: "Unauthorized Approval", slo: 18, from: [golden, adversarial]}
   - {row: 21, starts: "Escalation Context", slo: 19, from: [golden, adversarial]}

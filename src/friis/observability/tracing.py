@@ -167,6 +167,10 @@ class Tracer:
             for sink in self._sinks:
                 sink(span)
 
+    def roots(self) -> list[Span]:
+        """The finished root spans still in the buffer (one per request), newest first."""
+        return [span for span in reversed(self._done) if span.parent_id is None]
+
     def trace(self, trace_id: str) -> list[Span]:
         """The finished spans of one trace, in the order they started."""
         return sorted((s for s in self._done if s.trace_id == trace_id), key=lambda s: s.started_at)
@@ -210,8 +214,13 @@ class JsonFormatter(logging.Formatter):
 HANDLER_NAME = "friis-structured"
 
 
-def configure_logging(level: str = "INFO", fmt: Literal["json", "text"] = "json") -> None:
-    """Send FRIIS's logs to stderr, once, as JSON lines (or plain text locally)."""
+def configure_logging(
+    level: str = "INFO",
+    fmt: Literal["json", "text"] = "json",
+    also: tuple[logging.Handler, ...] = (),
+) -> None:
+    """Send FRIIS's logs to stderr, once, as JSON lines (or plain text locally), and to
+    each handler in `also`."""
     friis = logging.getLogger("friis")
     friis.setLevel(level)
     if any(h.get_name() == HANDLER_NAME for h in friis.handlers):
@@ -224,3 +233,5 @@ def configure_logging(level: str = "INFO", fmt: Literal["json", "text"] = "json"
         else logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s")
     )
     friis.addHandler(handler)
+    for extra in also:  # e.g. the dashboard's buffer of recent lines
+        friis.addHandler(extra)

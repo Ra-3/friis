@@ -4,8 +4,9 @@ The React client for FRIIS (Tracker Task 30). It replaced the Streamlit chat on 
 
 | Screen | Address | What it does |
 | --- | --- | --- |
-| Ask | `#/ask` | Sends a question to `POST /api/v1/queries/stream` and shows each step while it runs. The answer sheet says who decides (answered by FRIIS, with a person, or refused) and lists its sources beside the text. |
-| Sign-off queue | `#/queue` | For a risk manager, a compliance officer or the CIO: the tickets, one ticket's six-part context packet, and the decision form. |
+| Ask | `#/ask` | A conversation. Sends a question to `POST /api/v1/queries/stream` and lights the agent pipeline while it runs. Each answer is a card that says who decides (answered by FRIIS, with a person, or refused), with tabs for the answer, its sources and the trace of the run. |
+| Sign-off queue | `#/queue` | For a risk manager, a compliance officer or the CIO: the tickets (waiting, decided or all, with a search), one ticket's six-part context packet, and the decision form. The navigation shows how many wait. |
+| Operations | `#/operations` | For the same three roles: the service against its targets, the recent requests with each one's steps and its Langfuse trace, the log, and a live feed. `#/operations?request=<id>` opens one request. |
 | Service status | `#/status` | The API's readiness checks and version, and which API this page talks to. |
 
 ## Run it
@@ -53,7 +54,43 @@ The client does not decide how to log in: it asks the API (`GET /api/v1/auth/con
 
 ## What an answer shows
 
-An answer is a filed sheet (`src/components/AnswerSheet.tsx`): who decides (FRIIS answered, a person has it, or it was refused), each policy clause as a quotation under its reference, database rows as a table, the numbered sources, the confidence against the 0.70 line below which a person decides, and the routing slip: each step of the run signed by the agent that did it, with who chose the route (a rule or the model). The request ID under it finds the same run in the API's logs and in Langfuse. `src/answer.ts` reads the answer's lines into those parts; a line it does not recognise stays a paragraph.
+An answer is a card (`src/components/AnswerSheet.tsx`):
+
+- **The head:** who decides (FRIIS answered, a person has it, or it was refused), what was read, who chose the route (a rule or GPT-5 Mini), and the confidence against the 0.70 line below which a person decides. A refusal shows no confidence: a rule decided it before any agent ran.
+- **The run diagram** (`src/components/Pipeline.tsx`), in two rows. "Plan and gather": the guard, A2's classification, A1's plan, and the specialists the plan sent out. Two specialists in one column went out together, joined by a fork and marked "at the same time"; one the plan left out is dashed, "not needed". "Write and check": the draft, its verification, the triggers, and the summary with its critique. Each step is done, working, waiting or not needed, with what it found and how long it took. It is built from the stream's events, so it moves while the question runs, and two specialists of one stage are shown working at once. Before any question it says what each step does.
+- **Answer.** First the summary, when there is one: two or three sentences in FRIIS's own words, each pointing at the numbered sources it rests on. GPT-5 Mini writes it and A8 checks it; while it is being written the card already shows the checked evidence (the stream's `released` event), and if its check did not pass, the card says so. Then the evidence: each policy clause as a quotation under its reference, and database rows as a table; a column heading sorts it. `src/answer.ts` reads the answer's lines into those parts; a line it does not recognise stays a paragraph.
+- **Sources:** numbered. A reference such as `[2]` in the summary or beside a clause opens this tab with that source marked.
+- **Trace:** each step signed by the agent that did it (the plan, what GPT-5 Mini proposed, each report, the summary and its critique), and the request ID, to copy. A reviewer opens the same request on the Operations dashboard from here.
+
+## The operations dashboard
+
+`src/views/OperationsView.tsx`, for reviewers. It reads four endpoints, `GET /api/v1/ops/summary`, `/requests`, `/requests/{request_id}` and `/logs`, every five seconds while "Live" is on, and the live feed (`/ops/stream`, server-sent events).
+
+- **Six figures** in one ruled band: questions, P95 latency on a single route (target 3 s) and on a full risk review (6 s), cost a question (target $0.02), model calls and tokens, server errors. A figure with a target has a bar: the tick in the middle is the target, so a bar past the tick has missed it, and it turns red.
+- **Charts** (`src/charts/`, hand-drawn SVG, no chart library): seconds per question as dots against the target line, and bars for questions by route and tickets by trigger. One hue; every value is printed, so nothing depends on hovering. A dot opens that question's steps.
+- **Requests:** the questions first, every other request one click away. "Steps" opens a drawer with the request's steps as a timeline, where two specialists that ran together start at the same point; a step opens to show what it decided (the plan shows what GPT-5 Mini proposed and what code added). "Langfuse" opens the same trace there, where the text is (with `FRIIS_TRACE_CONTENT=1`).
+- **Log** and **Live feed:** the service's recent log lines by level, and requests, tickets and the last minute's numbers as they happen.
+
+The dashboard shows what a step decided, never a question or an answer, and only what the API process holds since it started. History is in Langfuse and Prometheus.
+
+## Look
+
+Three rules, stated at the top of `src/styles.css`:
+
+1. **Type says where words come from.** IBM Plex Sans is FRIIS speaking, IBM Plex Serif is a policy document being quoted, IBM Plex Mono is an identifier. All three are bundled.
+2. **Colour says state and nothing else:** green where FRIIS answered, amber where a person has the question, red where it was refused or failed. One accent, cobalt, marks what can be pressed and what the run diagram has done.
+3. **Lines, not shadows.** Panels are ruled; only what floats (the trace drawer, a chart's tooltip) casts a shadow.
+
+**Themes.** Every colour is one pair, `light-dark(light, dark)`, and the root's `color-scheme` picks the half in use. With no choice made the page follows the device, live. The control in the rail shows System, Light and Dark and marks the one in force (`src/theme.ts`); a choice sets `data-theme`, which only sets `color-scheme`. `index.html` applies a remembered choice before the first paint. Add a colour as a pair, never as a rule under a theme selector: on Nov 25 the light theme left the rail dark because one part of the page had its own dark colours (review log F53). `light-dark()` needs a browser from 2024 or later.
+
+## Debugging a screen
+
+The Playwright MCP server is in the repository's `.mcp.json` (`playwright`, headless Chrome, an in-memory profile). In Claude Code it gives a browser to drive: open a page, read its console messages and network requests, take a screenshot, set the device's theme (`browser_emulate_media`). Reproduce a reported fault there before changing code; both faults of Nov 25 (F52, F53) were found that way.
+
+Two things to know when a screen looks wrong:
+
+- **The API does not reload; this client does.** After a backend change, restart `./start.sh`. A page that is newer than its API says "The API is older than this page" where it used to say "Not Found".
+- `scripts/ui_e2e.mjs` fails on any refused request and any console error, so a 404 no screen shows is still caught.
 
 ## Hosting
 
@@ -65,5 +102,5 @@ The build is plain static files and makes no assumption about its host:
 
 ## Not built yet
 
-- **Sign-in.** The role is chosen in the page and sent as `X-FRIIS-Role`, as Swagger's Authorize button does. JWT login is a planned backend step (CR-06); the role switch goes when it lands.
+- **A real Auth0 login.** The Auth0 screen is built and tested against a stand-in; no tenant exists yet (open item A9). Until then the API runs in `header` mode and the role is chosen in the page.
 - **Conversation history from the server.** The page keeps one thread per visit and shows its own earlier answers; it does not yet reload a thread through `GET /api/v1/threads/{thread_id}`.

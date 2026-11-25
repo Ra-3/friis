@@ -17,6 +17,7 @@ from friis.escalation.repository import EscalationRepository
 from friis.memory import ThreadMemory
 from friis.observability.metrics import Metrics
 from friis.observability.ops_feed import OpsFeed
+from friis.observability.ops_view import OpsView
 from friis.schemas import REVIEWER_ROLES, Role
 from friis.services.query_service import QueryService
 from friis.settings import Settings
@@ -40,6 +41,11 @@ def get_metrics(request: Request) -> Metrics:
 def get_ops_feed(request: Request) -> OpsFeed:
     feed: OpsFeed = request.app.state.ops_feed
     return feed
+
+
+def get_ops_view(request: Request) -> OpsView:
+    view: OpsView = request.app.state.ops_view
+    return view
 
 
 def get_memory(request: Request) -> ThreadMemory:
@@ -155,6 +161,7 @@ Escalations = Annotated[EscalationRepository, Depends(get_escalations)]
 QueryServiceDep = Annotated[QueryService, Depends(get_query_service)]
 MetricsDep = Annotated[Metrics, Depends(get_metrics)]
 OpsFeedDep = Annotated[OpsFeed, Depends(get_ops_feed)]
+OpsViewDep = Annotated[OpsView, Depends(get_ops_view)]
 MemoryDep = Annotated[ThreadMemory, Depends(get_memory)]
 RequestId = Annotated[str, Depends(get_request_id)]
 CallerRole = Annotated[Role, Depends(get_role)]

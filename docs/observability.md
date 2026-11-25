@@ -39,6 +39,34 @@ Every question that reaches an agent has at least one generation (A2 asks GPT-5 
 
 A plain `python -m friis.evaluation run --system graph` is traced whenever the Langfuse keys are set; `--langfuse-dataset` additionally links the run to the dataset as an experiment.
 
+## The operations dashboard (Nov 25)
+
+For a reviewer, in the web client at `#/operations`. It is the quick look; Langfuse and Prometheus are the record.
+
+| To see | Where |
+| --- | --- |
+| Whether latency and cost are inside their targets | The six figures at the top (`GET /api/v1/ops/summary`) |
+| Where one question's time went | Requests, then "Steps": a timeline of the request's steps, each opening to what it decided |
+| What was asked and answered | "Langfuse" on that row, or "Open in Langfuse" in the drawer. The dashboard itself never shows text |
+| Warnings and errors | The Log tab, filtered by level; a line's request ID opens that request |
+| Every trace | "Open Langfuse", top right (shown when Langfuse is connected) |
+
+The figures are counted since the API process started, on that one process. The dashboard's own reads are not listed and not traced (review log F51).
+
+## The plan, the summary and its critique in a trace (Nov 25)
+
+Three steps are new since ADR-013, each a span under the request, mirrored to Langfuse like the rest:
+
+| Step | What it decided (the span's attributes) | In Langfuse, with `FRIIS_TRACE_CONTENT=1` |
+| --- | --- | --- |
+| `graph.plan` | `stages` (the agents of each stage), `proposed` (what GPT-5 Mini named), `added` and `dropped` (what code changed), `execution` | The whole plan |
+| `graph.summarise` | `attempt`, `written`, `sentences`, `writer` | The evidence lines it was shown and the summary it wrote |
+| `graph.critique` | `attempt`, `verdict` (pass, revise, dropped), `checked_by` (code or model), `problems` (how many) | The summary and each problem named |
+
+Two specialists of one stage are sibling spans that start at the same moment: in the dashboard's timeline `graph.retrieve` and `graph.query_data` begin at the same point after `graph.plan`. The trace's scores gain `summarised`: 1 when a summary was kept, 0 when it was dropped, absent when none was due.
+
+To find the answers whose summary was dropped, filter traces on the score `summarised = 0`; the `graph.critique` span says whether code or the model rejected it, or that the checker did not answer.
+
 ## Follow a request
 
 Run with `uv run --env-file .env --extra observability uvicorn friis.api.main:app`. Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL`; startup checks the keys. `./start.sh` installs the observability extra as well. Missing keys or an unavailable observer leave the service running with local JSON traces. Docker Compose preserves the Cloud URL; for the optional self-hosted profile use `http://langfuse-web:3000` inside the API container.

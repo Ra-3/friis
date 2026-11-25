@@ -138,18 +138,19 @@ def test_cr07_ready_notices_a_policy_file_broken_after_startup(tmp_path, monkeyp
 def test_cr10_a_new_prompt_file_is_not_used_until_its_version_is_pinned(tmp_path, monkeypatch):
     import shutil  # noqa: PLC0415
 
-    from friis.prompts import load_prompts  # noqa: PLC0415
+    from friis.prompts import load_prompts, pinned_versions  # noqa: PLC0415
 
     prompts = tmp_path / "prompts"
     shutil.copytree(REPO_ROOT / "src" / "friis" / "prompts", prompts)
-    live = (prompts / "a2_intent_classifier.v4.yaml").read_text(encoding="utf-8")
-    newer = live.replace("version: 4", "version: 9")
+    pinned = pinned_versions()["a2_intent_classifier"]
+    live = (prompts / f"a2_intent_classifier.v{pinned}.yaml").read_text(encoding="utf-8")
+    newer = live.replace(f"version: {pinned}", "version: 9")
     (prompts / "a2_intent_classifier.v9.yaml").write_text(newer, encoding="utf-8")
     monkeypatch.setenv("FRIIS_PROMPTS_DIR", str(prompts))
     get_settings.cache_clear()
     load_prompts.cache_clear()
     try:
-        assert load_prompts()["a2_intent_classifier"].version == 4  # the pinned one
+        assert load_prompts()["a2_intent_classifier"].version == pinned  # not the newest
     finally:
         get_settings.cache_clear()
         load_prompts.cache_clear()

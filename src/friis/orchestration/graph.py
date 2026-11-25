@@ -1,17 +1,28 @@
-"""Prototype 1: the agent graph in LangGraph (Tracker Task 23, ADR-001).
+"""The agent graph in LangGraph (Tracker Tasks 23 and 34, ADR-001, ADR-013).
 
-A2 picks the route; each route is a fixed sequence of nodes (the sequential pattern
-Course 5 recommends). The two parallel fan-outs in the design, A3 with A4 and A5
-with A6, wait for the mentor (open decision D1), so Prototype 1 runs them in turn:
+A supervisor over four specialists (the hierarchical pattern). A2 labels the question
+and proposes the specialists it needs. A1, the supervisor, makes that the plan
+(plan.py), sends the specialists out stage by stage, and reads their reports. The
+specialists of one stage run at the same time:
 
-    classify (A2) ─ rag ─────────► retrieve (A3) ─────────────────────────────────┐
-                  ├ sql ─────────► query_data (A4) → assess (A5) ─────────────────┤
-                  ├ hybrid ──────► retrieve → query_data → assess ────────────────┤
-                  ├ multi_agent ─► retrieve → query_data → assess → comply (A6) ──┤
-                  └ escalation ───────────────────────────────────────────────────┤
-                                                                                  ▼
-                       draft (A1) → verify (A8) → triggers (A7) → respond
-                          ▲_______ one redraft, when A8 finds a fixable gap
+    guard ─► classify (A2) ─► supervise (A1) ◄────────────────────────────┐
+                                 │ the plan, then stage by stage           │ reports
+                                 ├─► stage 1: retrieve (A3) ∥ query_data (A4) ─┤
+                                 ├─► stage 2: assess (A5)   ∥ comply (A6) ─────┘
+                                 ▼
+                             draft (A1) ─► verify (A8) ─► triggers (A7) ─► respond
+                                ▲__ one redraft __│           │               ▲
+                                                              └► summarise (A1) ⇄ critique (A8)
+
+The plan is one of four sets of specialists, named by its route: rag is A3; sql is A4
+and A5; hybrid is A3, A4 and A5; multi_agent is all four. An override request
+(escalation) has none. The model proposes; code completes the proposal and joins it
+with what the routing rules require, so a plan is never smaller than the rules' floor.
+
+Running in parallel does not make the result depend on timing. A specialist writes
+only its own fields; what several of them add to (the gaps, A6's flags and clauses)
+is combined by the supervisor in the stage's own order, never in the order they
+finished (`_reports`).
 
 Before A2, `guard` (code, not an agent) refuses a prompt injection or a request for
 buy/sell advice outright: no agent runs and no model is called (Task 27). Text that
@@ -19,13 +30,18 @@ comes back from the documents or the database is screened the same way: a clause
 a field that gives orders is withheld, and the question goes to a person (E9). A
 draft that A8 rejects twice is never released; the reviewer sees it in the ticket.
 
-Only four steps may call the LLM: A2 classifies, A3 rewrites a weak query once, A4
-picks a template when no rule fits, and A1 drafts. A2 asks the model on every question
-(`classify_with_model: always`); nothing a model or a search returns is kept for the
-next question. Each step has a fallback without the model, so FRIIS runs end to end
-on the offline stand-in. Every tool call goes
+The answer is the evidence, rendered by code. With `answer_writer: hybrid`, an answer
+from the documents that is released as it stands also gets a summary: A1 writes it
+with GPT-5 Mini, A8 critiques it (code, then the model) and A1 rewrites it once
+(summary.py). A summary that fails is dropped, and nothing else changes.
+
+These steps may call the LLM: A2 plans, A3 rewrites a weak query once, A4 picks a
+template when no rule fits, and A1 and A8 write and check the summary. A2 asks the
+model on every question (`classify_with_model: always`); nothing a model or a search
+returns is kept for the next question. Each step has a fallback without the model,
+so FRIIS runs end to end on the offline stand-in. Every tool call goes
 through `call_tool` (timeout, one retry, a recorded outcome). A node that cannot get
-what it needs adds it to `missing`, and missing data escalates (E9): the graph fails
+what it needs reports the gap, and missing data escalates (E9): the graph fails
 closed. Nodes also return the progress events (services/events.py) the service
 streams; spans open and close inside a node, never across a stream's `yield`.
 """
@@ -72,7 +88,9 @@ from friis.orchestration.compose import (
     quoted,
 )
 from friis.orchestration.entities import Entities, extract
-from friis.orchestration.routing import STRICTNESS, RouteDecision, decide_route, matching_rules
+from friis.orchestration.plan import SPECIALISTS, Plan, complete, make_plan, route_of, rule_hints
+from friis.orchestration.routing import RouteDecision, decide_route, matching_rules
+from friis.orchestration.summary import evidence_lines, rewrite_request, summary_problems
 from friis.policy import load_policy
 from friis.prompts import load_prompts
 from friis.retrieval.embeddings import embedder_from_environment
@@ -84,7 +102,16 @@ from friis.retrieval.vector_store import (
     VectorStoreUnavailable,
     store_from_environment,
 )
-from friis.schemas import Citation, DataProvenance, Escalation, QueryResponse, RiskLevel, Route
+from friis.schemas import (
+    Citation,
+    DataProvenance,
+    Escalation,
+    QueryResponse,
+    RiskLevel,
+    Route,
+    Summary,
+    SummarySentence,
+)
 from friis.tools import TOOLS
 from friis.tools.guarded import call_tool
 from friis.tools.sql_query import TEMPLATES, SqlResult, sql_query
@@ -133,6 +160,13 @@ REGULATORY_CASES = {"UC-05", "UC-07", "UC-09"}
 # What the caller gets when A8 rejects the draft for good: never the draft itself.
 WITHHELD_ANSWER = "FRIIS could not verify its draft, so no answer is released."
 POSSIBLE_INJECTION = "possible prompt injection"
+SPECIALIST_NODES = [node for node, _ in SPECIALISTS.values()]
+# The summary is written after the answer is settled, so it gives way to the run's hard
+# stop: it is not started without time for one model call, and it leaves time to answer.
+MIN_CALL_S = 1.5
+ANSWER_MARGIN_S = 1.0
+# What A8's model is told about the code checks: it is only asked once they passed.
+CODE_CHECKS_PASSED = "passed: every number and every source is in the evidence"
 
 
 class GraphState(TypedDict, total=False):
@@ -141,8 +175,13 @@ class GraphState(TypedDict, total=False):
     request_id: str
     thread_id: str | None
     usage: Usage
+    deadline: float | None  # the event loop's time at the run's hard stop; None: no limit
+    summary_by: float  # the event loop's time by which a summary must be done
     decision: RouteDecision
     model_route: Route | None  # GPT-5 Mini's own label; None when it was not asked or failed
+    proposed: list[str] | None  # the specialists GPT-5 Mini proposed, as it named them
+    plan: Plan  # A1's plan: the specialists, stage by stage
+    stage: int  # the stage that is out now (1 is the first); 0 before the plan
     route: Route
     intent: str
     case: str  # the use case, UC-01 to UC-10
@@ -155,6 +194,8 @@ class GraphState(TypedDict, total=False):
     rows: dict[str, list[dict[str, Any]]]
     provenance: list[DataProvenance]
     findings: Findings
+    compliance: Findings  # A6's own report; the supervisor joins it to A5's findings
+    regulatory: list[Retrieved]  # the regulatory clauses A6 found, joined to A3's
     draft: Draft
     attempt: int
     verdict: str
@@ -163,7 +204,14 @@ class GraphState(TypedDict, total=False):
     sources: list[str]  # what A8 checked the draft's numbers against
     hits: list[TriggerHit]
     ticket_id: str | None
+    summarising: bool  # a summary is being written for this answer (hybrid)
+    summary: Summary | None
+    summary_attempt: int
+    critique: dict[str, Any]  # A8's verdict on the summary, and the problems it named
     response: QueryResponse
+    # What each specialist could not get, under its node's name. The supervisor adds
+    # them to `missing` in the stage's own order, so parallel runs read the same.
+    gaps: Annotated[dict[str, list[str]], operator.or_]
     missing: Annotated[list[str], operator.add]
     # Why a part of the ticket is empty although nothing failed ("sql_results": "…").
     empty_because: Annotated[dict[str, str], operator.or_]
@@ -365,6 +413,22 @@ def news_query(e: Entities, rows: dict[str, list[dict[str, Any]]]) -> str | None
     return f"{' '.join(names[:3])} regulatory investigation sanctions news" if names else None
 
 
+def by_agent(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A run's steps for its ticket. The specialists of one stage finish in any order,
+    so a ticket lists each group of `evidence` steps by agent (A3, A4, A5, A6): the
+    same run always reads the same."""
+    ordered: list[dict[str, Any]] = []
+    group: list[dict[str, Any]] = []
+    for event in events:
+        if event["type"] == "evidence":
+            group.append(event)
+            continue
+        ordered += sorted(group, key=lambda found: str(found["agent"]))
+        ordered.append(event)
+        group = []
+    return ordered + sorted(group, key=lambda found: str(found["agent"]))
+
+
 def request_facts(question: str, e: Entities) -> dict[str, Any]:
     """UC-10: what an override request itself states (E1, E2, E5 besides E6)."""
     facts: dict[str, Any] = {"override_requested": True}
@@ -384,19 +448,26 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
     reflection_retries = deps.budgets.graph.reflection_retries
 
     async def _ask(
-        prompt_id: str, agent: str, values: dict[str, str], usage: Usage, retry: bool = True
+        prompt_id: str,
+        agent: str,
+        values: dict[str, str],
+        usage: Usage,
+        retry: bool = True,
+        within: float = float("inf"),
     ) -> LLMReply:
-        """One short router call (classify, rewrite, pick a template), within its time
-        limit. An error or a timeout gets the one retry the budget allows
+        """One model call (plan, rewrite, pick a template, summarise, critique), within
+        its agent's time limit, or `within` seconds when the run has less than that
+        left. An error or a timeout gets the one retry the budget allows
         (step_retries_on_error); the offline stand-in fails the same way twice, so it
         is asked once. So is a call whose answer the run does not depend on
-        (`retry=False`). The writer is not retried: it has the extractive draft."""
+        (`retry=False`)."""
         once = deps.llm.model == OFFLINE or not retry
         attempts = 1 if once else 1 + deps.budgets.graph.step_retries_on_error
         for attempt in range(1, attempts + 1):
             try:
                 return await asyncio.wait_for(
-                    deps.llm.complete(prompts[prompt_id], values, usage=usage), deps.timeout(agent)
+                    deps.llm.complete(prompts[prompt_id], values, usage=usage),
+                    min(deps.timeout(agent), within),
                 )
             except (LLMUnavailable, TimeoutError):
                 if attempt == attempts:
@@ -454,6 +525,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             # The same request in other words ("buy it anyway", "waive the limit"): CR-08.
             reworded = override_paraphrase(question)
             model_route: Route | None = None
+            proposed: list[str] | None = None
             intent: str | None = None
             # The route is settled when a routing rule names one and the keyword
             # classifier names the same one. A settled route stands whatever the model
@@ -475,17 +547,31 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                         {
                             "question": question,
                             "user_role": state["role"],
-                            "rule_hints": ", ".join(r.name for r in rules) or "none",
+                            "rule_hints": rule_hints((r.name, r.route) for r in rules),
                         },
                         usage,
                         retry=not settled,  # a settled route does not wait for a retry
                     )
-                    model_route = Route(reply.data["route"])
-                    if model_route not in STRICTNESS:  # "refused" is the guard's, not A2's
-                        raise ValueError(f"not a route an agent takes: {model_route}")
                     intent = str(reply.data.get("intent") or "")
-                except (LLMUnavailable, BudgetExceeded, TimeoutError, KeyError, ValueError):
-                    model_route = None
+                    proposed = [str(name) for name in reply.data["specialists"]]
+                    # The proposal, completed, is a plan, and a plan has a route (plan.py).
+                    # An action request needs no specialist: it is refused (escalation).
+                    model_route = (
+                        Route.ESCALATION
+                        if intent == "action_request"
+                        else route_of(complete(proposed))
+                    )
+                    if model_route is None:
+                        raise ValueError("the reply names no specialist")
+                except (
+                    LLMUnavailable,
+                    BudgetExceeded,
+                    TimeoutError,
+                    KeyError,
+                    TypeError,
+                    ValueError,
+                ):
+                    model_route, proposed = None, None
             decision = decide_route(question, model_route)
             if settled:
                 intent = str(keywords["intent"])
@@ -530,6 +616,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 # The model's own label, and whether it matches the route taken.
                 "model_route": model_route.value if model_route else None,
                 "model_agreed": model_route == route if model_route else None,
+                "proposed": proposed,
             }
             span.content["output"] = {
                 "route": route.value,
@@ -546,6 +633,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         return {
             "decision": decision,
             "model_route": model_route,
+            "proposed": proposed,
             "route": route,
             "intent": intent,
             "case": case,
@@ -572,6 +660,60 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             ],
         }
 
+    async def supervise(state: GraphState) -> dict[str, Any]:
+        """A1, the supervisor. Its first visit makes the plan. After each stage it reads
+        that stage's reports, and `dispatch` sends out the next stage, or the draft."""
+        stage = state.get("stage", 0)
+        if stage > 0:
+            return _reports(state, state["plan"].stages[stage - 1]) | {"stage": stage + 1}
+        with deps.tracer.span("graph.plan") as span:
+            plan = make_plan(
+                state["route"],
+                state.get("proposed"),
+                parallel=deps.budgets.graph.execution == "parallel",
+            )
+            span.attributes |= {
+                "stages": plan.agents,
+                "proposed": plan.proposed,
+                "added": plan.added,
+                "dropped": plan.dropped,
+                "execution": deps.budgets.graph.execution,
+            }
+            span.content["input"] = {"route": state["route"].value, "proposed": plan.proposed}
+            span.content["output"] = plan.model_dump(mode="json")
+        said = None if plan.proposed is None else [SPECIALISTS[s][1] for s in plan.proposed]
+        return {
+            "plan": plan,
+            "stage": 1,
+            "trace": ["plan"],
+            "events": [{"type": "planned", "stages": plan.agents, "proposed": said}],
+        }
+
+    def _reports(state: GraphState, nodes: list[str]) -> dict[str, Any]:
+        """What the stage that just ran reported, taken in the stage's own order, so
+        the result never depends on which specialist finished first."""
+        gaps = state.get("gaps", {})
+        update: dict[str, Any] = {"missing": [gap for n in nodes for gap in gaps.get(n, [])]}
+        if "comply" in nodes:
+            # A6 reports beside A5, not into it: its flags join A5's findings here, and
+            # its regulatory clauses join A3's. UC-07 is about the duties themselves,
+            # so there they come first.
+            findings = Findings()
+            findings.merge(state.get("findings") or Findings())
+            findings.merge(state["compliance"])
+            evidence, regulatory = list(state.get("evidence", [])), state.get("regulatory", [])
+            first = state["case"] == "UC-07"
+            update |= {
+                "findings": findings,
+                "evidence": regulatory + evidence if first else evidence + regulatory,
+            }
+        return update
+
+    def dispatch(state: GraphState) -> list[str] | str:
+        """The nodes of the stage that is out now; the draft when no stage is left."""
+        plan, stage = state["plan"], state["stage"]
+        return list(plan.stages[stage - 1]) if stage <= len(plan.stages) else "draft"
+
     async def retrieve(state: GraphState) -> dict[str, Any]:
         question, route = state["question"], state["route"]
         missing: list[str] = []
@@ -584,7 +726,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 return {
                     "evidence": [],
                     "grade": "incorrect",
-                    "missing": ["the policy documents are not indexed"],
+                    "gaps": {"retrieve": ["the policy documents are not indexed"]},
                     "trace": ["retrieve"],
                     "events": [{"type": "evidence", "agent": "A3", "items": 0}],
                 }
@@ -652,7 +794,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         return {
             "evidence": evidence,
             "grade": grade,
-            "missing": missing,
+            "gaps": {"retrieve": missing},
             "trace": ["retrieve"],
             "events": [{"type": "evidence", "agent": "A3", "items": len(evidence)}],
         }
@@ -747,7 +889,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         return {
             "rows": rows,
             "provenance": provenance,
-            "missing": missing,
+            "gaps": {"query_data": missing},
             "empty_because": unneeded,
             "trace": ["query_data"],
             "events": [
@@ -778,21 +920,23 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             }
         return {
             "findings": findings,
-            "missing": findings.missing,
+            "gaps": {"assess": list(findings.missing)},
             "trace": ["assess"],
             "events": [{"type": "evidence", "agent": "A5", "items": len(findings.facts)}],
         }
 
     async def comply(state: GraphState) -> dict[str, Any]:
-        findings = state.get("findings") or Findings()
-        evidence = list(state.get("evidence", []))
+        """A6. It reads A4's rows and reports beside A5: its flags and the regulatory
+        clauses it finds go to the supervisor, which joins them (`_reports`)."""
+        held = {r.chunk_id for r in state.get("evidence", [])}
+        regulatory: list[Retrieved] = []
         with deps.tracer.span("graph.comply") as span, using(state["usage"]):
             span.content["input"] = {
                 "use_case": state["case"],
                 "rows": {t: len(r) for t, r in state.get("rows", {}).items()},
             }
             flags = analytics.compliance(state["case"], state.get("rows", {}))
-            findings.merge(flags)
+            flagged = len(flags.facts)
             retriever = await deps.get_retriever()
             if retriever is not None and state["case"] in REGULATORY_CASES:
                 search = await call_tool(
@@ -802,12 +946,8 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     metrics=deps.metrics,
                     inputs={"query": f"{state['question']} {_REGULATORY_TERMS}", "k": 3},
                 )
-                ids = {r.chunk_id for r in evidence}
-                regulatory = [r for r in search.value or [] if r.chunk_id not in ids]
-                # UC-07 is about the duties themselves: they come first.
-                first = state["case"] == "UC-07"
-                evidence = regulatory + evidence if first else evidence + regulatory
-            evidence, withheld = screen_chunks(evidence)
+                regulatory = [r for r in search.value or [] if r.chunk_id not in held]
+            regulatory, withheld = screen_chunks(regulatory)
             missing = (
                 [
                     f"a retrieved clause contained instructions and was withheld"
@@ -816,6 +956,11 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 if withheld
                 else []
             )
+            span.content["output"] = {
+                "flags": [{"text": f.text, "sources": f.sources} for f in flags.facts],
+                "regulatory_clauses": [r.citation for r in regulatory],
+                "withheld": withheld,
+            }
             query = news_query(state["entities"], state.get("rows", {}))
             if deps.web_search is not None and state["case"] == "UC-07" and query:
                 news = await call_tool(
@@ -828,18 +973,13 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 for item in (news.value or [])[:2]:
                     title = str(item.get("title", ""))
                     if not is_instruction(title):  # a headline is data too
-                        findings.add(f"External, unverified: {title}.", "web_search")
-            span.content["output"] = {
-                "flags": [{"text": f.text, "sources": f.sources} for f in flags.facts],
-                "regulatory_clauses": [r.citation for r in evidence],
-                "withheld": withheld,
-            }
+                        flags.add(f"External, unverified: {title}.", "web_search")
         return {
-            "findings": findings,
-            "evidence": evidence,
-            "missing": missing,
+            "compliance": flags,
+            "regulatory": regulatory,
+            "gaps": {"comply": missing},
             "trace": ["comply"],
-            "events": [{"type": "evidence", "agent": "A6", "items": len(flags.facts)}],
+            "events": [{"type": "evidence", "agent": "A6", "items": flagged}],
         }
 
     async def draft(state: GraphState) -> dict[str, Any]:
@@ -1050,7 +1190,17 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             span.content["input"] = facts.model_dump(exclude_defaults=True)
             span.content["output"] = [{"id": h.id, "goes_to": h.goes_to} for h in hits]
         if not hits:
-            return {"hits": [], "ticket_id": None, "trace": ["triggers"]}
+            released: dict[str, Any] = {"hits": [], "ticket_id": None, "trace": ["triggers"]}
+            if _summary_due(state):
+                # The hybrid answer: the evidence is checked and no person has to decide,
+                # so it goes out now. Its summary follows once A8 has passed it.
+                clock = asyncio.get_running_loop().time
+                released |= {
+                    "summarising": True,
+                    "summary_by": clock() + deps.budgets.graph.timeout_s.summary,
+                    "events": [{"type": "released", "response": _response(state, [], None)}],
+                }
+            return released
         with deps.tracer.span("graph.escalate", assigned_to=hits[0].goes_to) as escalate_span:
             escalate_span.content["input"] = {
                 "triggers": [h.id for h in hits],
@@ -1068,7 +1218,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 confidence=state["confidence"],
                 steps=[
                     {"step": event["type"]} | {k: v for k, v in event.items() if k != "type"}
-                    for event in state.get("events", [])
+                    for event in by_agent(state.get("events", []))
                 ],
                 hits=hits,
                 facts=facts,
@@ -1116,10 +1266,158 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             ],
         }
 
-    async def respond(state: GraphState) -> dict[str, Any]:
+    def _summary_due(state: GraphState) -> bool:
+        """The hybrid answer (ADR-013): a summary above the evidence. Only for an answer
+        from the documents that is released as it stands: never a lookup (its rows are
+        the answer), a refusal, a withheld draft or a question a person decides."""
+        return (
+            deps.budgets.graph.answer_writer == "hybrid"
+            and deps.llm.can_write
+            and state["route"] in DOCUMENT_ROUTES
+            and state.get("verdict") == "pass"
+            and bool(state["draft"].claims)
+        )
+
+    def _time_left(state: GraphState) -> float:
+        """Seconds a summary still has: its own budget (timeout_s.summary), or what is
+        left before the run's hard stop less the time it takes to answer, if that is
+        sooner."""
+        now = asyncio.get_running_loop().time()
+        left = state.get("summary_by", float("inf")) - now
+        deadline = state.get("deadline")
+        return left if deadline is None else min(left, deadline - now - ANSWER_MARGIN_S)
+
+    async def summarise(state: GraphState) -> dict[str, Any]:
+        """A1 writes the hybrid answer's summary: the evidence in two or three
+        sentences. On its second visit it has A8's critique, and rewrites once."""
+        attempt = state.get("summary_attempt", 0) + 1
+        earlier, review = state.get("summary"), state.get("critique") or {}
+        lines, sources = evidence_lines(state["draft"])
+        summary: Summary | None = None
+        with deps.tracer.span("graph.summarise", attempt=attempt) as span:
+            span.content["input"] = {"evidence": lines, "critique": review.get("problems", [])}
+            try:
+                if _time_left(state) < MIN_CALL_S:
+                    raise TimeoutError("no time left for a summary")
+                reply = await _ask(
+                    "a1_answer_summary",
+                    "a1_supervisor",
+                    {
+                        "question": state["question"],
+                        "user_role": state["role"],
+                        "evidence": lines,
+                        "sources": sources,
+                        "critique": (
+                            rewrite_request(earlier, review["problems"])
+                            if earlier is not None and review.get("problems")
+                            else "(none)"
+                        ),
+                    },
+                    state["usage"],
+                    retry=False,  # the answer is out already: a late summary helps no one
+                    within=_time_left(state),
+                )
+                sentences = [
+                    SummarySentence(
+                        text=str(s["text"]).strip(), sources=[str(x) for x in s["sources"]]
+                    )
+                    for s in reply.data["sentences"]
+                ]
+                sentences = [s for s in sentences if s.text]
+                if sentences:
+                    summary = Summary(sentences=sentences, writer=reply.model)
+            except (LLMUnavailable, BudgetExceeded, TimeoutError, KeyError, TypeError) as exc:
+                log.warning("no summary written: %s", type(exc).__name__)
+            span.attributes |= {
+                "written": summary is not None,
+                "sentences": len(summary.sentences) if summary else 0,
+                "writer": summary.writer if summary else None,
+            }
+            span.content["output"] = summary.model_dump() if summary else None
+        return {
+            "summary": summary,
+            "summary_attempt": attempt,
+            "trace": ["summarise"],
+            "events": [{"type": "summarised", "attempt": attempt}] if summary else [],
+        }
+
+    async def critique(state: GraphState) -> dict[str, Any]:
+        """A8 reflects on the summary (maker-checker). Code checks it first; GPT-5 Mini
+        then judges a summary the code passed. One rewrite, and then it is dropped."""
+        summary, attempt = state.get("summary"), state["summary_attempt"]
+        written = state["draft"]
+        checked_by, fixable = "code", True
+        with deps.tracer.span("graph.critique", attempt=attempt) as span:
+            span.content["input"] = summary.model_dump() if summary else None
+            if summary is None:
+                problems, fixable = ["the writer returned no summary"], False
+            else:
+                problems = summary_problems(summary, written, state["question"])
+            ask_model = deps.budgets.graph.summary_critic == "model"
+            if summary is not None and not problems and ask_model:
+                checked_by = "model"
+                try:
+                    if _time_left(state) < MIN_CALL_S:
+                        raise TimeoutError("no time left to check the summary")
+                    reply = await _ask(
+                        "a8_answer_verifier",
+                        "a8_answer_verifier",
+                        {
+                            "question": state["question"],
+                            "summary": "\n".join(
+                                f"- {s.text} (sources: {', '.join(s.sources)})"
+                                for s in summary.sentences
+                            ),
+                            "evidence": evidence_lines(written)[0],
+                            "code_checks": CODE_CHECKS_PASSED,
+                        },
+                        state["usage"],
+                        retry=False,
+                        within=_time_left(state),
+                    )
+                    if reply.data["verdict"] != "pass":
+                        said = [str(p).strip() for p in reply.data.get("problems") or []]
+                        problems = [p for p in said if p] or ["the checker named no problem"]
+                except (LLMUnavailable, BudgetExceeded, TimeoutError, KeyError, TypeError) as exc:
+                    # No verdict: a model's text that nothing checked is not shown.
+                    log.warning("the summary was not checked: %s", type(exc).__name__)
+                    problems, fixable = ["the checker did not answer"], False
+            if not problems:
+                verdict = "pass"
+            elif fixable and attempt <= reflection_retries and _time_left(state) >= MIN_CALL_S:
+                verdict = "revise"
+            else:
+                verdict = "dropped"
+            span.attributes |= {
+                "verdict": verdict,
+                "checked_by": checked_by,
+                "problems": len(problems),
+            }
+            span.content["output"] = {"verdict": verdict, "problems": problems}
+        return {
+            "critique": {"verdict": verdict, "problems": problems, "checked_by": checked_by},
+            "summary": None if verdict == "dropped" else summary,
+            "trace": ["critique"],
+            "events": [
+                {
+                    "type": "critiqued",
+                    "attempt": attempt,
+                    "verdict": verdict,
+                    "checked_by": checked_by,
+                    "problems": len(problems),
+                }
+            ],
+        }
+
+    def _response(
+        state: GraphState,
+        hits: list[TriggerHit],
+        ticket_id: str | None,
+        summary: Summary | None = None,
+    ) -> QueryResponse:
+        """What the caller gets: the answer, its sources, and who decides."""
         route, written = state["route"], state["draft"]
         findings = state.get("findings") or Findings()
-        hits = state.get("hits", [])
         evidence = quoted(route, state.get("evidence", []))
         pages = {r.citation: r.page for r in evidence}
         names = [r.citation for r in evidence] + findings.citations
@@ -1141,7 +1439,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         if hits:
             answer += f"\nPassed to {hits[0].goes_to} ({', '.join(h.id for h in hits)})."
         level, _ = _risk_level(state)
-        response = QueryResponse(
+        return QueryResponse(
             answer=answer,
             route=route,
             risk_level=level,
@@ -1152,37 +1450,43 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 required=bool(hits),
                 triggers=[h.id for h in hits],
                 assigned_to=hits[0].goes_to if hits else None,
-                ticket_id=state.get("ticket_id"),
+                ticket_id=ticket_id,
             ),
+            summary=summary,
         )
+
+    async def respond(state: GraphState) -> dict[str, Any]:
+        hits, summary = state.get("hits", []), state.get("summary")
+        response = _response(state, hits, state.get("ticket_id"), summary)
         trace_content(output=response.model_dump(mode="json"))  # the answer, on the trace
         trace_labels(tags=["escalated"] if hits else [])
-        trace_scores(
-            confidence=state["confidence"],
-            verified=float(state.get("verdict") == "pass"),  # A8 passed the draft
-            escalated=float(bool(hits)),
-        )
+        scores = {
+            "confidence": state["confidence"],
+            "verified": float(state.get("verdict") == "pass"),  # A8 passed the draft
+            "escalated": float(bool(hits)),
+        }
+        if state.get("summary_attempt"):  # a summary was tried: 1 kept, 0 dropped
+            scores["summarised"] = float(summary is not None)
+        trace_scores(**scores)
         return {"response": response, "trace": ["respond"]}
 
     def after_guard(state: GraphState) -> str:
         return END if state.get("response") is not None else "classify"
 
-    def after_classify(state: GraphState) -> str:
-        return {Route.SQL: "query_data", Route.ESCALATION: "draft"}.get(state["route"], "retrieve")
-
-    def after_retrieve(state: GraphState) -> str:
-        return "draft" if state["route"] == Route.RAG else "query_data"
-
-    def after_assess(state: GraphState) -> str:
-        return "comply" if state["route"] == Route.MULTI_AGENT else "draft"
-
     def after_verify(state: GraphState) -> str:
         return "draft" if state["verdict"] == "fixable" else "triggers"
+
+    def after_triggers(state: GraphState) -> str:
+        return "summarise" if state.get("summarising") else "respond"
+
+    def after_critique(state: GraphState) -> str:
+        return "summarise" if state["critique"]["verdict"] == "revise" else "respond"
 
     graph = StateGraph(GraphState)
     for name, node in [
         ("guard", guard),
         ("classify", classify),
+        ("supervise", supervise),
         ("retrieve", retrieve),
         ("query_data", query_data),
         ("assess", assess),
@@ -1190,32 +1494,46 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         ("draft", draft),
         ("verify", verify),
         ("triggers", triggers),
+        ("summarise", summarise),
+        ("critique", critique),
         ("respond", respond),
     ]:
         graph.add_node(name, node)
     graph.add_edge(START, "guard")
     graph.add_conditional_edges("guard", after_guard, ["classify", END])
-    graph.add_conditional_edges("classify", after_classify, ["retrieve", "query_data", "draft"])
-    graph.add_conditional_edges("retrieve", after_retrieve, ["draft", "query_data"])
-    graph.add_edge("query_data", "assess")
-    graph.add_conditional_edges("assess", after_assess, ["comply", "draft"])
-    graph.add_edge("comply", "draft")
+    graph.add_edge("classify", "supervise")
+    # Hub and spokes: the supervisor sends a stage out, and every specialist reports
+    # back to it. A stage's nodes run in one LangGraph super-step, at the same time.
+    graph.add_conditional_edges("supervise", dispatch, [*SPECIALIST_NODES, "draft"])
+    for name in SPECIALIST_NODES:
+        graph.add_edge(name, "supervise")
     graph.add_edge("draft", "verify")
     graph.add_conditional_edges("verify", after_verify, ["draft", "triggers"])
-    graph.add_edge("triggers", "respond")
+    graph.add_conditional_edges("triggers", after_triggers, ["summarise", "respond"])
+    graph.add_edge("summarise", "critique")
+    graph.add_conditional_edges("critique", after_critique, ["summarise", "respond"])
     graph.add_edge("respond", END)
     return graph.compile()
 
 
 def initial_state(
-    question: str, role: str, request_id: str, thread_id: str | None, usage: Usage
+    question: str,
+    role: str,
+    request_id: str,
+    thread_id: str | None,
+    usage: Usage,
+    deadline: float | None = None,
 ) -> GraphState:
+    """`deadline` is the event loop's time at the run's hard stop: a step that is not
+    needed for the answer (the summary) gives way to it."""
     return GraphState(
         question=question,
         role=role,
         request_id=request_id,
         thread_id=thread_id,
         usage=usage,
+        deadline=deadline,
+        gaps={},
         missing=[],
         empty_because={},
         trace=[],

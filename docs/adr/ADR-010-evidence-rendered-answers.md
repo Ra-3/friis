@@ -2,7 +2,7 @@
 
 - Date: Nov 15, 2026
 - Status: Implemented at the owner's request; uncommitted for review
-- Related: ADR-004, review findings F31–F35, SLO 20
+- Related: ADR-004, review findings F31–F35, SLO 20. Extended on Nov 25 by [ADR-013](ADR-013-supervisor-plan-parallel-stages-checked-summary.md): the evidence stays the answer, and a checked summary is added above it
 
 ## Context
 

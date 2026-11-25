@@ -44,6 +44,10 @@ ACCESS: dict[str, Any] = {
     "getEscalation": REVIEWERS,
     "decideEscalation": REVIEWERS,
     "streamOperations": REVIEWERS,
+    "getOperationsSummary": REVIEWERS,
+    "listRecentRequests": REVIEWERS,
+    "getRequestTrace": REVIEWERS,
+    "listRecentLogs": REVIEWERS,
 }
 TICKET = "00000000-0000-0000-0000-000000000000"
 BODIES = {
@@ -61,6 +65,7 @@ def operations() -> Iterator[tuple[str, str, str]]:
     for path, ops in json.loads(openapi_document())["paths"].items():
         for method, op in ops.items():
             url = path.replace("{ticket_id}", TICKET).replace("{thread_id}", "access-matrix")
+            url = url.replace("{request_id}", "access-matrix")
             yield op["operationId"], method.upper(), url
 
 

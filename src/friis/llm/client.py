@@ -22,7 +22,9 @@ import httpx
 from friis.llm.endpoint import KEEP_ALIVE_S, OPENAI_URL, endpoint_from_environment
 from friis.llm.usage import Usage, current_usage
 from friis.observability.tracing import child_span
+from friis.orchestration.plan import specialists_of
 from friis.prompts import PromptTemplate
+from friis.schemas import Route
 
 OFFLINE = "offline-stand-in"
 
@@ -99,7 +101,9 @@ def classify_offline(question: str) -> dict[str, Any]:
         ((i, r) for pattern, i, r in _INTENTS if re.search(pattern, text)),
         ("policy_interpretation", "rag"),
     )
-    return {"intent": intent, "route": route, "risk_level": None, "entities": {}}
+    # The reply the planner's prompt asks for (a2_intent_classifier v5): the intent and
+    # the specialists. `route` names the same plan, for the rules that read it.
+    return {"intent": intent, "route": route, "specialists": specialists_of(Route(route))}
 
 
 class OfflineLLM:

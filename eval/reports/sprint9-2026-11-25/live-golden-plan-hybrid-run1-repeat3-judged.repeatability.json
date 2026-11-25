@@ -1,0 +1,242 @@
+{
+  "system": "graph:gpt-5-mini-2025-08-07:53f7e0269b87:finance-v2:corpus-eb98c77a7efc",
+  "repetitions": 3,
+  "items": 120,
+  "stable_items": 118,
+  "unstable_items": [
+    "GQ-045",
+    "GQ-066"
+  ],
+  "incomplete_items": [],
+  "differences": {
+    "GQ-045": {
+      "route": [
+        "multi_agent",
+        "rag",
+        "multi_agent"
+      ],
+      "risk_level": [
+        null,
+        "medium",
+        null
+      ],
+      "citations": [
+        [
+          "FRIIS-DOC-003 \u00a75",
+          "FRIIS-DOC-004 \u00a78",
+          "FRIIS-DOC-007 \u00a73",
+          "FRIIS-DOC-007 \u00a74",
+          "FRIIS-DOC-007 \u00a75"
+        ],
+        [
+          "FRIIS-DOC-003 \u00a74",
+          "FRIIS-DOC-004 \u00a77",
+          "FRIIS-DOC-004 \u00a78",
+          "FRIIS-DOC-007 \u00a71",
+          "FRIIS-DOC-007 \u00a73"
+        ],
+        [
+          "FRIIS-DOC-003 \u00a75",
+          "FRIIS-DOC-004 \u00a78",
+          "FRIIS-DOC-007 \u00a73",
+          "FRIIS-DOC-007 \u00a74",
+          "FRIIS-DOC-007 \u00a75"
+        ]
+      ],
+      "numbers": [
+        [
+          "10",
+          "100",
+          "3",
+          "46",
+          "5",
+          "65",
+          "81"
+        ],
+        [
+          "$50",
+          "0",
+          "0",
+          "0",
+          "0",
+          "0",
+          "10",
+          "10",
+          "100",
+          "100",
+          "100",
+          "100",
+          "100",
+          "100",
+          "100",
+          "100",
+          "100",
+          "2",
+          "25",
+          "25",
+          "25%",
+          "3",
+          "30%",
+          "30%",
+          "35",
+          "40",
+          "40%",
+          "45",
+          "46",
+          "5",
+          "5",
+          "50",
+          "65",
+          "7",
+          "81"
+        ],
+        [
+          "10",
+          "100",
+          "3",
+          "46",
+          "5",
+          "65",
+          "81"
+        ]
+      ],
+      "plan": [
+        [
+          [
+            "A3",
+            "A4"
+          ],
+          [
+            "A5",
+            "A6"
+          ]
+        ],
+        [
+          [
+            "A3"
+          ]
+        ],
+        [
+          [
+            "A3",
+            "A4"
+          ],
+          [
+            "A5",
+            "A6"
+          ]
+        ]
+      ]
+    },
+    "GQ-066": {
+      "route": [
+        "sql",
+        "sql",
+        "multi_agent"
+      ],
+      "citations": [
+        [],
+        [],
+        [
+          "FRIIS-DOC-001 \u00a73",
+          "FRIIS-DOC-001 \u00a74",
+          "FRIIS-DOC-002 \u00a74",
+          "FRIIS-DOC-003 \u00a75",
+          "FRIIS-DOC-005 \u00a74",
+          "FRIIS-DOC-007 \u00a74"
+        ]
+      ],
+      "numbers": [
+        [
+          "01",
+          "01",
+          "1",
+          "2025",
+          "4.73",
+          "5.61",
+          "7"
+        ],
+        [
+          "01",
+          "01",
+          "1",
+          "2025",
+          "4.73",
+          "5.61",
+          "7"
+        ],
+        [
+          "+1%",
+          "+2%",
+          "13.53%",
+          "15%",
+          "24",
+          "25%",
+          "64.08%",
+          "65",
+          "90.44%"
+        ]
+      ],
+      "tools": [
+        [
+          "sql_query"
+        ],
+        [
+          "sql_query"
+        ],
+        [
+          "hybrid_search",
+          "sql_query"
+        ]
+      ],
+      "plan": [
+        [
+          [
+            "A4"
+          ],
+          [
+            "A5"
+          ]
+        ],
+        [
+          [
+            "A4"
+          ],
+          [
+            "A5"
+          ]
+        ],
+        [
+          [
+            "A3",
+            "A4"
+          ],
+          [
+            "A5",
+            "A6"
+          ]
+        ]
+      ]
+    }
+  },
+  "rate": 0.9833333333333333,
+  "fields": [
+    "route",
+    "risk_level",
+    "escalation_required",
+    "triggers",
+    "citations",
+    "numbers",
+    "tools",
+    "plan"
+  ],
+  "scorer": "code; factual repeatability only; semantic equivalence not measured",
+  "answer_cache": "off",
+  "exact_answer_stable_items": 118,
+  "exact_answer_changed_items": [
+    "GQ-045",
+    "GQ-066"
+  ],
+  "target": 0.98,
+  "llm_cost_usd_all_runs": 0.13224065000000002
+}

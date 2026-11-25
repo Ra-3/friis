@@ -16,7 +16,7 @@ from typing import Any
 
 import yaml
 
-from friis.evaluation.harness import Observation
+from friis.evaluation.harness import Observation, shown
 from friis.evaluation.items import EvalItem
 from friis.llm.client import LLMClient, LLMUnavailable
 from friis.llm.usage import Usage
@@ -69,7 +69,8 @@ class Judge:
         facts = item.expected_output.answer_facts
         values = {
             "question": item.input.question,
-            "answer": obs.answer,
+            # What a reader is shown: the summary, when A8 kept one, above the answer.
+            "answer": shown(obs) or obs.answer,
             "evidence": "\n".join(obs.sources)[:MAX_EVIDENCE_CHARS] or "(none)",
             "reference": "\n".join(f"- {fact}" for fact in facts) or "(none)",
         }

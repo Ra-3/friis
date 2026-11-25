@@ -1,18 +1,20 @@
-"""Live operations feed for reviewers (SSE): requests, tickets and SLO numbers, redacted.
+"""Operations for reviewers: the live feed (SSE) and what the dashboard reads.
 
-A view over this replica's traffic, not a store: Langfuse keeps traces and
-Prometheus scrapes /metrics. Reviewer roles only until JWT login (step 6).
+Views over this replica's traffic, not stores: Langfuse keeps traces and Prometheus
+scrapes /metrics. Reviewer roles only, and no question or answer text in any of them.
 """
 
-from collections.abc import AsyncIterator
-from typing import Annotated
+from collections.abc import AsyncIterator, Callable
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Path, Query, Request
 from fastapi.sse import EventSourceResponse
 
-from friis.api.deps import OpsFeedDep, ReviewerRole
+from friis.api import examples
+from friis.api.deps import OpsFeedDep, OpsViewDep, ReviewerRole
 from friis.api.errors import PROBLEM_RESPONSE
 from friis.observability.ops_feed import OpsEvent
+from friis.observability.ops_view import LogLine, OpsSummary, RequestRow, RequestTrace, targets
 
 router = APIRouter(
     prefix="/ops",
@@ -45,3 +47,98 @@ async def stream_operations(
 ) -> AsyncIterator[OpsEvent]:
     async for event in feed.subscribe(snapshot_every):
         yield event
+
+
+def _trace_url(request: Request) -> Callable[[str], str | None] | None:
+    """How to link a request to its Langfuse trace, or None when Langfuse is not connected."""
+    langfuse = request.app.state.langfuse
+    link: Callable[[str], str | None] | None = langfuse.trace_url if langfuse else None
+    return link
+
+
+@router.get(
+    "/summary",
+    operation_id="getOperationsSummary",
+    summary="The dashboard's numbers: requests, latency, cost, tools, escalations",
+    description=(
+        "Counters since this process started (the numbers `GET /metrics` exposes, as "
+        "JSON), the last minute's SLO window, and the latency and cost of the recent "
+        "questions against their targets (3 s on a single route, 6 s multi-agent, $0.02 a "
+        "question). `langfuse_url` is the project's traces in Langfuse, when connected."
+    ),
+    responses=examples.OPS_SUMMARY_RESPONSES,
+)
+def operations_summary(
+    request: Request, view: OpsViewDep, feed: OpsFeedDep, _: ReviewerRole
+) -> OpsSummary:
+    state = request.app.state
+    return view.summary(
+        window=feed.snapshot(),
+        search_index=state.retriever.status if state.retriever is not None else None,
+        tracing="langfuse" if state.langfuse is not None else "log only",
+        langfuse_url=state.langfuse.traces_url if state.langfuse is not None else None,
+        targets=targets(),
+    )
+
+
+@router.get(
+    "/requests",
+    operation_id="listRecentRequests",
+    summary="The latest requests, newest first, each with its Langfuse link",
+    description=(
+        "What this process still holds in memory: who asked (an opaque ID, or the role), "
+        "the conversation, the route taken, A8's confidence, whether it escalated, the "
+        "model calls and their cost. Liveness and metrics polls are left out, and so "
+        "are the dashboard's own reads (every path under `/ops/`)."
+    ),
+    responses=examples.OPS_REQUESTS_RESPONSES,
+)
+def recent_requests(
+    request: Request,
+    view: OpsViewDep,
+    _: ReviewerRole,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[RequestRow]:
+    return view.requests(limit, _trace_url(request))
+
+
+@router.get(
+    "/requests/{request_id}",
+    operation_id="getRequestTrace",
+    summary="One request's steps as a timeline",
+    description=(
+        "Each step with when it started, how long it took and what it decided (route, "
+        "grade, verdict, triggers, tokens). The same ID finds the request in the log and "
+        "in Langfuse. 404 once the request has left this process's memory."
+    ),
+    responses={**examples.OPS_TRACE_RESPONSES, 404: PROBLEM_RESPONSE},
+)
+def request_trace(
+    request: Request,
+    view: OpsViewDep,
+    _: ReviewerRole,
+    request_id: Annotated[str, Path(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")],
+) -> RequestTrace:
+    found = view.trace(request_id, _trace_url(request))
+    if found is None:
+        raise HTTPException(404, f"No recent request {request_id!r} in this process's memory.")
+    return found
+
+
+@router.get(
+    "/logs",
+    operation_id="listRecentLogs",
+    summary="The latest log lines, newest first",
+    description=(
+        "Warnings, errors and notices this process logged, each with the request it "
+        "belongs to. Span lines are not here: a request's steps are in its trace."
+    ),
+    responses=examples.OPS_LOGS_RESPONSES,
+)
+def recent_logs(
+    view: OpsViewDep,
+    _: ReviewerRole,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    level: Annotated[Literal["info", "warning", "error"], Query()] = "info",
+) -> list[LogLine]:
+    return view.logs(limit, level)

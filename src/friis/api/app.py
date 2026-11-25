@@ -42,6 +42,7 @@ from friis.memory import InMemoryThreadMemory, PostgresThreadMemory
 from friis.observability.langfuse_trace import observer_from_environment
 from friis.observability.metrics import Metrics
 from friis.observability.ops_feed import ObservedEscalations, OpsFeed
+from friis.observability.ops_view import RECENT_LOGS, OpsView
 from friis.observability.tracing import Tracer, configure_logging, log_span
 from friis.orchestration.graph import GraphDeps, LazyRetriever, build_graph, web_context
 from friis.policy import load_policy
@@ -93,7 +94,12 @@ OPENAPI_TAGS = [
     {"name": "escalations", "description": "Human sign-off queue (reviewer roles only)."},
     {"name": "policy", "description": "Policy limits and triggers, each with its clause."},
     {"name": "tools", "description": "The deterministic tools the agents call."},
-    {"name": "ops", "description": "Live operations feed for reviewers (SSE), redacted."},
+    {
+        "name": "ops",
+        "description": "For reviewers: the live operations feed (SSE) and what the "
+        "operations dashboard reads (summary, recent requests with their steps, log "
+        "lines). No question or answer text.",
+    },
     {
         "name": planned.TAG,
         "description": "Designed, not built yet: each answers 501 Not Implemented and names "
@@ -192,7 +198,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.metrics = metrics = Metrics()
     app.state.ops_feed = feed = OpsFeed()
     # Logging first: what follows says, in the log, whether tracing connected.
-    configure_logging(settings.log_level, settings.log_format)
+    configure_logging(settings.log_level, settings.log_format, also=(RECENT_LOGS,))
     # Traces also go to Langfuse when its keys are set and accepted (Task 20).
     app.state.langfuse = langfuse = observer_from_environment(
         environment=settings.environment.lower()
@@ -200,6 +206,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.tracer = tracer = Tracer(
         sinks=[log_span, metrics.observe_span], observers=[langfuse] if langfuse else None
     )
+    # What the operations dashboard reads: the same metrics and spans, as JSON.
+    app.state.ops_view = OpsView(metrics, tracer)
     store: EscalationRepository
     if settings.ticket_store == "postgres":
         # Neon first; the fallback only if Neon does not answer now. The warning is
@@ -244,6 +252,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
     )
 
+    # Every response gets an ID, is timed and counted, and reaches the feed. An unhandled
+    # error is answered here too, as the fail-closed 500.
+    app.add_middleware(
+        RequestContextMiddleware,
+        metrics=metrics,
+        feed=feed,
+        tracer=tracer,
+        polled=f"{settings.api_prefix}/ops/",
+    )
+    # CORS is added last, so it is outermost: it puts its headers on every response on
+    # the way out, the fail-closed 500 included. Inside the request context, that 500
+    # left without them and a browser hid it from the page (review log F50). A
+    # preflight is answered here and never reaches the request context.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -253,8 +274,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "X-FRIIS-Role", REQUEST_ID_HEADER],
         expose_headers=[REQUEST_ID_HEADER, RESPONSE_TIME_HEADER],
     )
-    # Outermost: every response gets an ID, is timed and counted, and reaches the feed.
-    app.add_middleware(RequestContextMiddleware, metrics=metrics, feed=feed, tracer=tracer)
     register_error_handlers(app)
 
     app.include_router(health.router)

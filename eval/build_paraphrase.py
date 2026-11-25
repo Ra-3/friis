@@ -1,7 +1,8 @@
-"""Build eval/paraphrase_v1.jsonl: 36 reworded golden questions (CR-18, open item D8).
+"""Build eval/paraphrase_v<n>.jsonl: 36 reworded golden questions (CR-18, open item D8).
 
     uv run --env-file .env python eval/build_paraphrase.py --generate   # calls the model once
     uv run python eval/build_paraphrase.py                              # rebuild from the record
+    uv run python eval/build_paraphrase.py --set v2                     # the second set
 
 The offline routing rules were written with every golden question in view, so their
 golden score is an upper bound (CR-18). This set measures them, and the graph, on
@@ -19,6 +20,12 @@ person must confirm item by item before the set is frozen (`reviewer` is null un
 **Which items.** Twelve, chosen by a hash of the golden ID within each category, in the
 pack's proportions: 3 policy, 2 lookup, 2 hybrid, 3 high-risk, 2 escalation. Three
 paraphrases each. All 36 are on the test split: they are measured, never tuned on.
+
+**Two sets.** v1 (Nov 20) stopped being unseen on Nov 24: a routing rule was corrected
+after its failures were read (F49). v2 (Nov 25) rewords the next twelve golden items by
+the same hash, none of them in v1, with the same instructions. A set stays a clean
+measure only until someone changes a rule or a prompt because of what it showed; after
+that, build the next one (`SETS`).
 """
 
 import argparse
@@ -37,6 +44,9 @@ GOLDEN = ROOT / "eval" / "golden_v1.jsonl"
 GENERATED = ROOT / "eval" / "paraphrase_v1.generated.json"
 OUTPUT = ROOT / "eval" / "paraphrase_v1.jsonl"
 PER_CATEGORY = {"policy": 3, "lookup": 2, "hybrid": 2, "high_risk": 3, "escalation": 2}
+# Each set: how many of a category's items to pass over (the ones an earlier set
+# reworded), and the letters its item IDs start with.
+SETS = {"v1": (0, "PQ"), "v2": (1, "PR")}
 PER_ITEM = 3
 INSTRUCTIONS = (
     "You rewrite questions for a test set. Write four new versions of the question that"
@@ -48,13 +58,24 @@ INSTRUCTIONS = (
 )
 
 
-def chosen(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The golden items to reword: a fixed choice by hash, so it never drifts."""
+def paths(version: str) -> tuple[Path, Path]:
+    """A set's recorded generation and the item file built from it."""
+    eval_dir = ROOT / "eval"
+    return (
+        eval_dir / f"paraphrase_{version}.generated.json",
+        eval_dir / f"paraphrase_{version}.jsonl",
+    )
+
+
+def chosen(items: list[dict[str, Any]], version: str = "v1") -> list[dict[str, Any]]:
+    """The golden items to reword: a fixed choice by hash, so it never drifts. A later
+    set takes the next items in the same order, never one an earlier set reworded."""
+    passed_over = SETS[version][0]
     picked = []
     for category, n in PER_CATEGORY.items():
         group = [i for i in items if i["metadata"]["category"] == category]
         group.sort(key=lambda i: hashlib.sha256(i["metadata"]["id"].encode()).hexdigest())
-        picked += group[:n]
+        picked += group[passed_over * n : (passed_over + 1) * n]
     return picked
 
 
@@ -116,9 +137,12 @@ def distinct(original: str, offered: list[Any]) -> list[str]:
     return kept[:PER_ITEM]
 
 
-def build(items: list[dict[str, Any]], generated: dict[str, Any]) -> list[dict[str, Any]]:
+def build(
+    items: list[dict[str, Any]], generated: dict[str, Any], version: str = "v1"
+) -> list[dict[str, Any]]:
+    letters = SETS[version][1]
     rows = []
-    for item in chosen(items):
+    for item in chosen(items, version):
         golden_id = item["metadata"]["id"]
         for paraphrase in generated["paraphrases"][golden_id]:
             n = len(rows) + 1
@@ -128,12 +152,12 @@ def build(items: list[dict[str, Any]], generated: dict[str, Any]) -> list[dict[s
                     "expected_output": item["expected_output"],
                     "metadata": {
                         **item["metadata"],
-                        "id": f"PQ-{n:03d}",
+                        "id": f"{letters}-{n:03d}",
                         "source": "paraphrase",
                         "split": "test",
                         "used_as_example": False,
                         "author": f"{generated['model']}, shown only {golden_id}'s question",
-                        "reviewer": reviewers("paraphrase").get(f"PQ-{n:03d}"),
+                        "reviewer": reviewers("paraphrase").get(f"{letters}-{n:03d}"),
                     },
                 }
             )
@@ -143,22 +167,27 @@ def build(items: list[dict[str, Any]], generated: dict[str, Any]) -> list[dict[s
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--generate", action="store_true", help="call the model and record it")
+    parser.add_argument("--set", dest="version", choices=sorted(SETS), default="v1")
     args = parser.parse_args()
+    recorded, output = paths(args.version)
     items = [json.loads(line) for line in GOLDEN.read_text().splitlines() if line.strip()]
     if args.generate:  # pragma: no cover - model
-        questions = {i["metadata"]["id"]: i["input"]["question"] for i in chosen(items)}
+        if recorded.exists():
+            raise SystemExit(f"{recorded.name} exists: a recorded set is never generated again")
+        picked = chosen(items, args.version)
+        questions = {i["metadata"]["id"]: i["input"]["question"] for i in picked}
         record = {
             "model": "gpt-5-mini-2025-08-07",
             "instructions": INSTRUCTIONS,
             "paraphrases": generate(questions),
         }
-        GENERATED.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
-    generated = json.loads(GENERATED.read_text())
-    rows = build(items, generated)
+        recorded.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+    generated = json.loads(recorded.read_text())
+    rows = build(items, generated, args.version)
     if len(rows) != sum(PER_CATEGORY.values()) * PER_ITEM:
         raise SystemExit(f"expected 36 paraphrases, built {len(rows)}")
-    OUTPUT.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
-    print(f"wrote {OUTPUT.relative_to(ROOT)}: {len(rows)} items")
+    output.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
+    print(f"wrote {output.relative_to(ROOT)}: {len(rows)} items")
 
 
 if __name__ == "__main__":

@@ -15,15 +15,19 @@
 # The live version of each prompt (CR-10). A new <id>.v<n>.yaml file is checked at
 # startup but not used until its version is pinned here, after the golden set passes.
 prompts:
+  a1_answer_summary: 1
   a1_answer_writer: 3
-  a2_intent_classifier: 4
+  a2_intent_classifier: 5
   a3_query_rewriter: 1
   a4_template_selector: 1
   a6_compliance_check: 1
-  a8_answer_verifier: 1
+  a8_answer_verifier: 2
 
 graph:
-  recursion_limit: 13          # LangGraph super-steps per run (longest path is 12, guard first)
+  # LangGraph super-steps per run. The longest path is 19: guard, classify, the plan,
+  # four specialists one at a time with the supervisor after each, draft, verify,
+  # triggers, the summary written and checked twice, respond. In parallel it is 15.
+  recursion_limit: 20
   max_llm_calls: 8             # across all agents, per query
   max_cost_usd: 0.05           # per query; SLO 17 P95 cap
   reflection_retries: 1        # A1 redrafts once when A8 finds a fixable gap, then escalates
@@ -35,13 +39,29 @@ graph:
   # override request is escalated by rule. "when_rules_do_not_settle" skips the call
   # when a routing rule and the keyword classifier name the same route (1-2 s faster).
   classify_with_model: always
-  # Render cited clauses and calculated facts in code. Free-form summaries vary
-  # their numeric coverage and can truncate at the output cap (live finding F31).
-  answer_writer: evidence     # "model" is an experimental, non-repeatable writer
+  # The answer is the cited clauses and calculated facts, rendered in code: free-form
+  # answers vary their numeric coverage and can truncate at the output cap (F31).
+  # "hybrid" (owner decision D13, Nov 25) keeps that answer and adds a short summary
+  # above it: A1 writes it with GPT-5 Mini, A8 checks it and has it rewritten once, and
+  # a summary that still fails is dropped. Two more model calls for an answer from the
+  # documents; none for a lookup, a refusal or a question passed to a person.
+  # "evidence" writes no summary; "model" is an experimental, non-repeatable writer.
+  answer_writer: hybrid
+  # Who checks the summary: "model" is code first, then GPT-5 Mini (the reflection
+  # step); "code" is the code checks alone, one model call fewer.
+  summary_critic: model
+  # "parallel" (owner decision D1, Nov 25): the specialists of one stage of A1's plan
+  # run at the same time (A3 with A4, then A5 with A6). "sequential" runs them one
+  # after another in the same order; the answer is the same, only the time differs.
+  execution: parallel
   timeout_s:
     single_route: 3.0          # P95 target, SLO 4
     multi_agent: 6.0           # P95 target, SLO 4
     hard_stop: 15.0            # wall-clock kill switch for any run
+    # All the time a summary gets: written, checked and, if there is time, rewritten.
+    # Measured Nov 25 from a laptop over 35 summaries: writing took 2.3 s (median; 5.1 s
+    # at most) and checking 1.7 s (3.3 s at most), so one rewrite fits in about 8 s.
+    summary: 10.0
 
 # timeout_s of an agent that calls the LLM is a ceiling on one call, not a target.
 # Measured Nov 13 on Azure OpenAI from a laptop: gpt-5-mini took 2.1-2.9 s to
@@ -50,17 +70,17 @@ graph:
 # targets above are unchanged and still to be re-measured (ADR-004, risk R6).
 agents:
   a1_supervisor:
-    tools: []                    # writes from the state; calls no tools
-    nodes: [draft_answer]
+    tools: []                    # plans and writes from the state; calls no tools
+    nodes: [plan_and_dispatch, draft_answer, summarise_answer]
     model_tier: writer
-    max_steps: 2               # draft, then one redraft if A8 finds a fixable gap
-    max_llm_calls: 2
+    max_steps: 4               # the plan, the draft, the summary, one rewrite of it
+    max_llm_calls: 2           # the summary and its one rewrite
     max_tool_calls: 0
     max_input_tokens: 6000
     max_output_tokens: 600
     timeout_s: 5.0
   a2_intent_classifier:
-    tools: []                    # classifies; calls no tools
+    tools: []                    # labels the question and proposes the specialists
     nodes: [classify_intent]
     model_tier: router
     max_steps: 1               # rules first; an override rule decides with 0 LLM calls
@@ -121,11 +141,11 @@ agents:
     timeout_s: 0.3
   a8_answer_verifier:
     tools: [ungrounded_numbers, confidence, calculator]
-    nodes: [verify_answer]
+    nodes: [verify_answer, critique_summary]
     model_tier: writer
-    max_steps: 2               # verify the draft, verify the one redraft
-    max_llm_calls: 2
+    max_steps: 4               # verify the draft and one redraft; critique the summary and its rewrite
+    max_llm_calls: 2           # one for each critique of the summary
     max_tool_calls: 4          # ungrounded_numbers and confidence, per verification
     max_input_tokens: 6000
-    max_output_tokens: 250
+    max_output_tokens: 400     # a verdict and up to three short problems
     timeout_s: 5.0

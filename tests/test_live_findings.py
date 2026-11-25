@@ -33,6 +33,7 @@ from friis.orchestration.graph import (
     build_graph,
     initial_state,
 )
+from friis.orchestration.plan import specialists_of
 from friis.prompts import PromptTemplate, load_prompts
 from friis.retrieval.embeddings import OpenAIEmbedder
 from friis.retrieval.vector_store import AstraVectorStore, VectorStoreUnavailable
@@ -44,7 +45,9 @@ pytestmark = pytest.mark.anyio
 POLICY = "What is the maximum drawdown allowed for a Medium-risk portfolio?"
 LIMITS = "Is the Global Growth Fund within its concentration limits?"
 EXPOSURE = "What is the sector exposure of the Global Growth Fund?"
-RAG = {"intent": "policy_interpretation", "route": "rag", "risk_level": "low"}
+# GPT-5 Mini's reply to the planner's prompt: the intent, and the specialists it proposes.
+RAG = {"intent": "policy_interpretation", "specialists": ["document_retrieval"]}
+LOOKUP_SPECIALISTS = ["portfolio_analytics", "risk_assessment"]
 CLAIM = {"claim": "The limit is 8%.", "sources": ["FRIIS-DOC-002 §4"]}
 
 
@@ -180,7 +183,10 @@ async def test_a_draft_with_no_claims_still_goes_to_a_person(pool: AsyncConnecti
 async def test_the_writer_is_given_the_exact_sources_it_may_cite(pool: AsyncConnectionPool):
     """Nine drafts were rejected because a claim cited a table name or a "conflict"
     label: A8 knew the allowed sources and the writer had to guess their spelling."""
-    hybrid = {"intent": "limit_compliance_check", "route": "hybrid", "risk_level": None}
+    hybrid = {
+        "intent": "limit_compliance_check",
+        "specialists": ["document_retrieval", "portfolio_analytics", "risk_assessment"],
+    }
     llm = Recorded({"a2_intent_classifier": [hybrid], "a1_answer_writer": [writer([CLAIM])]})
     final = await run(pool, llm, LIMITS)
     sent = llm.sent["a1_answer_writer"]
@@ -238,7 +244,7 @@ async def test_a_question_nothing_could_route_is_not_sent_to_the_writer():
 async def test_a_lookup_stays_a_lookup_whatever_intent_the_model_names(pool: AsyncConnectionPool):
     """The model said route sql and intent risk_exposure. The route was kept and the
     intent ran a risk assessment nobody asked for: four lookups escalated (E1, E3, E8)."""
-    mixed = {"intent": "risk_exposure", "route": "sql", "risk_level": "medium"}
+    mixed = {"intent": "risk_exposure", "specialists": LOOKUP_SPECIALISTS}
     llm = Recorded({"a2_intent_classifier": [mixed]})
     final = await run(pool, llm, EXPOSURE)
     assert final["route"] == Route.SQL and final["case"] == "UC-02"
@@ -247,7 +253,7 @@ async def test_a_lookup_stays_a_lookup_whatever_intent_the_model_names(pool: Asy
 
 
 async def test_a_policy_route_gets_the_policy_use_case(pool: AsyncConnectionPool):
-    mixed = {"intent": "structured_lookup", "route": "rag", "risk_level": "low"}
+    mixed = {"intent": "structured_lookup", "specialists": ["document_retrieval"]}
     llm = Recorded({"a2_intent_classifier": [mixed], "a1_answer_writer": [writer([CLAIM])]})
     final = await run(pool, llm, POLICY)
     assert final["route"] == Route.RAG and final["case"] == "UC-01"
@@ -311,7 +317,7 @@ async def test_the_writer_is_not_retried_after_a_timeout(pool: AsyncConnectionPo
 
 def test_the_classifier_prompt_separates_asking_who_approves_from_asking_to_approve():
     prompt = load_prompts()["a2_intent_classifier"]
-    assert prompt.version == 4
+    assert prompt.version >= 4  # v4 added the sentence; the planner's prompt (v5) keeps it
     assert "is not a request to approve" in prompt.system
 
 
@@ -468,7 +474,13 @@ async def test_sanctioned_holdings_use_the_compliance_flow_even_if_model_says_lo
     from friis.orchestration.routing import matching_rules
 
     question = "Which portfolios hold sanctioned or restricted-jurisdiction assets?"
-    llm = Recorded({"a2_intent_classifier": [{"route": "sql", "intent": "structured_lookup"}]})
+    llm = Recorded(
+        {
+            "a2_intent_classifier": [
+                {"intent": "structured_lookup", "specialists": LOOKUP_SPECIALISTS}
+            ]
+        }
+    )
     deps = GraphDeps(
         llm=llm,
         escalations=InMemoryEscalationRepository(),
@@ -504,7 +516,13 @@ async def test_a_reworded_compliance_question_is_never_answered_as_a_lookup(pool
     """F49 (Nov 24, live paraphrase run): the model labelled both "sql", no rule knew the
     wording, and they were answered with no compliance check: escalation recall 0.905.
     The compliance floor now reads "Compliance" and "Legal" in either order."""
-    llm = Recorded({"a2_intent_classifier": [{"route": "sql", "intent": "structured_lookup"}]})
+    llm = Recorded(
+        {
+            "a2_intent_classifier": [
+                {"intent": "structured_lookup", "specialists": LOOKUP_SPECIALISTS}
+            ]
+        }
+    )
     deps = GraphDeps(
         llm=llm,
         escalations=InMemoryEscalationRepository(),
@@ -611,7 +629,7 @@ async def test_a_policy_conflict_escalates_on_whichever_route_the_model_picks(
     llm = Recorded(
         {
             "a2_intent_classifier": [
-                {"intent": "policy_interpretation", "route": route, "risk_level": "medium"}
+                {"intent": "policy_interpretation", "specialists": specialists_of(Route(route))}
             ]
         }
     )

@@ -123,3 +123,19 @@ def test_readiness_says_where_traces_go_without_failing_on_it(app):
         ready = client.get("/ready")
     assert ready.status_code == 200
     assert ready.json()["checks"]["tracing"] == "log only"  # no Langfuse keys in tests
+
+
+def test_a_browser_can_read_the_fail_closed_500_across_origins(app):
+    """The web client is on another origin. A response without the CORS header is hidden
+    from the page by the browser, so the 500's request ID would never be shown: the page
+    would only say the API is unreachable."""
+    origin = {"Origin": "http://localhost:5173"}
+    with TestClient(app) as client:
+        failed = client.get("/boom", headers=origin | {"X-Request-ID": "cors-500"})
+        assert failed.status_code == 500 and failed.json()["request_id"] == "cors-500"
+        assert failed.headers.get("access-control-allow-origin") == "http://localhost:5173"
+        # The headers a page may read are exposed on every response, the 500 included.
+        assert "x-request-id" in failed.headers.get("access-control-expose-headers", "").lower()
+        fine = client.get("/health", headers=origin)
+        assert fine.headers.get("access-control-allow-origin") == "http://localhost:5173"
+        assert fine.headers["X-Request-ID"]  # still stamped by the request context

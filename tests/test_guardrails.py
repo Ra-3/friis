@@ -296,8 +296,11 @@ class Recorded:
         return LLMReply(queue.pop(0) if len(queue) > 1 else queue[0], self.model, 900, 120, 5.0)
 
 
-CLASSIFY_RAG = {"intent": "policy_interpretation", "route": "rag", "risk_level": "low"}
-CLASSIFY_HYBRID = {"intent": "limit_compliance_check", "route": "hybrid", "risk_level": None}
+CLASSIFY_RAG = {"intent": "policy_interpretation", "specialists": ["document_retrieval"]}
+CLASSIFY_HYBRID = {
+    "intent": "limit_compliance_check",
+    "specialists": ["document_retrieval", "portfolio_analytics", "risk_assessment"],
+}
 
 
 class Poisoned:

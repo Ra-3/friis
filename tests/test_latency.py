@@ -34,10 +34,19 @@ pytestmark = pytest.mark.anyio
 LOOKUP = "Show assets with risk_score above 70."  # the lookup rule and the keywords agree
 POLICY = "What is the maximum drawdown allowed for a Medium-risk portfolio?"  # no rule matches
 SPLIT = "Which portfolios exceed sector limits?"  # rule floor hybrid, keywords sql
+ALL_FOUR = [  # the full risk review: route multi_agent
+    "document_retrieval",
+    "portfolio_analytics",
+    "risk_assessment",
+    "compliance_validation",
+]
 CLASSIFY = {
-    LOOKUP: {"intent": "structured_lookup", "route": "sql", "risk_level": None},
-    POLICY: {"intent": "policy_interpretation", "route": "rag", "risk_level": "low"},
-    SPLIT: {"intent": "regulatory_exposure", "route": "multi_agent", "risk_level": "high"},
+    LOOKUP: {
+        "intent": "structured_lookup",
+        "specialists": ["portfolio_analytics", "risk_assessment"],
+    },
+    POLICY: {"intent": "policy_interpretation", "specialists": ["document_retrieval"]},
+    SPLIT: {"intent": "regulatory_exposure", "specialists": ALL_FOUR},
 }
 CLAIMS = [
     {"claim": "The limit is 8%.", "sources": ["FRIIS-DOC-002 §4"]},
@@ -147,7 +156,7 @@ async def test_in_always_mode_the_model_is_asked_even_when_they_agree(pool):
 
 async def test_a_settled_route_stands_when_the_model_says_otherwise_or_fails(pool, monkeypatch):
     """Live runs labelled the same question differently (F35): the rules' route holds."""
-    monkeypatch.setitem(CLASSIFY, LOOKUP, {"intent": "risk_exposure", "route": "multi_agent"})
+    monkeypatch.setitem(CLASSIFY, LOOKUP, {"intent": "risk_exposure", "specialists": ALL_FOUR})
     final = await run(pool, Recorded(), LOOKUP, budgets=budgets("always"))
     assert final["route"] == Route.SQL and final["model_route"] == Route.MULTI_AGENT
     monkeypatch.delitem(CLASSIFY, LOOKUP)  # the recorded model now fails on this question
@@ -224,7 +233,8 @@ async def test_a_run_records_each_steps_time_and_the_model_time(pool):
     policy = next(i for i in items.values() if i.input.question == POLICY)
     obs = await system.observe(policy)
     assert obs.steps_ms is not None
-    assert list(obs.steps_ms) == ["guard", "classify", "retrieve", "draft", "verify", "triggers"]
+    steps = ["guard", "classify", "plan", "retrieve", "draft", "verify", "triggers"]
+    assert list(obs.steps_ms) == steps
     assert all(ms >= 0 for ms in obs.steps_ms.values())
     assert obs.llm_ms == 3000.0 and obs.llm_calls == 2  # the classifier and the writer
     assert obs.writer == "gpt-5-mini-2025-08-07"

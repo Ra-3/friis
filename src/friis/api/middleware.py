@@ -32,11 +32,22 @@ log = logging.getLogger("friis.api")
 
 
 class RequestContextMiddleware:
-    def __init__(self, app: ASGIApp, metrics: Metrics, feed: OpsFeed, tracer: Tracer) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        metrics: Metrics,
+        feed: OpsFeed,
+        tracer: Tracer,
+        polled: str | None = None,
+    ) -> None:
         self.app = app
         self.metrics = metrics
         self.feed = feed
         self.tracer = tracer
+        # The operations dashboard reads its endpoints every five seconds while it is
+        # open. Paths under this prefix are marked like a probe: logged and counted,
+        # never a trace, so the dashboard does not list or bill its own reads.
+        self.polled = polled
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -68,7 +79,8 @@ class RequestContextMiddleware:
         self.metrics.in_flight.inc()
         request_token = current_request_id.set(request_id)  # logs and spans find it
         path = scope["path"].removeprefix(scope.get("root_path", ""))
-        marks = {"probe": True} if path in PROBES else {}
+        polled = self.polled is not None and path.startswith(self.polled)
+        marks = {"probe": True} if path in PROBES or polled else {}
         try:
             # The request's root span; its trace ID is the request ID.
             with self.tracer.span("http", method=scope.get("method"), **marks) as span:

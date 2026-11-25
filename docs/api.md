@@ -89,7 +89,7 @@ data: {"seq":3,"type":"answered","response":{"answer":"FRIIS cannot answer this 
 
 | Stream | Events | Ends when |
 | --- | --- | --- |
-| `POST /api/v1/queries/stream` | `received`, `routed`, `evidence`, `drafted`, `verified`, `escalated`, then `answered` (its `response` is what `POST /queries` returns). Today: `received`, `escalated`, `answered` | After `answered`; a broken run ends with `failed` (request ID, no answer) |
+| `POST /api/v1/queries/stream` | `received`, `routed`, `planned` (the supervisor's plan: the specialists of each stage, and what GPT-5 Mini proposed), `evidence` (one for each specialist, as it finishes; two of one stage may arrive in either order), `drafted`, `verified`, `escalated`, then `answered` (its `response` is what `POST /queries` returns). When a summary is written (ADR-013): `released` carries the checked answer at once, `summarised` and `critiqued` follow while it is written and checked, and `answered` repeats the answer with its `summary`, or without one if the check dropped it. With no graph: `received`, `escalated`, `answered` | After `answered`; a broken run ends with `failed` (request ID, no answer) |
 | `GET /api/v1/ops/stream?snapshot_every=5` | `slo` first and every interval (requests, server errors, nearest-rank P95, escalations over 60 s, `dropped`), then `request`, `ticket_opened`, `ticket_decided` as they happen | Never: the client disconnects |
 
 Browsers' `EventSource` can only `GET` without custom headers, so clients use `fetch` with a stream reader (or `httpx` in Python, as the Streamlit UI does). Errors before the stream starts (422, 403) are ordinary problem JSON responses.
@@ -115,6 +115,10 @@ All business endpoints sit under `/api/v1`. Probes sit at the root so orchestrat
 | 13 | GET | `/metrics` | Prometheus metrics: requests, latency, errors, escalations, decisions | internal scraper | 200 text | none | Live |
 | 14 | POST | `/api/v1/queries/stream` | The same run as row 4, as server-sent events while it happens | any role | 200 `text/event-stream` | 400, 422 | Live |
 | 15 | GET | `/api/v1/ops/stream` | Live operations feed (SSE): requests, tickets, SLO numbers, redacted | reviewer roles | 200 `text/event-stream` | 403, 422 | Live |
+| 15a | GET | `/api/v1/ops/summary` | The operations dashboard's figures against their targets, since this process started | reviewer roles | 200 `OpsSummary` | 403 | Live, Nov 25 |
+| 15b | GET | `/api/v1/ops/requests` | The recent requests held in memory, newest first, each with its Langfuse link; the dashboard's own reads are left out | reviewer roles | 200 `RequestRow[]` | 403, 422 | Live, Nov 25 |
+| 15c | GET | `/api/v1/ops/requests/{request_id}` | One request's steps as a timeline, with what each decided and never its text | reviewer roles | 200 `RequestTrace` | 403, 404 | Live, Nov 25 |
+| 15d | GET | `/api/v1/ops/logs` | The service's recent log lines, `?level=info`, `warning` or `error` | reviewer roles | 200 `LogLine[]` | 403, 422 | Live, Nov 25 |
 | 16 | POST | `/api/v1/auth/token` | FRIIS's own login: an email and password for a 30-minute JWT naming the user and role | anyone | 200 token | 401, 422, 501 | Live in `jwt` mode (Task 43); 501 in `auth0` mode (log in at Auth0) and `header` mode |
 | 16a | GET | `/api/v1/auth/config` | How to log in: `auth0` with the tenant's domain, the web client's ID and this API's audience (none secret), `jwt` or `header` | anyone | 200 `LoginConfig` | | Live, Nov 24 |
 | 16b | GET | `/api/v1/auth/me` | Who the service takes the caller to be: the role and user read from the token | any role | 200 `CallerInfo` | 401, 403 | Live, Nov 24 |
@@ -150,12 +154,13 @@ Reviewer roles are `risk_manager`, `compliance_officer` and `cio` (DOC-003 §4�
 | Field | Type | Notes |
 | --- | --- | --- |
 | `answer` | string | Advisory wording; every sentence maps to a citation |
-| `route` | `rag` · `sql` · `hybrid` · `multi_agent` · `escalation` | Chosen by A2 |
+| `route` | `rag` · `sql` · `hybrid` · `multi_agent` · `escalation` · `refused` | The name of the plan that ran (ADR-013); `refused` when the input guardrail stopped the question |
 | `risk_level` | `low` · `moderate` · `medium` · `high` · `critical` · null | DOC-007 §2 levels |
 | `confidence` | 0.0–1.0 | Below 0.70 fires E9 |
 | `citations` | `{doc, section, page}`[] | Policy sources |
 | `data_provenance` | `{tool, table, params}`[] | Data sources |
 | `escalation` | `{required, triggers, assigned_to, ticket_id}` | `ticket_id` links to `/escalations/{ticket_id}` |
+| `summary` | `{sentences: {text, sources}[], writer}` · null | A reading aid above the evidence, written by GPT-5 Mini and checked by A8: every number and source in it is in `answer`. Only for an answer from the documents that is released as it stands; null otherwise, and null when its check dropped it |
 
 **`EscalationTicket`**: `ticket_id` (UUID), `created_at`, `status` (`pending` · `approved` · `rejected`), `triggers`, `assigned_to`, `context` (the context packet), `decision` (`{outcome, note, decided_by, decided_at}` or null).
 

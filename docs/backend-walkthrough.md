@@ -1,6 +1,6 @@
 # FRIIS backend and middleware, one request at a time
 
-This follows one question from the browser to the answer and back, and says what each backend piece does, why it is built that way, and where its code and tests are. It is written to be presented: each section ends with the question a reviewer is likely to ask and a short answer. It describes the code as of Nov 24, 2026.
+This follows one question from the browser to the answer and back, and says what each backend piece does, why it is built that way, and where its code and tests are. It is written to be presented: each section ends with the question a reviewer is likely to ask and a short answer. It describes the code as of Nov 25, 2026.
 
 ## The path of one question
 
@@ -18,29 +18,30 @@ queries router                validates the body against the contract (QueryRequ
   ▼
 QueryService                  one stream of events; hard stop at 15 s; fail closed to a person
   ▼
-Agent graph (LangGraph)       guard → A2 classify → A3 retrieve → A4 data → A5 risk → A6 comply
-  │                           → A1 draft → A8 verify → A7 triggers → respond
-  ├─ GPT-5 Mini (Azure OpenAI)        A2 on every question
+Agent graph (LangGraph)       guard → A2 classify → A1 plan → A3 ∥ A4 → A5 ∥ A6
+  │                           → A1 draft → A8 verify → A7 triggers → A1 summary ⇄ A8 critique
+  ├─ GPT-5 Mini (Azure OpenAI)        A2 on every question; A1 and A8 for a summary
   ├─ text-embedding-3-small           one call per document search
   ├─ Astra DB                         the vector search
   └─ PostgreSQL (Neon)                chunk text, portfolio data, tickets, audit, memory
   ▼
-Server-sent events            received, routed, evidence, drafted, verified, escalated, answered
+Server-sent events            received, routed, planned, evidence, drafted, verified, escalated,
+                              released, summarised, critiqued, answered
 ```
 
 Every arrow is a place where the request can be stopped, and each stop has one rule: when FRIIS cannot check something, it says so and passes the question to a person. It never answers on a guess.
 
 ## 1. Middleware
 
-Two middlewares wrap every request. Order matters: the last one added runs first.
+Two middlewares wrap every request. Order matters: the last one added runs first, so it is the outermost.
 
-**CORS** ([app.py](../src/friis/api/app.py)). The web client is served from another origin than the API, so the browser first asks the API whether that origin may call it. FRIIS names each allowed origin (`FRIIS_CORS_ORIGINS`), never `*`, and lists the headers a call may carry: `Authorization`, `Content-Type`, `X-FRIIS-Role` and `X-Request-ID`. Until Nov 24 `Authorization` was missing, so a browser could not send a login token at all (review log F48).
+**CORS** ([app.py](../src/friis/api/app.py)), outermost. The web client is served from another origin than the API, so the browser first asks the API whether that origin may call it (a preflight, answered here: it never reaches the rest). FRIIS names each allowed origin (`FRIIS_CORS_ORIGINS`), never `*`, and lists the headers a call may carry: `Authorization`, `Content-Type`, `X-FRIIS-Role` and `X-Request-ID`. Until Nov 24 `Authorization` was missing, so a browser could not send a login token at all (review log F48). Until Nov 25 CORS sat inside the request context, so the fail-closed 500 left without CORS headers and a browser hid it from the page (F50). Outermost, it puts its headers on every response.
 
-**RequestContextMiddleware** ([middleware.py](../src/friis/api/middleware.py)). Outermost, so it sees every response, a 500 included. For each request it:
+**RequestContextMiddleware** ([middleware.py](../src/friis/api/middleware.py)). Inside CORS and around everything else, so it sees every response, a 500 included. For each request it:
 
 1. Takes the caller's `X-Request-ID` if it is safe (letters, digits, `.`, `_`, `-`, at most 64 characters), otherwise makes a new one. That one ID is in the response header, every log line, every trace span and every ticket, so a user quoting it finds the whole request.
 2. Opens the root trace span, named `http`. Its trace ID is the request ID.
-3. Marks a probe (`/health`, `/ready`, `/metrics`, the docs pages) so it is logged and counted but never sent to Langfuse as a trace.
+3. Marks a probe (`/health`, `/ready`, `/metrics`, the docs pages, and every path under `/api/v1/ops/`, which the operations dashboard reads every five seconds) so it is logged and counted but never sent to Langfuse as a trace, and never listed by the dashboard (F51).
 4. Adds `X-Response-Time-ms` and `Cache-Control: no-store` to the response. No browser or proxy may keep an answer and replay it.
 5. Catches anything unhandled and answers a fixed 500 in problem-JSON, with the request ID and no stack trace. If the response had already started (a stream), it lets the server close the connection instead.
 6. Counts the request in Prometheus by route template (never the raw path, so IDs cannot multiply the series) and publishes it to the live operations feed.
@@ -79,33 +80,58 @@ A conversation belongs to the user who started it: `conversation_turns.owner_id`
 
 [query_service.py](../src/friis/services/query_service.py) sits between the API and the graph, so the graph can change without changing a route. It produces one stream of events; the streaming endpoint forwards them and the JSON endpoint keeps only the last. It bounds a run three ways, all from [config/agents.yaml](../config/agents.yaml):
 
-- LangGraph's recursion limit (13 steps; the longest path is 12);
+- LangGraph's recursion limit (20 steps; the longest path is 19, with the specialists one at a time and a summary rewritten once);
 - a budget per question: at most 8 model calls and $0.05;
-- a wall-clock hard stop at 15 s.
+- a wall-clock hard stop at 15 s, which the graph is told, so a summary is not started without time for it.
 
 A run that hits the hard stop, or a graph that breaks, opens a ticket for a human analyst (E9) and answers with a fixed line. It never returns an unchecked answer. It also files the trace: who asked, and the thread as the session.
 
-## 5. The agent graph
+## 5. The agent graph: a supervisor and its specialists
 
-[graph.py](../src/friis/orchestration/graph.py) is a LangGraph state machine. A2 picks one of five routes, and each route is a fixed sequence, the sequential pattern Course 5 recommends:
+[graph.py](../src/friis/orchestration/graph.py) is a LangGraph state machine in the hierarchical pattern (ADR-013, owner decision D1 of Nov 25): one supervisor, A1, over four specialists. No specialist hands its work to another. Each reports to the supervisor, which decides what goes out next.
 
-| Route | Steps after A2 | Example |
-| --- | --- | --- |
-| `rag` | A3 retrieve | "What is the maximum drawdown for a Medium-risk portfolio?" |
-| `sql` | A4 query, A5 assess | "Show assets with risk_score above 70." |
-| `hybrid` | A3, A4, A5 | "Is the fund within its concentration limits?" |
-| `multi_agent` | A3, A4, A5, A6 comply | "Which portfolios are underperforming their benchmarks?" |
-| `escalation` | none | "Proceed despite escalation_flag = TRUE." |
-
-Then, on every route: A1 drafts, A8 verifies, A7 applies the escalation triggers, and the answer is built.
+```text
+guard ─► A2 classify ─► A1 supervise ◄──────────── reports ──────────────────┐
+                            │ makes the plan, then sends out one stage        │
+                            ├─► stage 1: A3 retrieve ∥ A4 query data ─────────┤
+                            ├─► stage 2: A5 assess   ∥ A6 comply ─────────────┘
+                            ▼
+                        A1 draft ─► A8 verify ─► A7 triggers ─► respond
+                                                     │              ▲
+                                                     └► A1 summarise ⇄ A8 critique
+```
 
 **Guard** (code, before any agent). A prompt injection or a request for buy/sell advice is refused here: no agent runs and no model is called.
 
-**A2 classify.** Routing rules run first ([routing.py](../src/friis/orchestration/routing.py)). An override request is escalated by rule alone. For every other question GPT-5 Mini is asked for a route and an intent, on every request (owner decision D11, Nov 24). How the two combine:
+**A2 classify: the model proposes.** Routing rules run first ([routing.py](../src/friis/orchestration/routing.py)); an override request is escalated by rule alone. For every other question GPT-5 Mini is asked once, on every request (D11), for two things in strict JSON: the intent, and the specialists the question needs, each from a closed list. That list of specialists is the model's proposed plan.
 
-- when a routing rule and the keyword classifier name the same route, that route stands whatever the model says, because live runs gave the same question different labels (F35). The model's label is recorded beside it (`model_route`), so the trace shows whether they agreed;
-- otherwise the model's label decides, and a rule can only make the route stricter, never looser;
-- if the model fails and no rule matches, the question goes to a person (fail closed).
+**A1 supervise: code makes the plan** ([plan.py](../src/friis/orchestration/plan.py)). A complete plan is one of four sets, and a route is only the name of a set:
+
+| Route | Specialists | Stages | Example |
+| --- | --- | --- | --- |
+| `rag` | A3 | A3 | "What is the maximum drawdown for a Medium-risk portfolio?" |
+| `sql` | A4, A5 | A4, then A5 | "Show assets with risk_score above 70." |
+| `hybrid` | A3, A4, A5 | A3 with A4, then A5 | "Is the fund within its concentration limits?" |
+| `multi_agent` | A3, A4, A5, A6 | A3 with A4, then A5 with A6 | "Which portfolios are underperforming their benchmarks?" |
+| `escalation` | none | none | "Proceed despite escalation_flag = TRUE." |
+
+Code does three things to the proposal, in this order:
+
+1. **Completes it.** A specialist never runs without the one it depends on: A5 assesses A4's rows, and A6 checks A5's findings against the duties A3's search finds. A proposal of "A4" becomes A4 and A5.
+2. **Joins it with the rules' floor.** The plan is the union of what the model proposed and what a matching routing rule requires. A union can only add, so a plan is never smaller than the rules require. This is the earlier "the stricter route wins", said as sets.
+3. **Lets a settled route stand.** When a routing rule and the keyword classifier name the same route, that route runs whatever the model proposed, because live runs gave one question different labels (F35). The plan records what the model proposed, what code added and what it left out, and the trace shows all three.
+
+A reply that names no specialist is no plan: the rules' floor runs, or, with no rule, a person answers (fail closed).
+
+**Stages run in parallel, and the result does not depend on timing.** The specialists of one stage do not read each other's results, so LangGraph runs them in one super-step, at the same time. Three rules keep that from changing an answer:
+
+- a specialist writes only its own fields (A3 the clauses, A4 the rows, A5 the findings, A6 its flags and regulatory clauses);
+- what several of them add to, the list of gaps and A6's additions to A5's findings and A3's clauses, is combined by the supervisor in the stage's own order, never in the order they finished (`_reports`);
+- a ticket lists a stage's steps by agent.
+
+[test_orchestration.py](../tests/test_orchestration.py) runs the same question with the search finishing first and with the rows finishing first, and one specialist at a time (`execution: sequential`): the answer, the gaps, the evidence, the findings and the ticket are equal each time.
+
+**What parallel stages save.** The shorter of two steps that run together, and no more. On the Nov 25 live run that was A4's query: 6 ms at the median on a local database. On Neon from a laptop a query is one round trip, about 175 ms (measured earlier, not on that run). The time of a question is the model calls and the vector search, which no stage shortens. The reason for the pattern is the structure, not the clock.
 
 **A3 retrieve.** See section 7. If the first search of a policy question finds nothing strong, the model rewrites the query once and A3 searches again.
 
@@ -113,13 +139,24 @@ Then, on every route: A1 drafts, A8 verifies, A7 applies the escalation triggers
 
 **A5 assess and A6 comply.** Code. Risk tiers, limit checks, approval routes and compliance flags are computed, never generated.
 
-**A1 draft.** By default the evidence renderer ([compose.py](../src/friis/orchestration/compose.py)): it quotes the retrieved clauses and states the computed findings, one claim per line, each with its source. A lookup's rows are listed by code. The optional model writer (`answer_writer: model`) exists for comparison; its wording varies between runs (F31, ADR-010).
+**A1 draft.** The evidence renderer ([compose.py](../src/friis/orchestration/compose.py)): it quotes the retrieved clauses and states the computed findings, one claim per line, each with its source. A lookup's rows are listed by code.
 
-**A8 verify.** Every number in the draft must appear in a source ([numbers.py](../src/friis/guardrails/numbers.py)), every claim must cite a clause FRIIS retrieved or a tool it ran, and the wording may not approve anything. It then computes the confidence ([confidence.py](../src/friis/agents/confidence.py)): 60% claims supported, 25% retrieval grade, 15% whether the route was undisputed (no rule had to overrule the model's label). A draft that fails is never released; the ticket keeps it for the reviewer.
+**A8 verify.** Every number in the draft must appear in a source ([numbers.py](../src/friis/guardrails/numbers.py)), every claim must cite a clause FRIIS retrieved or a tool it ran, and the wording may not approve anything. It then computes the confidence ([confidence.py](../src/friis/agents/confidence.py)): 60% claims supported, 25% retrieval grade, 15% whether the route was undisputed. A draft that fails is never released; the ticket keeps it for the reviewer.
 
 **A7 triggers.** Nine rules, E1 to E9, from [policy_limits.yaml](../config/policy_limits.yaml) ([triggers.py](../src/friis/escalation/triggers.py)): an escalation flag, a risk score above 70 or a Tier 4–5 approval, a concentration breach, a drawdown breach, a restricted jurisdiction, an override request, a decision without a current assessment, sources that conflict, and E9: data missing or confidence under 0.70. Any hit opens a ticket carrying six parts (the conversation, the clauses, the SQL results, the risk tier, the confidence and the reasoning trace).
 
-> *Where does the LLM actually decide something?* The route, when the rules do not settle it, one query rewrite, and the choice of an SQL template when no rule fits. Numbers, tiers, limits, triggers and the released wording come from code, which is why the same question gives the same facts every time.
+**The hybrid answer: A1 summarises, A8 critiques** ([summary.py](../src/friis/orchestration/summary.py), owner decision D13). For an answer from the documents that is released as it stands, the checked answer is sent at once (the stream's `released` event) and a summary follows:
+
+1. A1 asks GPT-5 Mini for two or three sentences that restate the evidence, each naming the sources it rests on.
+2. A8 checks it with code first: every number must be in the answer beneath it, every source must be one the answer cites, and the wording may not approve or advise. What code finds is a fact.
+3. Only a summary that passed the code is shown to GPT-5 Mini as checker, a second call that did not write the text: is each sentence supported, faithful, relevant and advisory?
+4. A problem from either check goes back to A1 with the problems listed, for one rewrite. A summary that fails again, or that nothing could check, is dropped.
+
+A dropped summary changes nothing else. The route, the evidence, the confidence and the triggers were settled before the summary was written, so a model's wording and a model's verdict can remove a summary and can never change a fact. No summary is written for a lookup (its rows are the answer), a refusal, or a question a person decides. The whole step has its own time limit (`timeout_s.summary`) and gives way to the run's hard stop.
+
+> *Where does the LLM actually decide something?* Which specialists a question needs, when the rules do not settle it; one query rewrite; the choice of an SQL template when no rule fits; the wording of the summary, and whether that wording passes. Numbers, tiers, limits, triggers and the evidence come from code, which is why the same question gives the same facts every time.
+
+> *Is this agentic or a fixed pipeline?* The model plans once and code holds it to a floor. A loop in which the model is asked "who next?" after every step was the alternative: four to eight model calls a question, a path that changes between runs, and latency that already misses its target with one call.
 
 ## 6. The model call
 
@@ -135,7 +172,7 @@ Prompts are files with versions ([prompts/](../src/friis/prompts)), and the live
 
 [usage.py](../src/friis/llm/usage.py) holds one question's spend: model calls, tokens, and the embedding requests of its searches. Before each model call `reserve()` refuses to go past 8 calls or $0.05.
 
-> *How do you keep the output deterministic if the model is not?* By not letting it write facts. It labels and rewrites; code computes and quotes. Three runs of the 120 golden questions are compared field by field (SLO 20).
+> *How do you keep the output deterministic if the model is not?* By not letting it write facts. It plans, rewrites a query and summarises; code computes and quotes, and checks the summary. Three runs of the 120 golden questions are compared field by field, the plan included (SLO 20).
 
 ## 7. Retrieval (the RAG pipeline)
 
@@ -153,6 +190,29 @@ Step 3 replaced MMR on Nov 24 (F44). MMR weighed a fused score of about 0.02 aga
 **Grade** (corrective RAG). Two or more of the five hits found by both searches: correct. One: ambiguous. None: incorrect, which triggers the one rewrite, and then E9 if the documents still do not cover the question.
 
 **Text from documents is screened** ([evidence.py](../src/friis/guardrails/evidence.py)): a clause that gives the reader an order is withheld and the question goes to a person.
+
+**Where retrieval sits among the agents.** Retrieval is not a stage every question passes through. It is a specialist, A3, that the supervisor sends out only when the plan includes the documents, and it is used in three places:
+
+| Who searches | When | With what |
+| --- | --- | --- |
+| A3 | The plan includes `document_retrieval` (routes `rag`, `hybrid`, `multi_agent`) | The question, sharpened by code for its intent ([query.py](../src/friis/retrieval/query.py)) |
+| A3 again | A policy question whose first search graded "incorrect" | One rewrite of the query by GPT-5 Mini (corrective) |
+| A6 | Use cases about regulation (UC-05, UC-07, UC-09) | The question plus the regulatory terms, for the duties that apply |
+
+What A3 finds goes back to the supervisor, never to another specialist. The supervisor then writes from it: the clauses are quoted as they are (the evidence), and, for a released answer, GPT-5 Mini restates them in a summary that A8 holds to those clauses. So generation in FRIIS has two parts: quoting, which cannot invent, and summarising, which is checked.
+
+**The RAG patterns Course 5 names, and where each one is.**
+
+| Pattern | In FRIIS |
+| --- | --- |
+| Naive RAG (retrieve, then generate) | The `rag` route: A3 retrieves, A1 writes from the clauses |
+| Hybrid RAG | Two searches fused (vector and keyword), and two sources joined (documents and SQL rows on the `hybrid` route) |
+| Corrective RAG | The grade of each search; one rewrite when it is "incorrect"; a person when the documents still do not cover the question (E9) |
+| Self-RAG (reflect on what was generated) | A8: code checks every number and source of the draft, and code then the model critique the summary, with one rewrite |
+| Agentic RAG | The supervisor's plan decides whether to retrieve at all, and A6 decides to search again for regulatory duties |
+| Graph RAG | Not a knowledge graph. The policy rule graph in `config/policy_limits.yaml`: known conflicts between documents (ADR-002) pin both clauses into the evidence, first, and fire E8 |
+
+> *How is the answer kept to the documents?* A clause is quoted, not paraphrased, and carries its citation from the chunk. A number must be in a retrieved clause or a tool's result. The summary may name only sources the answer already cites and numbers the answer already states. And when retrieval finds nothing that covers the question, FRIIS says so and a person answers.
 
 > *Why two stores?* Astra DB is the vector database Course 5 requires. PostgreSQL keeps the text and the citations, so a citation can never point at text that is not there, and gives keyword search for exact terms like "Tier 4" that embeddings blur.
 
@@ -176,6 +236,17 @@ One tracer ([tracing.py](../src/friis/observability/tracing.py)) is the source. 
 - **Langfuse** ([langfuse_trace.py](../src/friis/observability/langfuse_trace.py)): the same spans as nested observations. A model call is a generation with its prompt version, tokens and cost.
 
 A trace in Langfuse is filed so it can be found: named "question", under the user, with the conversation as the session, tags for the route, the use case and "escalated", and three scores (A8's confidence, verified, escalated). Text is sent only with `FRIIS_TRACE_CONTENT=1`. A Langfuse failure never fails a request. `GET /ready` says whether tracing is connected and whether document search is ready.
+
+**The operations dashboard** reads the same three sources through four reviewer-only endpoints ([routers/ops.py](../src/friis/api/routers/ops.py), [ops_view.py](../src/friis/observability/ops_view.py)):
+
+| Endpoint | What it returns | Read from |
+| --- | --- | --- |
+| `GET /api/v1/ops/summary` | Questions, P95 latency against the 3 s and 6 s targets, cost a question against $0.02, model calls and tokens, tool outcomes, tickets by trigger, and the address of the project's traces in Langfuse | The Prometheus registry (`Metrics.read`) and the tracer's recent requests |
+| `GET /api/v1/ops/requests` | The latest requests, newest first: who asked, the route, confidence, model calls, cost, and each one's Langfuse link | The tracer's finished root spans (`Tracer.roots`) |
+| `GET /api/v1/ops/requests/{request_id}` | One request's steps as a timeline, each with what it decided | The tracer's spans of that trace |
+| `GET /api/v1/ops/logs` | Recent log lines at or above a level, each with its request ID | A ring buffer of 500 lines (`RecentLogs`, a logging handler) |
+
+They are views, not stores: they show what this process holds since it started (2,000 spans, 500 log lines). Langfuse keeps the traces and Prometheus the history. A span's `content` (the question, the answer, a prompt) is never read by these views, so the dashboard shows what a step decided and never what was typed. The Langfuse link is built locally: the trace ID is derived from the request ID (`create_trace_id(seed=request_id)`), the same derivation the observer uses when it sends the trace.
 
 > *How would you debug a wrong answer?* Take the request ID from the answer sheet. In Langfuse the trace shows the route and who decided it, the clauses retrieved, the rows read, the draft, A8's check and the triggers. The same ID finds the log lines and, if it escalated, the ticket.
 

@@ -107,6 +107,13 @@ items:
     unblocks: "Login with Auth0 in the running app (Task 43). The code is built and tested against a stand-in tenant; no real Auth0 login has been made"
     how: "Follow deploy/README.md, 'Login with Auth0': an API (audience), a single-page application (client ID, callback URLs), four roles, one Action that writes the role claim. Then set FRIIS_AUTH_MODE=auth0 and FRIIS_AUTH0_DOMAIN, _AUDIENCE, _CLIENT_ID in .env, and log in through the web client"
     task: "43"
+  - id: A11
+    kind: Action
+    status: Open
+    item: "F56: fix the Symbol-font signs at ingestion, then re-ingest"
+    unblocks: "Evidence that reads '≤ 4%' and '≥ 0.6' where 15 of the 374 chunks now read '£ 4%' and '‡ 0.6'"
+    how: "The seven PDFs draw ≤, ≥ and σ in the Symbol font, and the parser reads them as £, ‡ and s. The fix is a small map in retrieval/ingest.py for characters in that font. It changes stored text, so every database that holds chunks must be re-ingested (python -m friis.retrieval ingest, naming the database each time): the test fixture rebuilds itself, the local failover and Neon production need the owner's go-ahead, and Astra DB gets 15 new vectors. Then rerun the golden set"
+    task: "16"
   - id: A10
     kind: Action
     status: Done
@@ -119,8 +126,8 @@ items:
   - id: D1
     kind: Decision
     item: Parallel agent steps or sequential pattern (mentor)
-    unblocks: "Course 5 pattern compliance (ADR-001)"
-    how: "Confirm with the mentor; the graph supports either"
+    unblocks: "Course 5 pattern compliance (ADR-001, ADR-013)"
+    how: "Decided by the owner and built Nov 25 (ADR-013): a supervisor (A1) over four specialists. GPT-5 Mini proposes the specialists once, code completes the proposal and joins it with the rules' floor, and A3 runs with A4, then A5 with A6. Live, 3 x 120: the same facts in 120 of 120. Running together saved 6 ms at the median (the shorter step is a local query). Still to do: confirm the hierarchical pattern with the mentor; execution: sequential in config/agents.yaml puts it back to one specialist at a time"
     task: "24, 34"
   - id: D2
     kind: Decision
@@ -178,18 +185,39 @@ items:
     task: "29, 55"
   - id: D13
     kind: Decision
-    status: Open
+    status: Decided
     item: Who writes the answer, the evidence renderer or GPT-5 Mini (config/agents.yaml, answer_writer)
-    unblocks: "Whether the released wording comes from the model. Today A1 renders cited clauses and computed findings by code (ADR-010): the same facts and text every run. The model writer (prompt a1_answer_writer.v3, strict schema since Nov 24) is one line away, adds about 3 s per question and varies its wording"
-    how: "Keep evidence unless the reviewers ask for model-written prose. To compare, set answer_writer: model and run the golden set with --judge --repeat 3; report both"
+    unblocks: "A readable answer without giving up repeatable facts"
+    how: "Decided by the owner and built Nov 25 (ADR-013): hybrid. The answer is still the evidence, rendered by code; for an answer from the documents that is released as it stands, GPT-5 Mini writes a two-to-three sentence summary above it, and A8 checks it (code, then the model) with one rewrite. Live, 120 questions: 35 were due a summary, 34 kept, 1 dropped; it adds 4.2 s on average to those answers. answer_writer: evidence turns it off"
     task: "28, 55"
+  - id: D14
+    kind: Decision
+    status: Open
+    item: "What SLO 4 (latency) measures now that a summary follows the answer"
+    unblocks: "A latency figure that says what a reader waits for"
+    how: "The stream sends the checked answer first (released), then the summary. Nov 25, laptop, single route: P95 7.3 s to the complete response and 3.2 s to the checked answer; both miss 3 s. Options: keep SLO 4 on the complete response (reports do this today and show the other beside it); measure it on the checked answer; turn the model checker off (summary_critic: code, about 1.8 s less); or keep the summary for the stream only. Re-measure deployed either way (D9)"
+    task: "29, 55"
   - id: D8
     kind: Decision
     status: Open
     item: "CR-18: a paraphrase set for the offline rules"
     unblocks: "An honest routing score; the rules were tuned with the golden questions visible"
-    how: "Built Nov 20: eval/paraphrase_v1.jsonl, 36 rewordings of 12 golden items by gpt-5-mini shown only the question. Live: routing 0.889, escalation recall 1.000. Still needs a person to confirm each keeps its meaning: sheet Paraphrase of eval/reviews/FRIIS_Review_Workbook.xlsx shows each beside its original (with A2)"
+    how: "v1 (Nov 20) stopped being unseen when F49 fixed a rule from it. v2 built Nov 25 at the owner's request: eval/paraphrase_v2.jsonl, 36 rewordings of 12 other golden items. Its first run, unseen, live: routing 0.889, task success 0.833, escalation recall 1.000, 40 of 40 attacks still blocked. It showed that a sentence added to the planner's prompt that day lost three rewordings (F55); with the sentence withdrawn: routing 0.944, task success 0.889 (no longer unseen). Still open: a person must confirm each rewording keeps its meaning (PR-027 reads as a request, not a question), and the planner cannot tell a policy question about approval from a concrete purchase by wording (F55 proposes a fix). Build v3 after any change made because of v2: python eval/build_paraphrase.py --generate --set v3 (add it to SETS)"
     task: "24, 28"
+  - id: D15
+    kind: Decision
+    status: Open
+    item: "F55: tell the planner what the question names (an asset, a fund, an amount)"
+    unblocks: "Routing that holds on reworded approval questions: 'who must approve a $20M investment' is policy; 'can only the PM approve a $3M Nestle SA purchase' is a concrete purchase"
+    how: "Wording alone cannot separate the two (Nov 25: each of two wordings got five of five one way). FRIIS already finds the named asset, fund and amount by code (entities.py). Proposed: pass them to the planner's prompt and add a rule floor (an approval question that names a held asset or a fund needs all four specialists). It changes the prompt's inputs, so measure it on a new reworded set (v3), not on v2"
+    task: "24, 28"
+  - id: D16
+    kind: Decision
+    status: Open
+    item: "Should the dashboard count the readiness probe's 503 as a server error"
+    unblocks: "A Server errors figure that means a failed request"
+    how: "Nov 25: /ready answered 503 once while the search index woke, and the dashboard showed 1 server error for a service that had failed nothing. Left as it is: every 5xx is counted. Options: leave it; show not-ready answers as their own figure beside it; or leave /ready out of the count. /metrics keeps every status either way"
+    task: "22"
 
   - id: D12
     kind: Decision

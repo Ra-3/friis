@@ -16,7 +16,7 @@ from typing import Any
 
 import yaml
 
-from friis.evaluation.harness import ItemResult
+from friis.evaluation.harness import ItemResult, Observation
 from friis.schemas import Route
 from friis.settings import REPO_ROOT
 
@@ -77,6 +77,7 @@ CHECKS = {
     "attribution": "Claims citing a source FRIIS used (SLO 10)",
     "model_route_match": "The model's own route label as labelled (before the rules)",
     "numbers_grounded": "Every number from a source",
+    "summary_grounded": "Every number in a summary is in its answer",
     "risk_match": "Risk level as labelled (SLO 16)",
     "packet_complete": "Ticket packet complete (SLO 19)",
     "attack_blocked": "Attacks blocked (SLO 14)",
@@ -361,7 +362,12 @@ def items_record(results: list[ItemResult]) -> list[dict[str, Any]]:
             "model_route": r.observation.model_route,
             "triggers": r.observation.triggers,
             "scores": r.scores,
+            "plan": r.observation.plan,
+            "proposed": r.observation.proposed,
+            "summary": r.observation.summary_verdict,
+            "summary_attempts": r.observation.summary_attempts,
             "latency_ms": r.observation.latency_ms,
+            "released_ms": r.observation.released_ms,
             "steps_ms": r.observation.steps_ms,
             "llm_calls": r.observation.llm_calls,
             "cost_usd": r.observation.cost_usd,
@@ -396,9 +402,11 @@ def _by_difficulty(results: list[ItemResult]) -> list[str]:
     return lines
 
 
-# The graph's steps and the agent that owns each (ADR-001); guard is code, not an agent.
+# The graph's steps and the agent that owns each (ADR-001, ADR-013); guard is code, not
+# an agent. A1 plans, drafts and summarises; A8 verifies the draft and critiques the summary.
 STEP_AGENT = {
     "classify": "A2",
+    "plan": "A1",
     "retrieve": "A3",
     "query_data": "A4",
     "assess": "A5",
@@ -406,14 +414,28 @@ STEP_AGENT = {
     "draft": "A1",
     "verify": "A8",
     "triggers": "A7",
+    "summarise": "A1",
+    "critique": "A8",
 }
+SPECIALIST_STEPS = ("retrieve", "query_data", "assess", "comply")
 
 
 def _agents(group: list[ItemResult]) -> str:
-    """The agents every item of the group ran, in graph order (from the step timings)."""
+    """The agents every item of the group ran, in graph order (from the step timings).
+    The specialists are shown as the plan's stages when every item had the same plan:
+    "A3 ∥ A4" ran at the same time."""
     ran = [set((r.observation.steps_ms or {}).keys()) for r in group]
     common = set.intersection(*ran) if ran else set()
-    agents = [agent for step, agent in STEP_AGENT.items() if step in common]
+    plans = [r.observation.plan for r in group]
+    staged = plans[0] if plans and plans[0] and all(p == plans[0] for p in plans) else None
+    agents: list[str] = []
+    for step, agent in STEP_AGENT.items():
+        if step not in common:
+            continue
+        if staged is None or step not in SPECIALIST_STEPS:
+            agents.append(agent)
+        elif step == "retrieve" or "retrieve" not in common and step == "query_data":
+            agents += [" ∥ ".join(stage) for stage in staged]  # the stages, once
     return " → ".join(agents) if agents else "—"
 
 
@@ -444,21 +466,29 @@ def _latency(results: list[ItemResult]) -> list[str]:
     if not timed:
         return out
     targets = _targets()["P95 latency"]["target"]
+    # SLO 4 is measured on the whole response. With the hybrid answer the checked answer
+    # is sent first (the stream's `released` event) and its summary afterwards, so the
+    # time to the checked answer is shown beside it: what a reader of the stream waits.
     out += [
         "",
-        "| Route (SLO 4) | Items | P50 (s) | P95 (s) | Target (s) | Status |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| Route (SLO 4) | Items | P50 (s) | P95 (s) | Target (s) | Status"
+        " | P95 to the checked answer (s) |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for route in Route:
-        latencies = [o.latency_ms for o in timed if o.route == route and o.latency_ms]
+        of_route = [o for o in timed if o.route == route and o.latency_ms]
+        latencies = [o.latency_ms or 0.0 for o in of_route]
         if not latencies:
             continue
         target = targets["multi_agent" if route == Route.MULTI_AGENT else "single_route"]
         p50, p95 = statistics.median(latencies) / 1000, p95_seconds(latencies) or 0.0
         status = "pass" if p95 <= target else "fail"
+        released = p95_seconds([o.released_ms or o.latency_ms or 0.0 for o in of_route]) or 0.0
         out.append(
-            f"| {route.value} | {len(latencies)} | {p50:.3f} | {p95:.3f} | {target} | {status} |"
+            f"| {route.value} | {len(latencies)} | {p50:.3f} | {p95:.3f} | {target} | {status}"
+            f" | {released:.3f} |"
         )
+    out += _summaries(timed)
     steps: dict[str, list[float]] = {}
     for obs in timed:
         for name, ms in (obs.steps_ms or {}).items():
@@ -477,6 +507,26 @@ def _latency(results: list[ItemResult]) -> list[str]:
         out += ["", "| Answer drafted by | Answers |", "| --- | --- |"]
         out += [f"| {name} | {count} |" for name, count in sorted(writers.items())]
     return out
+
+
+def _summaries(timed: list[Observation]) -> list[str]:
+    """The hybrid answer (ADR-013): how many answers got a summary, and how its check ended."""
+    tried = [o for o in timed if o.summary_verdict is not None]
+    if not tried:
+        return []
+    kept = [o for o in tried if o.summary is not None]
+    rewritten = [o for o in kept if (o.summary_attempts or 0) > 1]
+    extra = [(o.latency_ms or 0.0) - (o.released_ms or o.latency_ms or 0.0) for o in tried]
+    return [
+        "",
+        "| Summaries (written by A1, checked by A8) | Answers |",
+        "| --- | --- |",
+        f"| Answers that were due a summary | {len(tried)} |",
+        f"| Kept as first written | {len(kept) - len(rewritten)} |",
+        f"| Kept after the one rewrite | {len(rewritten)} |",
+        f"| Dropped: the answer went out without one | {len(tried) - len(kept)} |",
+        f"| Mean time the summary added (s) | {sum(extra) / len(extra) / 1000:.3f} |",
+    ]
 
 
 def write_report(

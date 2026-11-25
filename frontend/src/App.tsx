@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { ApiProblem, type Api } from "./api/client";
+import { ApiProblem, LIST_LIMIT, type Api } from "./api/client";
 import type { Auth0Config, Role } from "./api/types";
 import { auth0Session, connectAuth0, type Auth0, type Session } from "./auth";
+import { Icon, type IconName } from "./components/Icon";
 import { Auth0SignIn, PasswordSignIn, type Issued } from "./components/SignIn";
-import { isRole, ROLES } from "./roles";
+import { isRole, REVIEWERS, ROLES } from "./roles";
 import { recall, remember } from "./storage";
+import { THEME_CHOICES, type ThemeChoice, useTheme } from "./theme";
 import { useHashRoute, type View } from "./useHashRoute";
 import { AskView } from "./views/AskView";
+import { OperationsView } from "./views/OperationsView";
 import { QueueView } from "./views/QueueView";
 import { StatusView } from "./views/StatusView";
 
-const NAVIGATION: { view: View; label: string }[] = [
-  { view: "ask", label: "Ask" },
-  { view: "queue", label: "Sign-off queue" },
-  { view: "status", label: "Service status" },
+const NAVIGATION: { view: View; label: string; icon: IconName; reviewers?: boolean }[] = [
+  { view: "ask", label: "Ask", icon: "ask" },
+  { view: "queue", label: "Sign-off queue", icon: "queue", reviewers: true },
+  { view: "operations", label: "Operations", icon: "operations", reviewers: true },
+  { view: "status", label: "Service status", icon: "status" },
 ];
 const ROLE_KEY = "friis.role";
 const SESSION_KEY = "friis.session";
@@ -61,7 +65,9 @@ export function App({
   /** Reaches Auth0; a stand-in in tests. */
   connect?: (config: Auth0Config) => Promise<Auth0>;
 }) {
-  const view = useHashRoute();
+  const { view, query } = useHashRoute();
+  const [theme, setTheme] = useTheme();
+  const [waiting, setWaiting] = useState<number | null>(null); // tickets awaiting a decision
   const [stage, setStage] = useState<Stage>({ is: "loading" });
   const [role, setRole] = useState<Role>(() => {
     const kept = recall(ROLE_KEY);
@@ -170,11 +176,97 @@ export function App({
   }
   const session = stage.is === "in" ? stage.session : null;
   const asking: Role = session ? session.role : role;
+  const reviewer = REVIEWERS.has(asking);
+
+  return (
+    <Shell
+      api={api}
+      apiUrl={apiUrl}
+      view={view}
+      request={query.get("request")}
+      asking={asking}
+      reviewer={reviewer}
+      waiting={waiting}
+      onWaiting={setWaiting}
+      theme={theme}
+      onTheme={setTheme}
+    >
+      {session ? (
+        <div className="rail__who">
+          <p>
+            Signed in as <strong>{session.name}</strong>
+          </p>
+          <p className="rail__quiet">
+            {ROLES.find((option) => option.value === session.role)?.label ?? session.role}
+          </p>
+          <button type="button" className="rail__button" onClick={session.signOut}>
+            Sign out
+          </button>
+        </div>
+      ) : (
+        <div className="rail__who">
+          <label htmlFor="role">Your role</label>
+          <select id="role" value={role} onChange={(change) => chooseRole(change.target.value)}>
+            {ROLES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <p className="rail__quiet">Development mode: the role is chosen here, not signed in.</p>
+        </div>
+      )}
+    </Shell>
+  );
+}
+
+/** The frame around every view: the navigation rail, who is asking, and the theme. */
+function Shell({
+  api,
+  apiUrl,
+  view,
+  request,
+  asking,
+  reviewer,
+  waiting,
+  onWaiting,
+  theme,
+  onTheme,
+  children,
+}: {
+  api: Api;
+  apiUrl: string;
+  view: View;
+  request: string | null;
+  asking: Role;
+  reviewer: boolean;
+  waiting: number | null;
+  onWaiting: (count: number | null) => void;
+  theme: ThemeChoice;
+  onTheme: (choice: ThemeChoice) => void;
+  children: React.ReactNode;
+}) {
+  // How many tickets wait for a decision, beside the queue's name: asked when the
+  // caller is a reviewer, and again whenever they move between views.
+  useEffect(() => {
+    if (!reviewer) return;
+    let current = true;
+    api.listTickets(asking, "pending").then(
+      (found) => current && onWaiting(found.length),
+      () => current && onWaiting(null),
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, asking, reviewer, view, onWaiting]);
 
   return (
     <div className="shell">
       <header className="rail">
         <a className="rail__name" href="#/ask">
+          <span className="rail__mark" aria-hidden="true">
+            F
+          </span>
           FRIIS
         </a>
         <p className="rail__what">Finance risk and investment intelligence</p>
@@ -183,41 +275,45 @@ export function App({
             {NAVIGATION.map((item) => (
               <li key={item.view}>
                 <a href={`#/${item.view}`} aria-current={view === item.view ? "page" : undefined}>
-                  {item.label}
+                  <Icon name={item.icon} />
+                  <span>{item.label}</span>
+                  {item.view === "queue" && reviewer && waiting != null && waiting > 0 && (
+                    <span
+                      className="rail__count"
+                      aria-label={`${waiting >= LIST_LIMIT ? `${LIST_LIMIT} or more` : waiting} waiting`}
+                    >
+                      {waiting >= LIST_LIMIT ? `${LIST_LIMIT}+` : waiting}
+                    </span>
+                  )}
                 </a>
               </li>
             ))}
           </ul>
         </nav>
-        {session ? (
-          <div className="rail__role">
-            <p>
-              Signed in as <strong>{session.name}</strong>
-            </p>
-            <p className="quiet">
-              {ROLES.find((option) => option.value === session.role)?.label ?? session.role}
-            </p>
-            <button type="button" className="button button--plain" onClick={session.signOut}>
-              Sign out
-            </button>
+        <div className="rail__foot">
+          {children}
+          {/* The choice in force is the one marked: "System" follows the device. */}
+          <div className="rail__theme" role="radiogroup" aria-label="Theme">
+            {THEME_CHOICES.map((choice) => (
+              <button
+                key={choice.value}
+                type="button"
+                role="radio"
+                aria-checked={theme === choice.value}
+                onClick={() => onTheme(choice.value)}
+              >
+                {choice.label}
+              </button>
+            ))}
           </div>
-        ) : (
-          <div className="rail__role">
-            <label htmlFor="role">Your role</label>
-            <select id="role" value={role} onChange={(change) => chooseRole(change.target.value)}>
-              {ROLES.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-            <p className="quiet">Development mode: the role is chosen here, not signed in.</p>
-          </div>
-        )}
+        </div>
       </header>
       <main>
         {view === "ask" && <AskView api={api} role={asking} />}
         {view === "queue" && <QueueView api={api} role={asking} />}
+        {view === "operations" && (
+          <OperationsView api={api} role={asking} apiUrl={apiUrl} openRequest={request} />
+        )}
         {view === "status" && <StatusView api={api} apiUrl={apiUrl} />}
       </main>
     </div>

@@ -65,11 +65,18 @@ Filer = Callable[[Any, dict[str, Any]], AbstractContextManager[None]]
 
 class LangfuseObserver:
     def __init__(
-        self, client: Any, capture_content: bool = False, filed: Filer | None = None
+        self,
+        client: Any,
+        capture_content: bool = False,
+        filed: Filer | None = None,
+        traces_url: str | None = None,
     ) -> None:
         self._client = client
         self.capture_content = capture_content
         self._filed = filed
+        # "https://cloud.langfuse.com/project/<id>/traces/": a trace's page is this
+        # address followed by its ID. Learned once, at startup.
+        self.traces_url = traces_url
         self._open: dict[str, Any] = {}  # span ID -> its Langfuse observation, until it ends
         self._roots: dict[str, Span] = {}  # trace ID -> its root span, until that ends
         self._warned = False
@@ -144,6 +151,12 @@ class LangfuseObserver:
         if self._filed is None or not labels:
             return nullcontext()
         return self._filed(observation, labels)
+
+    def trace_url(self, request_id: str) -> str | None:
+        """Where this request's trace is in Langfuse: the dashboard links to it."""
+        if not self.traces_url:
+            return None
+        return f"{self.traces_url}{self._client.create_trace_id(seed=request_id)}"
 
     def score(self, request_id: str, scores: dict[str, float | None]) -> None:
         """Grade a finished trace from outside it: an evaluation's checks of an answer."""
@@ -246,4 +259,19 @@ def observer_from_environment(
         found["LANGFUSE_BASE_URL"],
         " with question, prompt and answer text" if content else "",
     )
-    return LangfuseObserver(client, capture_content=content, filed=file_with_sdk)
+    return LangfuseObserver(
+        client, capture_content=content, filed=file_with_sdk, traces_url=_traces_url(client)
+    )
+
+
+NO_TRACE = "0" * 32
+
+
+def _traces_url(client: Any) -> str | None:
+    """The address of the project's traces. The SDK asks Langfuse for the project once
+    (here, at startup) and builds a trace's address from it; a link is then made locally."""
+    try:
+        probe = client.get_trace_url(trace_id=NO_TRACE)
+    except Exception:  # no link is not a reason to run without tracing
+        return None
+    return str(probe).removesuffix(NO_TRACE) if probe else None

@@ -1,11 +1,15 @@
 """Design rule: every LLM call has a versioned prompt that fits its agent's budget."""
 
+import json
 import re
 
 import pytest
 
 from friis.agents.budgets import load_budgets
+from friis.orchestration.graph import INTENT_ROUTE
+from friis.orchestration.plan import SPECIALISTS, complete, route_of
 from friis.prompts import load_prompts
+from friis.schemas import Route
 
 DATA_VARIABLES = {
     "question",
@@ -15,6 +19,8 @@ DATA_VARIABLES = {
     "clauses",
     "templates",
     "code_checks",
+    "summary",
+    "critique",
 }
 
 
@@ -42,10 +48,27 @@ def test_untrusted_text_is_fenced_in_tags():
             assert re.search(rf"<(\w+)>\s*\{{{var}\}}\s*</\1>", p.user_template), (p.key, var)
 
 
-def test_classifier_examples_cover_every_route():
-    examples = load_prompts()["a2_intent_classifier"].examples
-    routes = {re.search(r'"route": "(\w+)"', e.output).group(1) for e in examples}
-    assert routes == {"rag", "sql", "hybrid", "multi_agent", "escalation"}
+def test_the_planners_examples_cover_every_plan_and_every_intent():
+    """One worked example for each intent, and between them every set of specialists
+    the supervisor can run: each route, and an action request, which has none."""
+    replies = [json.loads(e.output) for e in load_prompts()["a2_intent_classifier"].examples]
+    routes = {
+        Route.ESCALATION
+        if r["intent"] == "action_request"
+        else route_of(complete(r["specialists"]))
+        for r in replies
+    }
+    assert routes == {Route.RAG, Route.SQL, Route.HYBRID, Route.MULTI_AGENT, Route.ESCALATION}
+    assert {r["intent"] for r in replies} == set(INTENT_ROUTE)
+    # An example names its whole plan: the model is shown nothing code would have to add.
+    assert all(set(r["specialists"]) == complete(r["specialists"]) for r in replies)
+
+
+def test_the_planners_schema_lists_exactly_the_specialists_and_intents_the_graph_knows():
+    schema = load_prompts()["a2_intent_classifier"].json_schema
+    assert schema is not None
+    assert schema["properties"]["specialists"]["items"]["enum"] == list(SPECIALISTS)
+    assert set(schema["properties"]["intent"]["enum"]) == set(INTENT_ROUTE)
 
 
 def test_render_requires_exactly_the_declared_variables():

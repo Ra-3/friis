@@ -13,7 +13,10 @@ from fastapi.testclient import TestClient
 from friis.api import examples
 from friis.api.app import create_app, openapi_document
 from friis.guardrails.numbers import ungrounded_numbers
-from friis.schemas import EscalationTicket, ProblemDetail, QueryResponse
+from friis.observability.ops_view import LogLine, OpsSummary, RequestRow, RequestTrace
+from friis.orchestration.compose import Claim, Draft
+from friis.orchestration.summary import summary_problems
+from friis.schemas import EscalationTicket, ProblemDetail, QueryResponse, Summary
 from friis.tools.approval_route import approval_route
 from friis.tools.limit_check import Holding, limit_check
 from friis.tools.risk_tier import risk_tier
@@ -81,6 +84,10 @@ def test_role_is_one_security_scheme_not_a_header_on_each_route():
         f"POST {V1}/queries/stream",
         f"GET {V1}/threads/{{thread_id}}",
         f"GET {V1}/ops/stream",
+        f"GET {V1}/ops/summary",
+        f"GET {V1}/ops/requests",
+        f"GET {V1}/ops/requests/{{request_id}}",
+        f"GET {V1}/ops/logs",
         f"GET {V1}/escalations",
         f"GET {V1}/escalations/{{ticket_id}}",
         f"POST {V1}/escalations/{{ticket_id}}/decision",
@@ -134,8 +141,27 @@ def test_response_examples_fit_their_schemas():
     ProblemDetail.model_validate(examples.VALIDATION_PROBLEM)
     ProblemDetail.model_validate(examples.SERVER_PROBLEM)
     QueryResponse.model_validate(examples.CITED_ANSWER_TARGET)
+    QueryResponse.model_validate(examples.SUMMARISED_ANSWER)
     EscalationTicket.model_validate(examples.PENDING_TICKET)
     EscalationTicket.model_validate(examples.DECIDED_TICKET)
+    OpsSummary.model_validate(examples.OPS_SUMMARY)
+    RequestRow.model_validate(examples.OPS_REQUEST)
+    RequestTrace.model_validate(examples.OPS_TRACE)
+    LogLine.model_validate(examples.OPS_LOG)
+
+
+def test_the_summary_example_passes_the_checks_a8_runs_on_a_summary():
+    """The example shows what the API can return: its summary cites only what the answer
+    cites and states no number the answer does not."""
+    example = examples.SUMMARISED_ANSWER
+    lines = examples.POLICY_ANSWER_LINES[:-1]
+    written = Draft(
+        example["answer"],
+        [Claim(line, [line.split(" (")[0]]) for line in lines],
+        "evidence-renderer-v2",
+    )
+    summary = Summary.model_validate(example["summary"])
+    assert summary_problems(summary, written, "What is the maximum drawdown?") == []
 
 
 def test_target_answer_uses_only_numbers_from_limit_check():

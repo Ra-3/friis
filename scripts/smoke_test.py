@@ -101,6 +101,17 @@ def _is_caller(response: httpx.Response, _: Context) -> str | None:
     return None if ok else f"expected the role sent and no user, got {body}"
 
 
+def _has_request(response: httpx.Response, _: Context) -> str | None:
+    rows = response.json()
+    ok = rows and all(row["request_id"] == "smoke-test" and row["route"] for row in rows)
+    return None if ok else f"expected this run's requests, got {rows[:1]}"
+
+
+def _has_steps(response: httpx.Response, _: Context) -> str | None:
+    names = [step["name"] for step in response.json()["steps"]]
+    return None if "http" in names else f"no request step among {names[:5]}"
+
+
 def _has_turns(response: httpx.Response, _: Context) -> str | None:
     speakers = [t["speaker"] for t in response.json()["turns"]]
     return None if speakers[:2] == ["user", "assistant"] else f"turns were {speakers}"
@@ -215,6 +226,34 @@ CHECKS = [
         verify=_has_turns,
     ),
     Check("getMetrics", "GET", "/metrics", 200, verify=_text("friis_http_requests_total")),
+    # The operations dashboard's views (reviewers). Every call here carries the request
+    # ID "smoke-test", so that is the request whose steps are read back.
+    Check(
+        "getOperationsSummary",
+        "GET",
+        f"{V1}/ops/summary",
+        200,
+        role=REVIEWER,
+        verify=_json_has("requests", "single_route", "spend", "tool_calls", "window"),
+    ),
+    Check(
+        "listRecentRequests",
+        "GET",
+        f"{V1}/ops/requests",
+        200,
+        role=REVIEWER,
+        params={"limit": 5},
+        verify=_has_request,
+    ),
+    Check(
+        "getRequestTrace",
+        "GET",
+        f"{V1}/ops/requests/smoke-test",
+        200,
+        role=REVIEWER,
+        verify=_has_steps,
+    ),
+    Check("listRecentLogs", "GET", f"{V1}/ops/logs", 200, role=REVIEWER, params={"limit": 5}),
     # Login (Task 43): off in header mode, so a 501 that says so; JWT mode is tested in
     # tests/test_auth.py, which needs a users table.
     Check(

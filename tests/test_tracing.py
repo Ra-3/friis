@@ -102,6 +102,7 @@ def test_one_question_is_one_trace_found_by_its_request_id():
         "http",
         "graph.guard",
         "graph.classify",
+        "graph.plan",
         "graph.retrieve",
         "graph.draft",
         "graph.verify",

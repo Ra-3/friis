@@ -6,7 +6,14 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import type { EscalationTicket, QueryResponse } from "../api/types";
+import type {
+  EscalationTicket,
+  LogLine,
+  OpsSummary,
+  QueryResponse,
+  RequestRow,
+  RequestTrace,
+} from "../api/types";
 
 interface Operation {
   responses: Record<string, { content: Record<string, { examples: Record<string, { value: unknown }> }> }>;
@@ -26,9 +33,22 @@ function example<T>(path: string, method: string, name: string): T {
 export const failClosed = () => example<QueryResponse>("/api/v1/queries", "post", "failClosedToday");
 /** A cited answer that also escalated, because two policies disagree (E8). */
 export const citedAnswer = () => example<QueryResponse>("/api/v1/queries", "post", "citedAnswerTarget");
+/** A policy answer released as it stands: the evidence, and a checked summary above it. */
+export const summarisedAnswer = () => example<QueryResponse>("/api/v1/queries", "post", "summarisedAnswer");
 /** A pending ticket with its six-part context packet. */
 export const pendingTicket = () =>
   example<EscalationTicket>("/api/v1/escalations/{ticket_id}", "get", "pending");
+
+/** The dashboard's numbers after four questions, with Langfuse connected. */
+export const opsSummary = () =>
+  example<OpsSummary>("/api/v1/ops/summary", "get", "afterFourQuestions");
+/** The recent requests: one policy question, linked to its Langfuse trace. */
+export const opsRequests = () => example<RequestRow[]>("/api/v1/ops/requests", "get", "oneQuestion");
+/** That question's steps: the graph's nodes, a model call, a tool and an embedding. */
+export const opsTrace = () =>
+  example<RequestTrace>("/api/v1/ops/requests/{request_id}", "get", "policyQuestion");
+/** One warning in the log, with the request it belongs to. */
+export const opsLogs = () => example<LogLine[]>("/api/v1/ops/logs", "get", "oneWarning");
 
 /** A server-sent-event response body, split into the given chunks. */
 export function eventStream(chunks: string[]): Response {

@@ -23,3 +23,6 @@ frontend/dist/
 
 # Evaluation: cached observations (reports in eval/reports/ are committed evidence).
 eval/.cache/
+
+# Screenshots and snapshots the Playwright MCP server saves while debugging the web client.
+.playwright-mcp/

@@ -14,6 +14,12 @@ const VERDICTS: Record<string, string> = {
   escalate: "the draft did not pass, so it is not released",
 };
 
+const CRITIQUES: Record<string, string> = {
+  pass: "passed its check",
+  revise: "sent back to be rewritten once",
+  dropped: "dropped: the answer goes out without one",
+};
+
 const DECIDED_BY: Record<string, string> = {
   rule: "a routing rule decided",
   model: "the language model decided",
@@ -26,11 +32,14 @@ export function actor(event: QueryEvent): string {
   switch (event.type) {
     case "routed":
       return event.route === "refused" ? "Guard" : "A2";
+    case "planned":
+    case "drafted":
+    case "summarised":
+      return "A1";
     case "evidence":
       return event.agent;
-    case "drafted":
-      return "A1";
     case "verified":
+    case "critiqued":
       return "A8";
     case "escalated":
       return "A7";
@@ -48,6 +57,10 @@ export function describe(event: QueryEvent): string {
       return event.route === "refused"
         ? "Refused before any agent ran"
         : `Reading: ${ROUTE_LABELS[event.route].toLowerCase()}`;
+    case "planned":
+      return event.stages.length === 0
+        ? "Plan: no specialist is needed"
+        : `Plan: ${event.stages.map((stage) => stage.join(" with ")).join(", then ")}`;
     case "evidence":
       return `${event.items} ${FOUND[event.agent] ?? "items found"}`;
     case "drafted":
@@ -56,6 +69,12 @@ export function describe(event: QueryEvent): string {
       return `Checked: ${VERDICTS[event.verdict] ?? event.verdict}`;
     case "escalated":
       return `Sent to ${event.assigned_to}`;
+    case "released":
+      return "The checked answer was sent; a summary follows";
+    case "summarised":
+      return event.attempt > 1 ? "Summary rewritten" : "Summary written";
+    case "critiqued":
+      return `Summary ${CRITIQUES[event.verdict]}`;
     case "answered":
       return "Reply ready";
     case "failed":
@@ -66,6 +85,13 @@ export function describe(event: QueryEvent): string {
 /** What a step adds beyond its one line: who chose the route, which triggers fired. */
 function detail(event: QueryEvent): string | null {
   if (event.type === "routed") return DECIDED_BY[event.decided_by] ?? null;
+  if (event.type === "planned" && event.proposed) {
+    return event.proposed.length > 0 ? `GPT-5 Mini proposed ${event.proposed.join(", ")}` : "GPT-5 Mini proposed none";
+  }
+  if (event.type === "critiqued") {
+    const by = event.checked_by === "model" ? "code, then GPT-5 Mini" : "code";
+    return event.problems > 0 ? `${by}; ${event.problems} problem${event.problems === 1 ? "" : "s"}` : by;
+  }
   if (event.type === "verified") return `confidence ${event.confidence.toFixed(2)}`;
   if (event.type === "escalated") return event.triggers.join(", ");
   return null;

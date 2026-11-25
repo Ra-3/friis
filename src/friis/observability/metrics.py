@@ -117,6 +117,16 @@ class Metrics:
             self.embedding_tokens.labels(model).inc(attrs["usage_details"]["input"])
             self.embedding_cost.labels(model).inc(attrs["cost_details"]["total"])
 
+    def read(self, name: str) -> list[tuple[dict[str, str], float]]:
+        """A counter's or gauge's current values, one per label set: the numbers /metrics
+        shows, for the operations dashboard (`friis_tool_calls_total`, …)."""
+        return [
+            (sample.labels, sample.value)
+            for family in self.registry.collect()
+            for sample in family.samples
+            if sample.name == name
+        ]
+
     def render(self) -> tuple[bytes, str]:
         """The Prometheus text exposition and its content type."""
         return generate_latest(self.registry), CONTENT_TYPE_LATEST

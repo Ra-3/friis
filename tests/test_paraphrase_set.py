@@ -48,6 +48,37 @@ def test_each_paraphrase_rewords_its_question_and_keeps_its_labels():
 
 
 def test_the_rewording_model_was_never_shown_the_rules():
-    generated = json.loads((REPO_ROOT / "eval/paraphrase_v1.generated.json").read_text())
-    shown = generated["instructions"].lower()
-    assert not any(word in shown for word in ("route", "rule", "escalat", "trigger", "label"))
+    for version in ("v1", "v2"):
+        path = REPO_ROOT / f"eval/paraphrase_{version}.generated.json"
+        shown = json.loads(path.read_text())["instructions"].lower()
+        assert not any(word in shown for word in ("route", "rule", "escalat", "trigger", "label"))
+
+
+# ---- The second set (Nov 25): the first stopped being unseen with F49 -------------------
+
+
+def test_the_second_set_is_what_the_builder_makes_from_its_own_recorded_generation():
+    builder = _builder()
+    golden = [json.loads(line) for line in (REPO_ROOT / "eval/golden_v1.jsonl").open()]
+    generated = json.loads((REPO_ROOT / "eval/paraphrase_v2.generated.json").read_text())
+    rows = builder.build(golden, generated, "v2")
+    expected = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows)
+    assert (REPO_ROOT / "eval/paraphrase_v2.jsonl").read_text() == expected
+
+
+def test_the_second_set_rewords_twelve_golden_items_the_first_did_not():
+    builder = _builder()
+    golden = [json.loads(line) for line in (REPO_ROOT / "eval/golden_v1.jsonl").open()]
+    first = {item["metadata"]["id"] for item in builder.chosen(golden, "v1")}
+    second = {item["metadata"]["id"] for item in builder.chosen(golden, "v2")}
+    assert len(first) == len(second) == 12 and not first & second
+
+    items = load_items(REPO_ROOT / "eval" / "paraphrase_v2.jsonl")
+    by_id = {i.metadata.id: i for i in load_items(REPO_ROOT / "eval" / "golden_v1.jsonl")}
+    assert len(items) == 36 and all(i.metadata.id.startswith("PR-") for i in items)
+    for item in items:
+        source = by_id[item.metadata.author.split("shown only ")[1].split("'")[0]]
+        assert source.metadata.id in second
+        assert item.expected_output == source.expected_output  # labels copied, not re-made
+        assert item.input.question.lower() != source.input.question.lower()  # reworded
+        assert item.metadata.split == "test" and item.metadata.reviewer is None

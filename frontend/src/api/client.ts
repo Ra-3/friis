@@ -3,12 +3,17 @@ import type {
   CallerInfo,
   DecisionRequest,
   EscalationTicket,
+  LogLine,
   LoginConfig,
+  OpsEvent,
+  OpsSummary,
   ProblemDetail,
   QueryEvent,
   QueryRequest,
   QueryResponse,
   ReadinessStatus,
+  RequestRow,
+  RequestTrace,
   Role,
   TokenResponse,
   TicketStatus,
@@ -38,6 +43,10 @@ export interface Asked {
 /** A login token, or where to get a fresh one (Auth0 renews it), or none. */
 export type TokenSource = string | (() => Promise<string>) | null;
 
+/** The most tickets one listing returns (the API's default `limit`). A list this long
+    may not be all of them, so the screens say "50+" and "the newest 50". */
+export const LIST_LIMIT = 50;
+
 export interface Api {
   /** Ask a question; `onEvent` hears each step, and the promise resolves with the answer. */
   ask(
@@ -54,6 +63,13 @@ export interface Api {
   triggers(): Promise<TriggerRule[]>;
   readiness(): Promise<ReadinessStatus>;
   version(): Promise<VersionInfo>;
+  /** The operations dashboard (reviewers): its numbers, the recent requests, one
+      request's steps, the recent log lines, and the live feed until `stop` fires. */
+  opsSummary(role: Role): Promise<OpsSummary>;
+  opsRequests(role: Role, limit?: number): Promise<RequestRow[]>;
+  opsTrace(role: Role, requestId: string): Promise<RequestTrace>;
+  opsLogs(role: Role, level?: "info" | "warning" | "error"): Promise<LogLine[]>;
+  opsStream(role: Role, onEvent: (event: OpsEvent) => void, stop: AbortSignal): Promise<void>;
   /** How this API expects a caller to log in: Auth0, its own JWT, or not at all. */
   loginConfig(): Promise<LoginConfig>;
   /** Who the API takes the caller to be, read from the token it was sent. */
@@ -98,7 +114,7 @@ export function createApi(baseUrl: string, fetcher: Fetch = fetch): Api {
     }
     // /ready answers 503 with its checks, which the status page shows.
     if (!response.ok && !(path === "/ready" && response.status === 503)) {
-      throw await problem(response);
+      throw await problem(response, root);
     }
     return response;
   }
@@ -151,6 +167,24 @@ export function createApi(baseUrl: string, fetcher: Fetch = fetch): Api {
     triggers: () => json("/api/v1/policy/escalation-triggers"),
     readiness: () => json("/ready"),
     version: () => json("/api/v1/version"),
+    opsSummary: (role) => json("/api/v1/ops/summary", {}, role),
+    opsRequests: (role, limit = 100) => json(`/api/v1/ops/requests?limit=${limit}`, {}, role),
+    opsTrace: (role, requestId) =>
+      json(`/api/v1/ops/requests/${encodeURIComponent(requestId)}`, {}, role),
+    opsLogs: (role, level = "info") => json(`/api/v1/ops/logs?level=${level}&limit=200`, {}, role),
+    async opsStream(role, onEvent, stop) {
+      const response = await send(
+        "/api/v1/ops/stream",
+        { headers: { Accept: "text/event-stream" }, signal: stop },
+        role,
+      );
+      if (!response.body) return;
+      try {
+        for await (const event of readEvents<OpsEvent>(response.body)) onEvent(event);
+      } catch (problem) {
+        if (!stop.aborted) throw problem; // leaving the page ends the feed: not an error
+      }
+    },
     loginConfig: () => json("/api/v1/auth/config"),
     me: () => json("/api/v1/auth/me"),
     async login(email, password) {
@@ -167,10 +201,24 @@ export function createApi(baseUrl: string, fetcher: Fetch = fetch): Api {
   };
 }
 
-async function problem(response: Response): Promise<ApiProblem> {
+/** What the API says for an address it does not have (as opposed to a ticket or a
+    request it could not find, which it explains in its own words). */
+const NO_SUCH_ADDRESS = "Not Found";
+
+async function problem(response: Response, root: string): Promise<ApiProblem> {
   const requestId = response.headers.get("X-Request-ID");
   try {
     const body = (await response.json()) as ProblemDetail;
+    if (response.status === 404 && (body.detail ?? NO_SUCH_ADDRESS) === NO_SUCH_ADDRESS) {
+      // This page asks only for addresses in its contract, so an API without one is
+      // running older code than the page: it was started before the page was updated.
+      return new ApiProblem(
+        "The API is older than this page",
+        404,
+        `The API at ${root} does not have this part yet. Restart it (./start.sh), then reload this page.`,
+        body.request_id ?? requestId,
+      );
+    }
     return new ApiProblem(
       body.title ?? response.statusText,
       response.status,

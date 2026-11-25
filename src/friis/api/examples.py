@@ -63,6 +63,7 @@ FAIL_CLOSED_RESPONSE: Example = {
         "assigned_to": CONFLICT_GOES_TO,
         "ticket_id": TICKET_ID,
     },
+    "summary": None,  # never written for a question a person decides
 }
 
 CITED_ANSWER_TARGET: Example = {
@@ -99,6 +100,47 @@ CITED_ANSWER_TARGET: Example = {
         "assigned_to": "Strictest rule applied and both cited, then Risk Manager",
         "ticket_id": TICKET_ID,
     },
+    "summary": None,
+}
+
+# The hybrid answer (ADR-013): the evidence, rendered by code, and above it the summary
+# GPT-5 Mini wrote and A8 passed. Every number and source in the summary is in `answer`.
+POLICY_ANSWER_LINES = [
+    "FRIIS-DOC-002 §4 (Risk Exposure Limits by Portfolio Category): Risk Parameter: Max"
+    " Drawdown Limit; Low Risk Portfolio: 4%; Medium Risk Portfolio: 8%; High Risk"
+    " Portfolio: 15%; Escalation Trigger: Breach at threshold",
+    "FRIIS-DOC-005 §4 (Drawdown Analysis & Recovery Policy): Portfolio Type: Medium Risk;"
+    " Warning Threshold: 5%; Breach Threshold: 8%; Recovery Target: Within 120 days; Breach"
+    " Action: Rebalance; risk review; committee notified; Review Authority: Risk Manager + PM",
+    "Compiled from cited policy clauses and calculated findings.",
+]
+SUMMARISED_ANSWER: Example = {
+    "answer": "\n".join(POLICY_ANSWER_LINES),
+    "route": "rag",
+    "risk_level": None,
+    "confidence": 1.0,
+    "citations": [
+        {"doc": "FRIIS-DOC-002", "section": "4", "page": 3},
+        {"doc": "FRIIS-DOC-005", "section": "4", "page": 4},
+    ],
+    "data_provenance": [],
+    "escalation": {"required": False, "triggers": [], "assigned_to": None, "ticket_id": None},
+    "summary": {
+        "sentences": [
+            {
+                "text": "A Medium-risk portfolio may draw down at most 8%.",
+                "sources": ["FRIIS-DOC-002 §4", "FRIIS-DOC-005 §4"],
+            },
+            {
+                "text": (
+                    "A warning is raised at 5%, and a breach is rebalanced, reviewed and"
+                    " brought back within 120 days."
+                ),
+                "sources": ["FRIIS-DOC-005 §4"],
+            },
+        ],
+        "writer": "gpt-5-mini-2025-08-07",
+    },
 }
 
 QUERY_RESPONSES = returns(
@@ -110,6 +152,10 @@ QUERY_RESPONSES = returns(
     citedAnswerTarget=named(
         "From Sprint 5: a cited answer that is also escalated (sources disagree, E8)",
         CITED_ANSWER_TARGET,
+    ),
+    summarisedAnswer=named(
+        "A policy answer released as it stands: the evidence, and a checked summary above it",
+        SUMMARISED_ANSWER,
     ),
 )
 
@@ -172,6 +218,11 @@ PENDING_TICKET: Example = {
         "confidence": 0.75,
         "reasoning_trace": [
             {"step": "routed", "route": "hybrid", "risk_level": None, "decided_by": "rule"},
+            {
+                "step": "planned",
+                "stages": [["A3", "A4"], ["A5"]],
+                "proposed": ["A3", "A4", "A5"],
+            },
             {"step": "evidence", "agent": "A3", "items": 0},
             {"step": "evidence", "agent": "A4", "items": 0},
             {"step": "evidence", "agent": "A5", "items": 0},
@@ -312,3 +363,133 @@ APPROVAL_ROUTE: Example = {
 APPROVAL_ROUTE_RESPONSES = returns(
     200, level4=named("The stricter of score and amount decides", APPROVAL_ROUTE)
 )
+
+# ---- /api/v1/ops (the operations dashboard) -------------------------------------
+# One policy question, as the dashboard shows it: who asked, the route taken, what it
+# cost, and its steps. The figures are an example, not a measurement. As everywhere in
+# these views, there is no question or answer text.
+
+OPS_REQUEST_ID = "b076e573a02144d59c375627e2c1e1b7"
+OPS_REQUEST: Example = {
+    "request_id": OPS_REQUEST_ID,
+    "at": "2026-11-25T06:10:14.215000Z",
+    "method": "POST",
+    "route": "/api/v1/queries/stream",
+    "status": 200,
+    "duration_ms": 2412.6,
+    "name": "question",
+    "user": "role:portfolio_manager",
+    "session": "web-97649ae4-8234-4bf3-a77c-1c111113cf48",
+    "tags": ["role:portfolio_manager", "route:rag", "UC-01", "decided_by:model"],
+    "scores": {"confidence": 1.0, "verified": 1.0, "escalated": 0.0},
+    "model_calls": 1,
+    "cost_usd": 0.00024,
+    "langfuse_url": f"https://cloud.langfuse.com/project/friis-example/traces/{OPS_REQUEST_ID}",
+}
+
+
+def _step(
+    name: str, kind: str, parent: str | None, offset_ms: float, duration_ms: float, **decided: Any
+) -> Example:
+    return {
+        "name": name,
+        "kind": kind,
+        "parent": parent,
+        "offset_ms": offset_ms,
+        "duration_ms": duration_ms,
+        "status": "ok",
+        "error": None,
+        "decided": decided,
+    }
+
+
+OPS_TRACE: Example = OPS_REQUEST | {
+    "steps": [
+        _step("http", "span", None, 0.0, 2412.6, route="/api/v1/queries/stream", status=200),
+        _step("graph.guard", "span", "http", 3.1, 0.4, verdict="pass"),
+        _step("graph.classify", "span", "http", 3.9, 1702.3, route="rag", decided_by="model"),
+        _step(
+            "llm.complete",
+            "generation",
+            "graph.classify",
+            4.6,
+            1684.2,
+            model="gpt-5-mini-2025-08-07",
+            version="a2_intent_classifier.v4",
+            agent="A2",
+            usage_details={"input": 1042, "output": 18},
+            cost_details={"total": 0.00023},
+        ),
+        _step("graph.retrieve", "span", "http", 1706.8, 688.5, clauses=5, grade="sufficient"),
+        _step("tool.hybrid_search", "tool", "graph.retrieve", 1707.2, 687.4, outcome="ok"),
+        _step(
+            "embedding.batch",
+            "embedding",
+            "tool.hybrid_search",
+            1707.6,
+            302.1,
+            model="text-embedding-3-small",
+            texts=1,
+            usage_details={"input": 14},
+            cost_details={"total": 0.00001},
+        ),
+        _step("graph.draft", "span", "http", 2395.9, 0.9, writer="evidence-renderer-v2"),
+        _step("graph.verify", "span", "http", 2397.1, 1.2, verdict="pass", confidence=1.0),
+        _step("graph.triggers", "span", "http", 2398.6, 0.3, triggers=[]),
+    ]
+}
+
+OPS_SUMMARY: Example = {
+    "requests": 61,
+    "server_errors": 0,
+    "in_flight": 1,
+    "questions": 4,
+    "escalated": 1,
+    "refused": 1,
+    "single_route": {"questions": 4, "p50_ms": 1890.4, "p95_ms": 2412.6, "target_ms": 3000.0},
+    "multi_agent": {"questions": 0, "p50_ms": None, "p95_ms": None, "target_ms": 6000.0},
+    "mean_cost_usd": 0.00021,
+    "cost_target_usd": 0.02,
+    "confidence_floor": 0.7,
+    "escalations": {"E1": 1, "E6": 1},
+    "decisions": {"rejected": 1},
+    "guardrail_blocks": {"advice_request": 1},
+    "tool_calls": {"hybrid_search": {"ok": 1}, "sql_query": {"ok": 1}},
+    "routes": {"rag": 1, "sql": 1, "escalation": 1, "refused": 1},
+    "spend": {
+        "model_calls": 2,
+        "input_tokens": 2090,
+        "output_tokens": 37,
+        "model_cost_usd": 0.00047,
+        "embedding_tokens": 14,
+        "embedding_cost_usd": 0.00001,
+        "model_errors": 0,
+    },
+    "window": {
+        "kind": "slo",
+        "at": "2026-11-25T06:10:40Z",
+        "window_s": 60.0,
+        "requests": 9,
+        "server_errors": 0,
+        "error_rate": 0.0,
+        "p95_ms": 2412.6,
+        "escalations": 1,
+        "dropped": 0,
+    },
+    "search_index": "ready (astra-db)",
+    "tracing": "langfuse",
+    "langfuse_url": "https://cloud.langfuse.com/project/friis-example/traces",
+}
+
+OPS_LOG: Example = {
+    "at": "2026-11-25T06:10:16.628000Z",
+    "level": "WARNING",
+    "logger": "friis.escalation",
+    "message": "ticket opened: E6, assigned to Compliance Officer",
+    "request_id": "0f3d2c1b9a8e4f7d8c6b5a4e3d2c1b0a",
+}
+
+OPS_SUMMARY_RESPONSES = returns(200, afterFourQuestions=named("After four questions", OPS_SUMMARY))
+OPS_REQUESTS_RESPONSES = returns(200, oneQuestion=named("One policy question", [OPS_REQUEST]))
+OPS_TRACE_RESPONSES = returns(200, policyQuestion=named("A policy question's steps", OPS_TRACE))
+OPS_LOGS_RESPONSES = returns(200, oneWarning=named("A ticket was opened", [OPS_LOG]))

@@ -1,9 +1,10 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { ApiProblem, type Api } from "./api/client";
+import { ApiProblem, LIST_LIMIT, type Api } from "./api/client";
 import type { LoginConfig } from "./api/types";
+import { opsLogs, opsRequests, opsSummary, opsTrace, pendingTicket } from "./test/contract";
 import { App } from "./App";
 import type { Auth0 } from "./auth";
 import { loadConfig } from "./config";
@@ -35,6 +36,11 @@ function fakeApi(mode: LoginConfig["mode"] = "header"): Api {
       role: "risk_manager" as const,
     })),
     useToken: vi.fn(),
+    opsSummary: vi.fn(async () => opsSummary()),
+    opsRequests: vi.fn(async () => opsRequests()),
+    opsTrace: vi.fn(async () => opsTrace()),
+    opsLogs: vi.fn(async () => opsLogs()),
+    opsStream: vi.fn(async () => undefined),
   } as Api;
 }
 
@@ -73,6 +79,60 @@ describe("App", () => {
     expect(
       screen.getByRole("link", { name: "Service status" }),
     ).toHaveAttribute("aria-current", "page");
+  });
+});
+
+describe("App, for a reviewer", () => {
+  function asReviewer() {
+    window.localStorage.setItem("friis.role", "risk_manager");
+  }
+
+  it("shows how many tickets wait, and says so when the list is capped", async () => {
+    asReviewer();
+    const api = fakeApi();
+    vi.mocked(api.listTickets).mockResolvedValue([pendingTicket(), pendingTicket()]);
+    const { unmount } = render(<App api={api} apiUrl="http://friis.test" />);
+    expect(await screen.findByLabelText("2 waiting")).toHaveTextContent("2");
+    expect(api.listTickets).toHaveBeenCalledWith("risk_manager", "pending");
+    unmount();
+
+    // A full page of tickets may not be all of them: "50+", never a wrong "50".
+    vi.mocked(api.listTickets).mockResolvedValue(Array.from({ length: LIST_LIMIT }, pendingTicket));
+    render(<App api={api} apiUrl="http://friis.test" />);
+    expect(await screen.findByLabelText("50 or more waiting")).toHaveTextContent("50+");
+  });
+
+  it("opens the request named in the address on the operations dashboard", async () => {
+    asReviewer();
+    const api = fakeApi();
+    window.location.hash = "#/operations?request=req-7";
+    render(<App api={api} apiUrl="http://friis.test" />);
+    expect(await screen.findByRole("dialog", { name: "Request trace" })).toBeInTheDocument();
+    expect(api.opsTrace).toHaveBeenCalledWith("risk_manager", "req-7");
+    expect(screen.getByRole("link", { name: "Operations" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("follows the device until the reader picks a theme, shows the one in force, and remembers it", async () => {
+    const user = userEvent.setup();
+    const { unmount } = await open();
+    const theme = () => within(screen.getByRole("radiogroup", { name: "Theme" }));
+    // Nothing chosen: no data-theme, so the stylesheet follows the device.
+    expect(theme().getByRole("radio", { name: "System" })).toBeChecked();
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+
+    await user.click(theme().getByRole("radio", { name: "Dark" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    unmount();
+    await open(); // a later visit
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(theme().getByRole("radio", { name: "Dark" })).toBeChecked();
+
+    // Light is a choice of its own, whatever the device prefers (the fault of Nov 25).
+    await user.click(theme().getByRole("radio", { name: "Light" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(theme().getByRole("radio", { name: "Light" })).toBeChecked();
+    await user.click(theme().getByRole("radio", { name: "System" }));
+    expect(document.documentElement.dataset.theme).toBeUndefined();
   });
 });
 

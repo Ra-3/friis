@@ -495,7 +495,13 @@ async def test_a_load_run_on_postgres_has_no_errors_and_meets_the_slo(postgres_s
     spec.loader.exec_module(load)
     async with httpx.AsyncClient(base_url=postgres_server.url, timeout=30) as client:
         report = await load.run(client, users=20, seconds=3)
-    assert report.requests > 100
+    # Every user got through several requests, and there are enough questions for a
+    # P95. This is not a throughput target: inside the whole suite, run in parallel and
+    # traced for coverage on an 8-core laptop, 20 users made 71 to 226 requests in 3 s
+    # (Nov 25). A fixed floor of 100 failed one full run in three once the supervisor
+    # added two graph steps, about 1 ms, to each question (ADR-013).
+    assert report.requests > 2 * 20
+    assert len(report.latencies_ms["askQuestion"]) >= 20
     assert not any(report.errors.values()), dict(report.errors)
     assert report.percentile("askQuestion", 95) < 3000  # SLO 4, now with a database write
 

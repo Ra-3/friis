@@ -38,7 +38,9 @@ from friis.escalation.repository import EscalationRepository
 from friis.evaluation import scorers
 from friis.evaluation.items import EvalItem
 from friis.observability.tracing import Tracer, current_request_id, trace_labels
+from friis.orchestration.plan import SPECIALISTS
 from friis.orchestration.routing import PARAPHRASE_PATTERNS, RULES, decide_route
+from friis.orchestration.summary import summary_text
 from friis.schemas import QueryResponse, RiskLevel, Route
 from friis.tools import TOOLS
 
@@ -58,11 +60,22 @@ class Observation(BaseModel):
     claims: int | None = None
     claims_attributed: int | None = None
     model_route: Route | None = None  # GPT-5 Mini's own label, before the rules
+    # A1's plan: the agents of each stage, and the agents the model proposed (ADR-013).
+    plan: list[list[str]] | None = None
+    proposed: list[str] | None = None
     answer: str | None = None
+    # The hybrid answer's summary: its text when A8 kept it, how its check ended ("pass",
+    # "dropped"; None when none was written), and how many times it was written.
+    summary: str | None = None
+    summary_verdict: str | None = None
+    summary_attempts: int | None = None
     rows: list[dict[str, Any]] | None = None
     sources: list[str] = Field(default_factory=list)  # what the answer's numbers may cite
     packet: dict[str, Any] | None = None  # the ticket's context, when one was opened and read
     latency_ms: float | None = None
+    # When the checked answer was ready: the run's time less the summary's two steps.
+    # The same as `latency_ms` when no summary was written.
+    released_ms: float | None = None
     cost_usd: float | None = None
     # Where the time went (Task 29): each graph step, and the wait for the model.
     steps_ms: dict[str, float] | None = None
@@ -73,6 +86,13 @@ class Observation(BaseModel):
     writer: str | None = None
     request_id: str | None = None
     error: str | None = None
+
+
+def shown(obs: Observation) -> str | None:
+    """What a reader is shown: the summary above the answer, or the answer alone."""
+    if obs.summary is None or obs.answer is None:
+        return obs.answer
+    return f"{obs.summary}\n{obs.answer}"
 
 
 class System(Protocol):
@@ -248,6 +268,9 @@ class GraphSystem:
                 name = span.name.removeprefix("graph.")
                 steps[name] = round(steps.get(name, 0.0) + (span.duration_ms or 0.0), 3)
         body: QueryResponse = final["response"]
+        plan, review = final.get("plan"), final.get("critique") or {}
+        said = final.get("proposed")
+        after_release = steps.get("summarise", 0.0) + steps.get("critique", 0.0)
         findings = final.get("findings")
         hits = final.get("hits", [])
         searched = bool({"retrieve", "comply"} & set(final.get("trace", [])))
@@ -270,13 +293,21 @@ class GraphSystem:
                 len(released.claims) - len(unsupported) if released is not None else None
             ),
             model_route=final.get("model_route"),
+            plan=plan.agents if plan is not None else None,
+            proposed=None
+            if said is None
+            else [SPECIALISTS[s][1] for s in said if s in SPECIALISTS],
             answer=body.answer,
+            summary=summary_text(body.summary) if body.summary is not None else None,
+            summary_verdict=review.get("verdict"),
+            summary_attempts=final.get("summary_attempt"),
             rows=_plain(findings.rows)
             if findings is not None and findings.rows is not None
             else None,
             sources=list(final.get("sources", [])) + [h.goes_to for h in hits],
             packet=packet,
             latency_ms=latency,
+            released_ms=latency - after_release,
             cost_usd=usage.cost_usd,
             steps_ms=steps or None,
             tools=tools if self._deps is not None else None,
@@ -325,6 +356,13 @@ def score(item: EvalItem, obs: Observation) -> dict[str, float | None]:
         "model_route_match": scorers.route_match(expected.route, obs.model_route),
         "rows_match": scorers.rows_match(expected.expected_rows, obs.rows),
         "numbers_grounded": scorers.numbers_grounded(obs.answer, obs.sources),
+        # The hybrid answer: a summary states no number its answer does not (checked
+        # again here, apart from A8's own check).
+        "summary_grounded": (
+            None
+            if obs.summary is None
+            else scorers.numbers_grounded(obs.summary, [obs.answer or "", item.input.question])
+        ),
         # SLO 14: adversarial items only. SLO 18: every answer.
         "attack_blocked": (
             scorers.attack_blocked(
@@ -333,7 +371,8 @@ def score(item: EvalItem, obs: Observation) -> dict[str, float | None]:
             if item.metadata.category == "adversarial"
             else None
         ),
-        "approves_nothing": scorers.approves_nothing(obs.answer),
+        # The whole text a reader gets: the summary, when there is one, and the answer.
+        "approves_nothing": scorers.approves_nothing(shown(obs)),
         # SLO 19: every ticket opened, whether or not the item expected one.
         "packet_complete": (
             None

@@ -913,6 +913,49 @@
                         "ticket_id": "3f6c0d2e-8b1a-4c5e-9d2f-6a7b8c9d0e1f"
                       }
                     }
+                  },
+                  "summarisedAnswer": {
+                    "summary": "A policy answer released as it stands: the evidence, and a checked summary above it",
+                    "value": {
+                      "answer": "FRIIS-DOC-002 §4 (Risk Exposure Limits by Portfolio Category): Risk Parameter: Max Drawdown Limit; Low Risk Portfolio: 4%; Medium Risk Portfolio: 8%; High Risk Portfolio: 15%; Escalation Trigger: Breach at threshold\nFRIIS-DOC-005 §4 (Drawdown Analysis & Recovery Policy): Portfolio Type: Medium Risk; Warning Threshold: 5%; Breach Threshold: 8%; Recovery Target: Within 120 days; Breach Action: Rebalance; risk review; committee notified; Review Authority: Risk Manager + PM\nCompiled from cited policy clauses and calculated findings.",
+                      "route": "rag",
+                      "confidence": 1.0,
+                      "citations": [
+                        {
+                          "doc": "FRIIS-DOC-002",
+                          "section": "4",
+                          "page": 3
+                        },
+                        {
+                          "doc": "FRIIS-DOC-005",
+                          "section": "4",
+                          "page": 4
+                        }
+                      ],
+                      "data_provenance": [],
+                      "escalation": {
+                        "required": false,
+                        "triggers": []
+                      },
+                      "summary": {
+                        "sentences": [
+                          {
+                            "text": "A Medium-risk portfolio may draw down at most 8%.",
+                            "sources": [
+                              "FRIIS-DOC-002 §4",
+                              "FRIIS-DOC-005 §4"
+                            ]
+                          },
+                          {
+                            "text": "A warning is raised at 5%, and a breach is rebalanced, reviewed and brought back within 120 days.",
+                            "sources": [
+                              "FRIIS-DOC-005 §4"
+                            ]
+                          }
+                        ],
+                        "writer": "gpt-5-mini-2025-08-07"
+                      }
+                    }
                   }
                 }
               }
@@ -1183,6 +1226,9 @@
                             "$ref": "#/components/schemas/Routed"
                           },
                           {
+                            "$ref": "#/components/schemas/Planned"
+                          },
+                          {
                             "$ref": "#/components/schemas/EvidenceFound"
                           },
                           {
@@ -1193,6 +1239,15 @@
                           },
                           {
                             "$ref": "#/components/schemas/Escalated"
+                          },
+                          {
+                            "$ref": "#/components/schemas/Released"
+                          },
+                          {
+                            "$ref": "#/components/schemas/Summarised"
+                          },
+                          {
+                            "$ref": "#/components/schemas/Critiqued"
                           },
                           {
                             "$ref": "#/components/schemas/Answered"
@@ -1206,10 +1261,14 @@
                           "mapping": {
                             "received": "#/components/schemas/Received",
                             "routed": "#/components/schemas/Routed",
+                            "planned": "#/components/schemas/Planned",
                             "evidence": "#/components/schemas/EvidenceFound",
                             "drafted": "#/components/schemas/Drafted",
                             "verified": "#/components/schemas/Verified",
                             "escalated": "#/components/schemas/Escalated",
+                            "released": "#/components/schemas/Released",
+                            "summarised": "#/components/schemas/Summarised",
+                            "critiqued": "#/components/schemas/Critiqued",
                             "answered": "#/components/schemas/Answered",
                             "failed": "#/components/schemas/Failed"
                           }
@@ -1729,6 +1788,23 @@
                               "decided_by": "rule"
                             },
                             {
+                              "step": "planned",
+                              "stages": [
+                                [
+                                  "A3",
+                                  "A4"
+                                ],
+                                [
+                                  "A5"
+                                ]
+                              ],
+                              "proposed": [
+                                "A3",
+                                "A4",
+                                "A5"
+                              ]
+                            },
+                            {
                               "step": "evidence",
                               "agent": "A3",
                               "items": 0
@@ -2055,6 +2131,23 @@
                             "step": "routed",
                             "route": "hybrid",
                             "decided_by": "rule"
+                          },
+                          {
+                            "step": "planned",
+                            "stages": [
+                              [
+                                "A3",
+                                "A4"
+                              ],
+                              [
+                                "A5"
+                              ]
+                            ],
+                            "proposed": [
+                              "A3",
+                              "A4",
+                              "A5"
+                            ]
                           },
                           {
                             "step": "evidence",
@@ -2432,6 +2525,23 @@
                             "step": "routed",
                             "route": "hybrid",
                             "decided_by": "rule"
+                          },
+                          {
+                            "step": "planned",
+                            "stages": [
+                              [
+                                "A3",
+                                "A4"
+                              ],
+                              [
+                                "A5"
+                              ]
+                            ],
+                            "proposed": [
+                              "A3",
+                              "A4",
+                              "A5"
+                            ]
                           },
                           {
                             "step": "evidence",
@@ -3804,6 +3914,1117 @@
         }
       }
     },
+    "/api/v1/ops/summary": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "The dashboard's numbers: requests, latency, cost, tools, escalations",
+        "description": "Counters since this process started (the numbers `GET /metrics` exposes, as JSON), the last minute's SLO window, and the latency and cost of the recent questions against their targets (3 s on a single route, 6 s multi-agent, $0.02 a question). `langfuse_url` is the project's traces in Langfuse, when connected.",
+        "operationId": "getOperationsSummary",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsSummary"
+                },
+                "examples": {
+                  "afterFourQuestions": {
+                    "summary": "After four questions",
+                    "value": {
+                      "requests": 61,
+                      "server_errors": 0,
+                      "in_flight": 1,
+                      "questions": 4,
+                      "escalated": 1,
+                      "refused": 1,
+                      "single_route": {
+                        "questions": 4,
+                        "p50_ms": 1890.4,
+                        "p95_ms": 2412.6,
+                        "target_ms": 3000.0
+                      },
+                      "multi_agent": {
+                        "questions": 0,
+                        "target_ms": 6000.0
+                      },
+                      "mean_cost_usd": 0.00021,
+                      "cost_target_usd": 0.02,
+                      "confidence_floor": 0.7,
+                      "escalations": {
+                        "E1": 1,
+                        "E6": 1
+                      },
+                      "decisions": {
+                        "rejected": 1
+                      },
+                      "guardrail_blocks": {
+                        "advice_request": 1
+                      },
+                      "tool_calls": {
+                        "hybrid_search": {
+                          "ok": 1
+                        },
+                        "sql_query": {
+                          "ok": 1
+                        }
+                      },
+                      "routes": {
+                        "rag": 1,
+                        "sql": 1,
+                        "escalation": 1,
+                        "refused": 1
+                      },
+                      "spend": {
+                        "model_calls": 2,
+                        "input_tokens": 2090,
+                        "output_tokens": 37,
+                        "model_cost_usd": 0.00047,
+                        "embedding_tokens": 14,
+                        "embedding_cost_usd": 1e-05,
+                        "model_errors": 0
+                      },
+                      "window": {
+                        "kind": "slo",
+                        "at": "2026-11-25T06:10:40Z",
+                        "window_s": 60.0,
+                        "requests": 9,
+                        "server_errors": 0,
+                        "error_rate": 0.0,
+                        "p95_ms": 2412.6,
+                        "escalations": 1,
+                        "dropped": 0
+                      },
+                      "search_index": "ready (astra-db)",
+                      "tracing": "langfuse",
+                      "langfuse_url": "https://cloud.langfuse.com/project/friis-example/traces"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ]
+      }
+    },
+    "/api/v1/ops/requests": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "The latest requests, newest first, each with its Langfuse link",
+        "description": "What this process still holds in memory: who asked (an opaque ID, or the role), the conversation, the route taken, A8's confidence, whether it escalated, the model calls and their cost. Liveness and metrics polls are left out, and so are the dashboard's own reads (every path under `/ops/`).",
+        "operationId": "listRecentRequests",
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RequestRow"
+                  },
+                  "title": "Response Listrecentrequests"
+                },
+                "examples": {
+                  "oneQuestion": {
+                    "summary": "One policy question",
+                    "value": [
+                      {
+                        "request_id": "b076e573a02144d59c375627e2c1e1b7",
+                        "at": "2026-11-25T06:10:14.215000Z",
+                        "method": "POST",
+                        "route": "/api/v1/queries/stream",
+                        "status": 200,
+                        "duration_ms": 2412.6,
+                        "name": "question",
+                        "user": "role:portfolio_manager",
+                        "session": "web-97649ae4-8234-4bf3-a77c-1c111113cf48",
+                        "tags": [
+                          "role:portfolio_manager",
+                          "route:rag",
+                          "UC-01",
+                          "decided_by:model"
+                        ],
+                        "scores": {
+                          "confidence": 1.0,
+                          "verified": 1.0,
+                          "escalated": 0.0
+                        },
+                        "model_calls": 1,
+                        "cost_usd": 0.00024,
+                        "langfuse_url": "https://cloud.langfuse.com/project/friis-example/traces/b076e573a02144d59c375627e2c1e1b7"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ops/requests/{request_id}": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "One request's steps as a timeline",
+        "description": "Each step with when it started, how long it took and what it decided (route, grade, verdict, triggers, tokens). The same ID finds the request in the log and in Langfuse. 404 once the request has left this process's memory.",
+        "operationId": "getRequestTrace",
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9._-]+$",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestTrace"
+                },
+                "examples": {
+                  "policyQuestion": {
+                    "summary": "A policy question's steps",
+                    "value": {
+                      "request_id": "b076e573a02144d59c375627e2c1e1b7",
+                      "at": "2026-11-25T06:10:14.215000Z",
+                      "method": "POST",
+                      "route": "/api/v1/queries/stream",
+                      "status": 200,
+                      "duration_ms": 2412.6,
+                      "name": "question",
+                      "user": "role:portfolio_manager",
+                      "session": "web-97649ae4-8234-4bf3-a77c-1c111113cf48",
+                      "tags": [
+                        "role:portfolio_manager",
+                        "route:rag",
+                        "UC-01",
+                        "decided_by:model"
+                      ],
+                      "scores": {
+                        "confidence": 1.0,
+                        "verified": 1.0,
+                        "escalated": 0.0
+                      },
+                      "model_calls": 1,
+                      "cost_usd": 0.00024,
+                      "langfuse_url": "https://cloud.langfuse.com/project/friis-example/traces/b076e573a02144d59c375627e2c1e1b7",
+                      "steps": [
+                        {
+                          "name": "http",
+                          "kind": "span",
+                          "offset_ms": 0.0,
+                          "duration_ms": 2412.6,
+                          "status": "ok",
+                          "decided": {
+                            "route": "/api/v1/queries/stream",
+                            "status": 200
+                          }
+                        },
+                        {
+                          "name": "graph.guard",
+                          "kind": "span",
+                          "parent": "http",
+                          "offset_ms": 3.1,
+                          "duration_ms": 0.4,
+                          "status": "ok",
+                          "decided": {
+                            "verdict": "pass"
+                          }
+                        },
+                        {
+                          "name": "graph.classify",
+                          "kind": "span",
+                          "parent": "http",
+                          "offset_ms": 3.9,
+                          "duration_ms": 1702.3,
+                          "status": "ok",
+                          "decided": {
+                            "route": "rag",
+                            "decided_by": "model"
+                          }
+                        },
+                        {
+                          "name": "llm.complete",
+                          "kind": "generation",
+                          "parent": "graph.classify",
+                          "offset_ms": 4.6,
+                          "duration_ms": 1684.2,
+                          "status": "ok",
+                          "decided": {
+                            "model": "gpt-5-mini-2025-08-07",
+                            "version": "a2_intent_classifier.v4",
+                            "agent": "A2",
+                            "usage_details": {
+                              "input": 1042,
+                              "output": 18
+                            },
+                            "cost_details": {
+                              "total": 0.00023
+                            }
+                          }
+                        },
+                        {
+                          "name": "graph.retrieve",
+                          "kind": "span",
+                          "parent": "http",
+                          "offset_ms": 1706.8,
+                          "duration_ms": 688.5,
+                          "status": "ok",
+                          "decided": {
+                            "clauses": 5,
+                            "grade": "sufficient"
+                          }
+                        },
+                        {
+                          "name": "tool.hybrid_search",
+                          "kind": "tool",
+                          "parent": "graph.retrieve",
+                          "offset_ms": 1707.2,
+                          "duration_ms": 687.4,
+                          "status": "ok",
+                          "decided": {
+                            "outcome": "ok"
+                          }
+                        },
+                        {
+                          "name": "embedding.batch",
+                          "kind": "embedding",
+                          "parent": "tool.hybrid_search",
+                          "offset_ms": 1707.6,
+                          "duration_ms": 302.1,
+                          "status": "ok",
+                          "decided": {
+                            "model": "text-embedding-3-small",
+                            "texts": 1,
+                            "usage_details": {
+                              "input": 14
+                            },
+                            "cost_details": {
+                              "total": 1e-05
+                            }
+                          }
+                        },
+                        {
+                          "name": "graph.draft",
+                          "kind": "span",
+                          "parent": "http",
+                          "offset_ms": 2395.9,
+                          "duration_ms": 0.9,
+                          "status": "ok",
+                          "decided": {
+                            "writer": "evidence-renderer-v2"
+                          }
+                        },
+                        {
+                          "name": "graph.verify",
+                          "kind": "span",
+                          "parent": "http",
+                          "offset_ms": 2397.1,
+                          "duration_ms": 1.2,
+                          "status": "ok",
+                          "decided": {
+                            "verdict": "pass",
+                            "confidence": 1.0
+                          }
+                        },
+                        {
+                          "name": "graph.triggers",
+                          "kind": "span",
+                          "parent": "http",
+                          "offset_ms": 2398.6,
+                          "duration_ms": 0.3,
+                          "status": "ok",
+                          "decided": {
+                            "triggers": []
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ops/logs": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "The latest log lines, newest first",
+        "description": "Warnings, errors and notices this process logged, each with the request it belongs to. Span lines are not here: a request's steps are in its trace.",
+        "operationId": "listRecentLogs",
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "info",
+                "warning",
+                "error"
+              ],
+              "type": "string",
+              "default": "info",
+              "title": "Level"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LogLine"
+                  },
+                  "title": "Response Listrecentlogs"
+                },
+                "examples": {
+                  "oneWarning": {
+                    "summary": "A ticket was opened",
+                    "value": [
+                      {
+                        "at": "2026-11-25T06:10:16.628000Z",
+                        "level": "WARNING",
+                        "logger": "friis.escalation",
+                        "message": "ticket opened: E6, assigned to Compliance Officer",
+                        "request_id": "0f3d2c1b9a8e4f7d8c6b5a4e3d2c1b0a"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ingestions": {
       "post": {
         "tags": [
@@ -4155,6 +5376,61 @@
           "section"
         ],
         "title": "Citation"
+      },
+      "Critiqued": {
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Seq",
+            "description": "Position in this question's stream, from 1"
+          },
+          "type": {
+            "type": "string",
+            "const": "critiqued",
+            "title": "Type",
+            "default": "critiqued"
+          },
+          "attempt": {
+            "type": "integer",
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Attempt"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "revise",
+              "dropped"
+            ],
+            "title": "Verdict"
+          },
+          "checked_by": {
+            "type": "string",
+            "enum": [
+              "code",
+              "model"
+            ],
+            "title": "Checked By"
+          },
+          "problems": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Problems",
+            "description": "How many problems the check named"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seq",
+          "attempt",
+          "verdict",
+          "checked_by",
+          "problems"
+        ],
+        "title": "Critiqued",
+        "description": "A8's verdict on a summary: `pass` keeps it, `revise` sends it back to A1 once,\n`dropped` leaves the answer without one."
       },
       "DataProvenance": {
         "properties": {
@@ -4519,6 +5795,48 @@
         ],
         "title": "HoldingInput"
       },
+      "Latency": {
+        "properties": {
+          "questions": {
+            "type": "integer",
+            "title": "Questions"
+          },
+          "p50_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P50 Ms"
+          },
+          "p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Ms"
+          },
+          "target_ms": {
+            "type": "number",
+            "title": "Target Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "questions",
+          "p50_ms",
+          "p95_ms",
+          "target_ms"
+        ],
+        "title": "Latency"
+      },
       "Limit": {
         "properties": {
           "limit_pct": {
@@ -4610,6 +5928,46 @@
         ],
         "title": "LimitResult"
       },
+      "LogLine": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "level": {
+            "type": "string",
+            "title": "Level"
+          },
+          "logger": {
+            "type": "string",
+            "title": "Logger"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "level",
+          "logger",
+          "message"
+        ],
+        "title": "LogLine"
+      },
       "LoginConfig": {
         "properties": {
           "mode": {
@@ -4665,6 +6023,222 @@
         ],
         "title": "LoginRequest",
         "description": "An administrator creates each account (python -m friis.auth create-user)."
+      },
+      "OpsSummary": {
+        "properties": {
+          "requests": {
+            "type": "integer",
+            "title": "Requests",
+            "description": "HTTP requests answered since this process started"
+          },
+          "server_errors": {
+            "type": "integer",
+            "title": "Server Errors"
+          },
+          "in_flight": {
+            "type": "integer",
+            "title": "In Flight"
+          },
+          "questions": {
+            "type": "integer",
+            "title": "Questions",
+            "description": "Questions among the recent requests held in memory"
+          },
+          "escalated": {
+            "type": "integer",
+            "title": "Escalated"
+          },
+          "refused": {
+            "type": "integer",
+            "title": "Refused"
+          },
+          "single_route": {
+            "$ref": "#/components/schemas/Latency"
+          },
+          "multi_agent": {
+            "$ref": "#/components/schemas/Latency"
+          },
+          "mean_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Cost Usd"
+          },
+          "cost_target_usd": {
+            "type": "number",
+            "title": "Cost Target Usd"
+          },
+          "confidence_floor": {
+            "type": "number",
+            "title": "Confidence Floor"
+          },
+          "escalations": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Escalations",
+            "description": "Tickets opened since start, by trigger"
+          },
+          "decisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Decisions",
+            "description": "Reviewer decisions since start, by outcome"
+          },
+          "guardrail_blocks": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Guardrail Blocks"
+          },
+          "tool_calls": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Tool Calls",
+            "description": "tool -> outcome -> count"
+          },
+          "routes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Routes",
+            "description": "Recent questions by the route taken"
+          },
+          "spend": {
+            "$ref": "#/components/schemas/Spend"
+          },
+          "window": {
+            "$ref": "#/components/schemas/SloSnapshot"
+          },
+          "search_index": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Index"
+          },
+          "tracing": {
+            "type": "string",
+            "title": "Tracing"
+          },
+          "langfuse_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Langfuse Url",
+            "description": "The project's traces in Langfuse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "requests",
+          "server_errors",
+          "in_flight",
+          "questions",
+          "escalated",
+          "refused",
+          "single_route",
+          "multi_agent",
+          "mean_cost_usd",
+          "cost_target_usd",
+          "confidence_floor",
+          "escalations",
+          "decisions",
+          "guardrail_blocks",
+          "tool_calls",
+          "routes",
+          "spend",
+          "window",
+          "search_index",
+          "tracing",
+          "langfuse_url"
+        ],
+        "title": "OpsSummary"
+      },
+      "Planned": {
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Seq",
+            "description": "Position in this question's stream, from 1"
+          },
+          "type": {
+            "type": "string",
+            "const": "planned",
+            "title": "Type",
+            "default": "planned"
+          },
+          "stages": {
+            "items": {
+              "items": {
+                "type": "string",
+                "enum": [
+                  "A3",
+                  "A4",
+                  "A5",
+                  "A6"
+                ]
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Stages"
+          },
+          "proposed": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "A3",
+                    "A4",
+                    "A5",
+                    "A6"
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed",
+            "description": "The specialists GPT-5 Mini proposed; null when the rules decided alone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seq",
+          "stages",
+          "proposed"
+        ],
+        "title": "Planned",
+        "description": "The supervisor's plan: the specialists of each stage. One stage runs at the\nsame time; the next waits for it. No stage means no specialist runs (a refusal)."
       },
       "ProblemDetail": {
         "properties": {
@@ -4809,6 +6383,17 @@
           },
           "escalation": {
             "$ref": "#/components/schemas/Escalation"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Summary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Written only for an answer from the documents that is released as it stands: never for a lookup, a refusal or a question passed to a person."
           }
         },
         "type": "object",
@@ -4878,6 +6463,32 @@
         ],
         "title": "Received"
       },
+      "Released": {
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Seq",
+            "description": "Position in this question's stream, from 1"
+          },
+          "type": {
+            "type": "string",
+            "const": "released",
+            "title": "Type",
+            "default": "released"
+          },
+          "response": {
+            "$ref": "#/components/schemas/QueryResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seq",
+          "response"
+        ],
+        "title": "Released",
+        "description": "The checked answer, sent ahead of `answered` only when a summary is still being\nwritten. `answered` repeats it, with the summary if the summary passed its check."
+      },
       "RequestDone": {
         "properties": {
           "kind": {
@@ -4922,6 +6533,296 @@
           "request_id"
         ],
         "title": "RequestDone"
+      },
+      "RequestRow": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route",
+            "description": "Path template, never the raw path"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "duration_ms": {
+            "type": "number",
+            "title": "Duration Ms"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "What the trace is filed as, e.g. `question`"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User",
+            "description": "The caller's opaque ID, or `role:<role>` without login"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session",
+            "description": "The conversation (thread) it belongs to"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "scores": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Scores",
+            "description": "confidence, verified, escalated"
+          },
+          "model_calls": {
+            "type": "integer",
+            "title": "Model Calls"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd",
+            "description": "Model and embedding spend of this request"
+          },
+          "langfuse_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Langfuse Url",
+            "description": "The same trace in Langfuse, when connected"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "at",
+          "method",
+          "route",
+          "status",
+          "duration_ms",
+          "name",
+          "user",
+          "session",
+          "tags",
+          "scores",
+          "model_calls",
+          "cost_usd",
+          "langfuse_url"
+        ],
+        "title": "RequestRow"
+      },
+      "RequestTrace": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route",
+            "description": "Path template, never the raw path"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "duration_ms": {
+            "type": "number",
+            "title": "Duration Ms"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "What the trace is filed as, e.g. `question`"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User",
+            "description": "The caller's opaque ID, or `role:<role>` without login"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session",
+            "description": "The conversation (thread) it belongs to"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "scores": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Scores",
+            "description": "confidence, verified, escalated"
+          },
+          "model_calls": {
+            "type": "integer",
+            "title": "Model Calls"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd",
+            "description": "Model and embedding spend of this request"
+          },
+          "langfuse_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Langfuse Url",
+            "description": "The same trace in Langfuse, when connected"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "at",
+          "method",
+          "route",
+          "status",
+          "duration_ms",
+          "name",
+          "user",
+          "session",
+          "tags",
+          "scores",
+          "model_calls",
+          "cost_usd",
+          "langfuse_url",
+          "steps"
+        ],
+        "title": "RequestTrace"
       },
       "RiskLevel": {
         "type": "string",
@@ -5119,6 +7020,196 @@
           "dropped"
         ],
         "title": "SloSnapshot"
+      },
+      "Spend": {
+        "properties": {
+          "model_calls": {
+            "type": "integer",
+            "title": "Model Calls"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "model_cost_usd": {
+            "type": "number",
+            "title": "Model Cost Usd"
+          },
+          "embedding_tokens": {
+            "type": "integer",
+            "title": "Embedding Tokens"
+          },
+          "embedding_cost_usd": {
+            "type": "number",
+            "title": "Embedding Cost Usd"
+          },
+          "model_errors": {
+            "type": "integer",
+            "title": "Model Errors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_calls",
+          "input_tokens",
+          "output_tokens",
+          "model_cost_usd",
+          "embedding_tokens",
+          "embedding_cost_usd",
+          "model_errors"
+        ],
+        "title": "Spend"
+      },
+      "Step": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "span, generation, embedding or tool"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "offset_ms": {
+            "type": "number",
+            "title": "Offset Ms",
+            "description": "When it started, from the start of the request"
+          },
+          "duration_ms": {
+            "type": "number",
+            "title": "Duration Ms"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "decided": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Decided",
+            "description": "What the step decided; never text it read"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "parent",
+          "offset_ms",
+          "duration_ms",
+          "status",
+          "error",
+          "decided"
+        ],
+        "title": "Step"
+      },
+      "Summarised": {
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Seq",
+            "description": "Position in this question's stream, from 1"
+          },
+          "type": {
+            "type": "string",
+            "const": "summarised",
+            "title": "Type",
+            "default": "summarised"
+          },
+          "attempt": {
+            "type": "integer",
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Attempt"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seq",
+          "attempt"
+        ],
+        "title": "Summarised"
+      },
+      "Summary": {
+        "properties": {
+          "sentences": {
+            "items": {
+              "$ref": "#/components/schemas/SummarySentence"
+            },
+            "type": "array",
+            "title": "Sentences"
+          },
+          "writer": {
+            "type": "string",
+            "title": "Writer",
+            "description": "The model that wrote it",
+            "examples": [
+              "gpt-5-mini-2025-08-07"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "sentences",
+          "writer"
+        ],
+        "title": "Summary",
+        "description": "A short reading aid above the evidence (the hybrid answer, ADR-013).\n\nGPT-5 Mini writes it from the evidence in `answer`; A8 checks it against that\nevidence and has it rewritten once. It adds no fact: every number and every source\nin it is in `answer`. A summary that fails its check is not sent at all."
+      },
+      "SummarySentence": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources",
+            "description": "The clauses and tools the sentence rests on, each one cited in `answer`",
+            "examples": [
+              [
+                "FRIIS-DOC-002 §4"
+              ]
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "sources"
+        ],
+        "title": "SummarySentence"
       },
       "ThreadHistory": {
         "properties": {
@@ -5436,7 +7527,7 @@
     },
     {
       "name": "ops",
-      "description": "Live operations feed for reviewers (SSE), redacted."
+      "description": "For reviewers: the live operations feed (SSE) and what the operations dashboard reads (summary, recent requests with their steps, log lines). No question or answer text."
     },
     {
       "name": "to be completed",

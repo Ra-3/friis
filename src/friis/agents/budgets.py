@@ -18,6 +18,9 @@ class Timeouts(BaseModel):
     single_route: float = Field(gt=0)
     multi_agent: float = Field(gt=0)
     hard_stop: float = Field(gt=0)
+    # How long a hybrid answer's summary may take in all, written, checked and rewritten.
+    # The answer is already out when it starts, so a summary that is late is dropped.
+    summary: float = Field(default=10.0, gt=0)
 
 
 class GraphBudget(BaseModel):
@@ -29,9 +32,16 @@ class GraphBudget(BaseModel):
     # Whether A2 asks the model every time, or only when the routing rule and the
     # keyword classifier do not already agree on the route (Task 29).
     classify_with_model: Literal["always", "when_rules_do_not_settle"] = "always"
-    # Evidence rendering fixes the answer for a given route, facts and corpus.
-    # The model writer remains available for explicitly selected experiments.
-    answer_writer: Literal["evidence", "model"] = "evidence"
+    # "evidence": the answer is the cited clauses and calculated findings, rendered by
+    # code. "hybrid" (owner decision D13): the same answer, with a summary GPT-5 Mini
+    # writes above it and A8 checks. "model": the model writes the answer itself, for
+    # explicitly selected experiments.
+    answer_writer: Literal["evidence", "hybrid", "model"] = "evidence"
+    # Who checks a hybrid answer's summary: code alone, or code and then GPT-5 Mini.
+    summary_critic: Literal["model", "code"] = "model"
+    # "parallel": the specialists of one stage of the supervisor's plan run at the same
+    # time. "sequential": one after another in the same order, to time the two.
+    execution: Literal["parallel", "sequential"] = "parallel"
     timeout_s: Timeouts
 
 

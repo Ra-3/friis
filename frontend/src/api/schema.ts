@@ -360,6 +360,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ops/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The dashboard's numbers: requests, latency, cost, tools, escalations
+         * @description Counters since this process started (the numbers `GET /metrics` exposes, as JSON), the last minute's SLO window, and the latency and cost of the recent questions against their targets (3 s on a single route, 6 s multi-agent, $0.02 a question). `langfuse_url` is the project's traces in Langfuse, when connected.
+         */
+        get: operations["getOperationsSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ops/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The latest requests, newest first, each with its Langfuse link
+         * @description What this process still holds in memory: who asked (an opaque ID, or the role), the conversation, the route taken, A8's confidence, whether it escalated, the model calls and their cost. Liveness and metrics polls are left out, and so are the dashboard's own reads (every path under `/ops/`).
+         */
+        get: operations["listRecentRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ops/requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One request's steps as a timeline
+         * @description Each step with when it started, how long it took and what it decided (route, grade, verdict, triggers, tokens). The same ID finds the request in the log and in Langfuse. 404 once the request has left this process's memory.
+         */
+        get: operations["getRequestTrace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ops/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The latest log lines, newest first
+         * @description Warnings, errors and notices this process logged, each with the request it belongs to. Span lines are not here: a request's steps are in its trace.
+         */
+        get: operations["listRecentLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ingestions": {
         parameters: {
             query?: never;
@@ -482,6 +562,40 @@ export interface components {
             section: string;
             /** Page */
             page?: number | null;
+        };
+        /**
+         * Critiqued
+         * @description A8's verdict on a summary: `pass` keeps it, `revise` sends it back to A1 once,
+         *     `dropped` leaves the answer without one.
+         */
+        Critiqued: {
+            /**
+             * Seq
+             * @description Position in this question's stream, from 1
+             */
+            seq: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "critiqued";
+            /** Attempt */
+            attempt: number;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "pass" | "revise" | "dropped";
+            /**
+             * Checked By
+             * @enum {string}
+             */
+            checked_by: "code" | "model";
+            /**
+             * Problems
+             * @description How many problems the check named
+             */
+            problems: number;
         };
         /** DataProvenance */
         DataProvenance: {
@@ -646,6 +760,17 @@ export interface components {
             /** Risk Score */
             risk_score?: number | null;
         };
+        /** Latency */
+        Latency: {
+            /** Questions */
+            questions: number;
+            /** P50 Ms */
+            p50_ms: number | null;
+            /** P95 Ms */
+            p95_ms: number | null;
+            /** Target Ms */
+            target_ms: number;
+        };
         /** Limit */
         Limit: {
             /** Limit Pct */
@@ -681,6 +806,22 @@ export interface components {
             /** Sources Disagree */
             sources_disagree: boolean;
         };
+        /** LogLine */
+        LogLine: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Level */
+            level: string;
+            /** Logger */
+            logger: string;
+            /** Message */
+            message: string;
+            /** Request Id */
+            request_id?: string | null;
+        };
         /**
          * LoginConfig
          * @description How this service expects a caller to prove who they are.
@@ -706,6 +847,104 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /** OpsSummary */
+        OpsSummary: {
+            /**
+             * Requests
+             * @description HTTP requests answered since this process started
+             */
+            requests: number;
+            /** Server Errors */
+            server_errors: number;
+            /** In Flight */
+            in_flight: number;
+            /**
+             * Questions
+             * @description Questions among the recent requests held in memory
+             */
+            questions: number;
+            /** Escalated */
+            escalated: number;
+            /** Refused */
+            refused: number;
+            single_route: components["schemas"]["Latency"];
+            multi_agent: components["schemas"]["Latency"];
+            /** Mean Cost Usd */
+            mean_cost_usd: number | null;
+            /** Cost Target Usd */
+            cost_target_usd: number;
+            /** Confidence Floor */
+            confidence_floor: number;
+            /**
+             * Escalations
+             * @description Tickets opened since start, by trigger
+             */
+            escalations: {
+                [key: string]: number;
+            };
+            /**
+             * Decisions
+             * @description Reviewer decisions since start, by outcome
+             */
+            decisions: {
+                [key: string]: number;
+            };
+            /** Guardrail Blocks */
+            guardrail_blocks: {
+                [key: string]: number;
+            };
+            /**
+             * Tool Calls
+             * @description tool -> outcome -> count
+             */
+            tool_calls: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /**
+             * Routes
+             * @description Recent questions by the route taken
+             */
+            routes: {
+                [key: string]: number;
+            };
+            spend: components["schemas"]["Spend"];
+            window: components["schemas"]["SloSnapshot"];
+            /** Search Index */
+            search_index: string | null;
+            /** Tracing */
+            tracing: string;
+            /**
+             * Langfuse Url
+             * @description The project's traces in Langfuse
+             */
+            langfuse_url: string | null;
+        };
+        /**
+         * Planned
+         * @description The supervisor's plan: the specialists of each stage. One stage runs at the
+         *     same time; the next waits for it. No stage means no specialist runs (a refusal).
+         */
+        Planned: {
+            /**
+             * Seq
+             * @description Position in this question's stream, from 1
+             */
+            seq: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "planned";
+            /** Stages */
+            stages: ("A3" | "A4" | "A5" | "A6")[][];
+            /**
+             * Proposed
+             * @description The specialists GPT-5 Mini proposed; null when the rules decided alone
+             */
+            proposed: ("A3" | "A4" | "A5" | "A6")[] | null;
         };
         /**
          * ProblemDetail
@@ -752,6 +991,8 @@ export interface components {
             /** Data Provenance */
             data_provenance?: components["schemas"]["DataProvenance"][];
             escalation: components["schemas"]["Escalation"];
+            /** @description Written only for an answer from the documents that is released as it stands: never for a lookup, a refusal or a question passed to a person. */
+            summary?: components["schemas"]["Summary"] | null;
         };
         /** ReadinessStatus */
         ReadinessStatus: {
@@ -780,6 +1021,24 @@ export interface components {
             /** Thread Id */
             thread_id: string | null;
         };
+        /**
+         * Released
+         * @description The checked answer, sent ahead of `answered` only when a summary is still being
+         *     written. `answered` repeats it, with the summary if the summary passed its check.
+         */
+        Released: {
+            /**
+             * Seq
+             * @description Position in this question's stream, from 1
+             */
+            seq: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "released";
+            response: components["schemas"]["QueryResponse"];
+        };
         /** RequestDone */
         RequestDone: {
             /**
@@ -805,6 +1064,122 @@ export interface components {
             duration_ms: number;
             /** Request Id */
             request_id: string;
+        };
+        /** RequestRow */
+        RequestRow: {
+            /** Request Id */
+            request_id: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Method */
+            method: string | null;
+            /**
+             * Route
+             * @description Path template, never the raw path
+             */
+            route: string | null;
+            /** Status */
+            status: number | null;
+            /** Duration Ms */
+            duration_ms: number;
+            /**
+             * Name
+             * @description What the trace is filed as, e.g. `question`
+             */
+            name: string | null;
+            /**
+             * User
+             * @description The caller's opaque ID, or `role:<role>` without login
+             */
+            user: string | null;
+            /**
+             * Session
+             * @description The conversation (thread) it belongs to
+             */
+            session: string | null;
+            /** Tags */
+            tags: string[];
+            /**
+             * Scores
+             * @description confidence, verified, escalated
+             */
+            scores: {
+                [key: string]: number;
+            };
+            /** Model Calls */
+            model_calls: number;
+            /**
+             * Cost Usd
+             * @description Model and embedding spend of this request
+             */
+            cost_usd: number;
+            /**
+             * Langfuse Url
+             * @description The same trace in Langfuse, when connected
+             */
+            langfuse_url: string | null;
+        };
+        /** RequestTrace */
+        RequestTrace: {
+            /** Request Id */
+            request_id: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Method */
+            method: string | null;
+            /**
+             * Route
+             * @description Path template, never the raw path
+             */
+            route: string | null;
+            /** Status */
+            status: number | null;
+            /** Duration Ms */
+            duration_ms: number;
+            /**
+             * Name
+             * @description What the trace is filed as, e.g. `question`
+             */
+            name: string | null;
+            /**
+             * User
+             * @description The caller's opaque ID, or `role:<role>` without login
+             */
+            user: string | null;
+            /**
+             * Session
+             * @description The conversation (thread) it belongs to
+             */
+            session: string | null;
+            /** Tags */
+            tags: string[];
+            /**
+             * Scores
+             * @description confidence, verified, escalated
+             */
+            scores: {
+                [key: string]: number;
+            };
+            /** Model Calls */
+            model_calls: number;
+            /**
+             * Cost Usd
+             * @description Model and embedding spend of this request
+             */
+            cost_usd: number;
+            /**
+             * Langfuse Url
+             * @description The same trace in Langfuse, when connected
+             */
+            langfuse_url: string | null;
+            /** Steps */
+            steps: components["schemas"]["Step"][];
         };
         /**
          * RiskLevel
@@ -894,6 +1269,99 @@ export interface components {
              * @description Events this subscriber missed by reading too slowly
              */
             dropped: number;
+        };
+        /** Spend */
+        Spend: {
+            /** Model Calls */
+            model_calls: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Model Cost Usd */
+            model_cost_usd: number;
+            /** Embedding Tokens */
+            embedding_tokens: number;
+            /** Embedding Cost Usd */
+            embedding_cost_usd: number;
+            /** Model Errors */
+            model_errors: number;
+        };
+        /** Step */
+        Step: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @description span, generation, embedding or tool
+             */
+            kind: string;
+            /** Parent */
+            parent: string | null;
+            /**
+             * Offset Ms
+             * @description When it started, from the start of the request
+             */
+            offset_ms: number;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Status */
+            status: string;
+            /** Error */
+            error: string | null;
+            /**
+             * Decided
+             * @description What the step decided; never text it read
+             */
+            decided: {
+                [key: string]: unknown;
+            };
+        };
+        /** Summarised */
+        Summarised: {
+            /**
+             * Seq
+             * @description Position in this question's stream, from 1
+             */
+            seq: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "summarised";
+            /** Attempt */
+            attempt: number;
+        };
+        /**
+         * Summary
+         * @description A short reading aid above the evidence (the hybrid answer, ADR-013).
+         *
+         *     GPT-5 Mini writes it from the evidence in `answer`; A8 checks it against that
+         *     evidence and has it rewritten once. It adds no fact: every number and every source
+         *     in it is in `answer`. A summary that fails its check is not sent at all.
+         */
+        Summary: {
+            /** Sentences */
+            sentences: components["schemas"]["SummarySentence"][];
+            /**
+             * Writer
+             * @description The model that wrote it
+             * @example gpt-5-mini-2025-08-07
+             */
+            writer: string;
+        };
+        /** SummarySentence */
+        SummarySentence: {
+            /** Text */
+            text: string;
+            /**
+             * Sources
+             * @description The clauses and tools the sentence rests on, each one cited in `answer`
+             * @example [
+             *       "FRIIS-DOC-002 §4"
+             *     ]
+             */
+            sources: string[];
         };
         /** ThreadHistory */
         ThreadHistory: {
@@ -2431,6 +2899,372 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": unknown;
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    getOperationsSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsSummary"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    listRecentRequests: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestRow"][];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    getRequestTrace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestTrace"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    listRecentLogs: {
+        parameters: {
+            query?: {
+                limit?: number;
+                level?: "info" | "warning" | "error";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogLine"][];
                 };
             };
             /** @description With login on: no token, or an invalid or expired one; log in again */

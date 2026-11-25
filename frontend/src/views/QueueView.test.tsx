@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { type Api, ApiProblem } from "../api/client";
+import { type Api, ApiProblem, LIST_LIMIT } from "../api/client";
 import type { EscalationTicket } from "../api/types";
 import { pendingTicket } from "../test/contract";
 import { QueueView } from "./QueueView";
@@ -82,6 +82,76 @@ describe("QueueView", () => {
     await user.type(screen.getByLabelText("Note for the record"), "Approved after review.");
     await user.click(screen.getByRole("button", { name: "Approve" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Conflict: This ticket was already decided.");
+  });
+
+  it("filters by state and searches by question, trigger or ticket ID", async () => {
+    const waiting = pendingTicket();
+    const decided: EscalationTicket = {
+      ...pendingTicket(),
+      ticket_id: "9a1b2c3d-0000-4000-8000-000000000001",
+      status: "approved",
+      triggers: ["E2"],
+      context: { question: "Approve the Emerging Market ETF position?" },
+    };
+    const user = userEvent.setup();
+    render(<QueueView api={fakeApi([waiting, decided])} role="risk_manager" />);
+
+    const tickets = () => within(screen.getByRole("list", { name: "Tickets" })).queryAllByRole("button");
+    await screen.findByRole("list", { name: "Tickets" });
+    expect(tickets()).toHaveLength(1); // opens on what is waiting
+    expect(screen.getByRole("button", { name: /Waiting 1/ })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: /Decided 1/ }));
+    expect(tickets()[0]).toHaveTextContent("Approve the Emerging Market ETF position?E2Approved, ");
+    await user.click(screen.getByRole("button", { name: /All 2/ }));
+    expect(tickets()).toHaveLength(2);
+
+    const search = screen.getByLabelText("Search tickets");
+    await user.type(search, "emerging");
+    expect(tickets()).toHaveLength(1);
+    await user.clear(search);
+    await user.type(search, "E2");
+    expect(tickets()).toHaveLength(1);
+    await user.clear(search);
+    await user.type(search, "no such ticket");
+    expect(screen.getByText("No ticket matches.")).toBeInTheDocument();
+  });
+
+  it("opens a long reply in the conversation on its first lines", async () => {
+    const ticket = pendingTicket();
+    const reply = ["FRIIS-DOC-002 §4: first clause", "FRIIS-DOC-002 §7: second clause", "FRIIS-DOC-005 §4: third clause"];
+    ticket.context = {
+      ...ticket.context,
+      conversation: [
+        { speaker: "user", text: "What is the drawdown limit?" },
+        { speaker: "assistant", text: reply.join("\n") },
+      ],
+    };
+    const user = userEvent.setup();
+    render(<QueueView api={fakeApi([ticket])} role="risk_manager" />);
+    await user.click(await screen.findByRole("button", { name: /Global Growth Fund/ }));
+    expect(screen.getByText(reply[1]!)).toBeInTheDocument();
+    expect(screen.queryByText(reply[2]!)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show all 3 lines" }));
+    expect(screen.getByText(reply[2]!)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show less" }));
+    expect(screen.queryByText(reply[2]!)).not.toBeInTheDocument();
+  });
+
+  it("says so when the list may not be every ticket", async () => {
+    const many = Array.from({ length: LIST_LIMIT }, (_, n) => ({ ...pendingTicket(), ticket_id: `ticket-${n}` }));
+    render(<QueueView api={fakeApi(many)} role="cio" />);
+    expect(await screen.findByText(/The newest 50 tickets are listed/)).toBeInTheDocument();
+  });
+
+  it("says the queue did not load, and loads it again on Refresh", async () => {
+    const api = fakeApi([pendingTicket()]);
+    vi.mocked(api.listTickets).mockRejectedValueOnce(new ApiProblem("FRIIS is not reachable", null, "No answer."));
+    const user = userEvent.setup();
+    render(<QueueView api={api} role="risk_manager" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("FRIIS is not reachable. No answer.");
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByRole("list", { name: "Tickets" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("tells a reviewer when nothing is waiting", async () => {

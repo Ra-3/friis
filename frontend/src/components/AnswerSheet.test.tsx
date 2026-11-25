@@ -1,8 +1,9 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 
-import type { QueryResponse } from "../api/types";
-import { citedAnswer, failClosed } from "../test/contract";
+import type { QueryEvent, QueryResponse } from "../api/types";
+import { citedAnswer, failClosed, summarisedAnswer } from "../test/contract";
 import { AnswerSheet, stateOf } from "./AnswerSheet";
 
 const QUESTION = "Is the Global Growth Fund within its concentration limits?";
@@ -12,30 +13,34 @@ const TRIGGERS = [
 ];
 
 describe("AnswerSheet", () => {
-  it("shows a cited answer with its sources and why a person has it", () => {
+  it("shows a cited answer with its sources and why a person has it", async () => {
     const response = citedAnswer(); // the contract's example: cited, and escalated (E8)
     render(<AnswerSheet question={QUESTION} response={response} triggers={TRIGGERS} />);
 
     expect(screen.getByRole("article", { name: "Answer: With a person" })).toBeInTheDocument();
     expect(screen.getByText(/Apple Inc \(8\.5%\)/)).toBeInTheDocument();
-    const sources = within(screen.getByRole("region", { name: "Sources" }));
-    expect(sources.getByText("FRIIS-DOC-001 §2")).toBeInTheDocument(); // never "§§2"
-    expect(sources.getByText("portfolio_holdings")).toBeInTheDocument();
     expect(screen.getByText("Policy documents and portfolio data")).toBeInTheDocument();
     // Confidence is shown against the line below which a person decides (0.70).
     const meter = screen.getByRole("meter", { name: "Confidence" });
     expect(meter).toHaveAttribute("aria-valuenow", "0.92");
-    expect(screen.getByText(/At or above 0\.70/)).toBeInTheDocument();
+    expect(screen.getByText(/at or above 0\.70/)).toBeInTheDocument();
     expect(screen.getByText("Sources give different rules")).toBeInTheDocument();
     expect(screen.getByText(response.escalation.ticket_id!)).toBeInTheDocument();
+    // The sources are one tab away, and the tab says how many there are.
+    expect(screen.queryByRole("region", { name: "Sources" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: /^Sources/ }));
+    const sources = within(screen.getByRole("region", { name: "Sources" }));
+    expect(sources.getByText("FRIIS-DOC-001 §2")).toBeInTheDocument(); // never "§§2"
+    expect(sources.getByText("portfolio_holdings")).toBeInTheDocument();
   });
 
-  it("says a person decides when FRIIS could not check its answer", () => {
+  it("says a person decides when FRIIS could not check its answer", async () => {
     render(<AnswerSheet question={QUESTION} response={failClosed()} triggers={TRIGGERS} />);
     expect(screen.getByText("With a person")).toBeInTheDocument();
     // No database, but the question names a known conflict (ADR-002): its clauses are
     // cited and the strictest rule goes to a Risk Manager (E8), with E9 for the gap.
     expect(screen.getByText(/then Risk Manager decides/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: /^Sources/ }));
     const sources = within(screen.getByRole("region", { name: "Sources" }));
     expect(sources.getByText("FRIIS-DOC-007 §2")).toBeInTheDocument();
   });
@@ -60,6 +65,9 @@ describe("AnswerSheet", () => {
     expect(screen.getByRole("article", { name: "Answer: Refused" })).toBeInTheDocument();
     expect(screen.getByText(/no ticket was opened/)).toBeInTheDocument();
     expect(screen.queryByText("Why it went to a person")).not.toBeInTheDocument();
+    // A rule refused it before any agent ran: there is no confidence to show.
+    expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Confidence is/)).not.toBeInTheDocument();
     expect(stateOf(refused)).toBe("refused");
   });
 
@@ -77,7 +85,7 @@ describe("AnswerSheet", () => {
 describe("AnswerSheet, evidence set as it is read", () => {
   const base = citedAnswer();
 
-  it("quotes a clause under its reference, numbered to its source", () => {
+  it("quotes a clause under its reference, numbered to its source", async () => {
     const response = {
       ...base,
       answer:
@@ -86,9 +94,12 @@ describe("AnswerSheet, evidence set as it is read", () => {
     };
     render(<AnswerSheet question={QUESTION} response={response} />);
     expect(screen.getByText("Single Issuer Limit: 10% of portfolio.").tagName).toBe("BLOCKQUOTE");
-    expect(screen.getByRole("link", { name: "Source 1" })).toHaveAttribute("href", "#source-1");
+    // The reference opens the Sources tab with that source marked.
+    await userEvent.click(screen.getByRole("button", { name: "Source 1" }));
+    expect(screen.getByRole("tab", { name: /^Sources/ })).toHaveAttribute("aria-selected", "true");
     const sources = within(screen.getByRole("region", { name: "Sources" }));
-    expect(sources.getByText("FRIIS-DOC-001 §2")).toHaveAttribute("id", "source-1");
+    expect(sources.getByText("FRIIS-DOC-001 §2").closest("li")).toHaveClass("sources__lit");
+    expect(sources.getByText(/page 3/)).toBeInTheDocument();
   });
 
   it("sets database rows as a table, one column per field", () => {
@@ -126,6 +137,129 @@ describe("AnswerSheet, evidence set as it is read", () => {
 
   it("warns when confidence is below the line for an answer", () => {
     render(<AnswerSheet question={QUESTION} response={{ ...base, confidence: 0.5 }} />);
-    expect(screen.getByText(/Below 0\.70: a person decides\./)).toBeInTheDocument();
+    expect(screen.getByText(/below 0\.70: a person decides\./)).toBeInTheDocument();
+  });
+
+  it("sorts database rows by a column, as numbers where they are numbers", async () => {
+    const response = {
+      ...base,
+      answer: [
+        "3 rows from asset_risk_logs.",
+        "- asset_name: Nvidia; risk_score: 78",
+        "- asset_name: Apple Inc; risk_score: 9",
+        "- asset_name: Tesla; risk_score: 100",
+      ].join("\n"),
+    };
+    render(<AnswerSheet question={QUESTION} response={response} />);
+    const names = () => screen.getAllByRole("row").slice(1).map((row) => (row as HTMLTableRowElement).cells[0]!.textContent);
+    expect(names()).toEqual(["Nvidia", "Apple Inc", "Tesla"]); // as FRIIS returned them
+    await userEvent.click(screen.getByRole("button", { name: /risk score/ }));
+    expect(names()).toEqual(["Apple Inc", "Nvidia", "Tesla"]); // 9 < 78 < 100, not "100" < "78"
+    expect(screen.getByRole("columnheader", { name: /risk score/ })).toHaveAttribute("aria-sort", "ascending");
+    await userEvent.click(screen.getByRole("button", { name: /risk score/ }));
+    expect(names()).toEqual(["Tesla", "Nvidia", "Apple Inc"]);
+    await userEvent.click(screen.getByRole("button", { name: /asset name/ }));
+    expect(names()).toEqual(["Apple Inc", "Nvidia", "Tesla"]); // text sorts by letter
+  });
+});
+
+describe("AnswerSheet, the run behind the answer", () => {
+  const answered: QueryResponse = {
+    ...citedAnswer(),
+    route: "rag",
+    escalation: { required: false, triggers: [], assigned_to: null, ticket_id: null },
+  };
+  const EVENTS: QueryEvent[] = [
+    { seq: 1, type: "received", thread_id: null },
+    { seq: 2, type: "routed", route: "rag", risk_level: null, decided_by: "model" },
+    { seq: 3, type: "planned", stages: [["A3"]], proposed: ["A3"] },
+    { seq: 4, type: "evidence", agent: "A3", items: 5 },
+    { seq: 5, type: "drafted", attempt: 1 },
+    { seq: 6, type: "verified", verdict: "pass", confidence: 0.92 },
+    { seq: 7, type: "answered", response: answered },
+  ];
+
+  it("shows the agents that ran, the ones the plan left out, and who chose the route", () => {
+    render(<AnswerSheet question={QUESTION} response={answered} events={EVENTS} times={[1, 1700, 1701, 2400, 2401, 2402, 2403]} />);
+    expect(screen.getByText("Route chosen by GPT-5 Mini")).toBeInTheDocument();
+    const steps = within(screen.getByRole("group", { name: "Agent pipeline" }));
+    expect(steps.getByLabelText("A2 Classify: done")).toHaveTextContent("by GPT-5 Mini, 1.7 s");
+    expect(steps.getByLabelText("A1 Plan: done")).toHaveTextContent("1 specialist");
+    expect(steps.getByLabelText("A3 Retrieve: done")).toHaveTextContent("5 clauses, 0.7 s");
+    expect(steps.getByLabelText("A4 Query data: not needed")).toBeInTheDocument();
+    expect(steps.getByLabelText("A7 Escalate: done")).toHaveTextContent("no trigger");
+    // This answer was released without a summary: nothing was written or checked.
+    expect(steps.getByLabelText("A1 Summarise: not needed")).toBeInTheDocument();
+  });
+
+  it("sets the summary above the evidence, each sentence pointing at its numbered sources", async () => {
+    const summarised = summarisedAnswer();
+    render(<AnswerSheet question="What is the maximum drawdown?" response={summarised} />);
+    const summary = within(screen.getByRole("region", { name: "Summary" }));
+    expect(summary.getByText(/A Medium-risk portfolio may draw down at most 8%\./)).toBeInTheDocument();
+    expect(summary.getByText(/written by GPT-5 Mini from the evidence below, and checked against it/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Evidence" })).toBeInTheDocument();
+    // The second sentence rests on the second source: its marker opens that source.
+    const markers = summary.getAllByRole("button", { name: "Source 2" });
+    await userEvent.click(markers[0]!);
+    const sources = within(screen.getByRole("region", { name: "Sources" }));
+    expect(sources.getByText("FRIIS-DOC-005 §4").closest("li")).toHaveClass("sources__lit");
+  });
+
+  it("shows the checked evidence while its summary is still being written", () => {
+    const released: QueryResponse = { ...summarisedAnswer(), summary: null };
+    const running: QueryEvent[] = [
+      { seq: 1, type: "routed", route: "rag", risk_level: null, decided_by: "model" },
+      { seq: 2, type: "planned", stages: [["A3"]], proposed: ["A3"] },
+      { seq: 3, type: "evidence", agent: "A3", items: 2 },
+      { seq: 4, type: "drafted", attempt: 1 },
+      { seq: 5, type: "verified", verdict: "pass", confidence: 1 },
+      { seq: 6, type: "released", response: released },
+    ];
+    render(<AnswerSheet question="What is the maximum drawdown?" response={released} events={running} pending />);
+    expect(screen.getByRole("region", { name: "Summary" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByText(/A summary of it is being written/)).toBeInTheDocument();
+    expect(screen.getByText(/Max Drawdown Limit/)).toBeInTheDocument(); // the evidence is already there
+    expect(screen.getByLabelText("A1 Summarise: working")).toBeInTheDocument();
+  });
+
+  it("says so when the summary did not pass its check", () => {
+    const released: QueryResponse = { ...summarisedAnswer(), summary: null };
+    const dropped: QueryEvent[] = [
+      { seq: 1, type: "routed", route: "rag", risk_level: null, decided_by: "model" },
+      { seq: 2, type: "released", response: released },
+      { seq: 3, type: "summarised", attempt: 1 },
+      { seq: 4, type: "critiqued", attempt: 1, verdict: "dropped", checked_by: "model", problems: 2 },
+      { seq: 5, type: "answered", response: released },
+    ];
+    render(<AnswerSheet question="What is the maximum drawdown?" response={released} events={dropped} />);
+    expect(screen.getByText(/No summary: the one written did not pass its check/)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Summary" })).not.toBeInTheDocument();
+  });
+
+  it("gives the request ID on the Trace tab, to copy or to open in Operations", async () => {
+    const writeText = vi.fn();
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    render(<AnswerSheet question={QUESTION} response={answered} events={EVENTS} requestId="req-9" reviewer />);
+    await userEvent.click(screen.getByRole("tab", { name: "Trace" }));
+    const slip = screen.getByRole("list", { name: "How FRIIS got here" });
+    expect(slip).toHaveTextContent("5 policy clauses found");
+    await userEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(writeText).toHaveBeenCalledWith("req-9");
+    expect(screen.getByRole("link", { name: "Open in Operations" })).toHaveAttribute(
+      "href",
+      "#/operations?request=req-9",
+    );
+  });
+
+  it("offers Operations to reviewers only, and the arrow keys move between tabs", async () => {
+    render(<AnswerSheet question={QUESTION} response={answered} requestId="req-9" />);
+    screen.getByRole("tab", { name: "Answer" }).focus();
+    await userEvent.keyboard("{ArrowLeft}"); // wraps round to the last tab
+    expect(screen.getByRole("tab", { name: "Trace" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("The steps of this run were not recorded.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open in Operations" })).not.toBeInTheDocument();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "Answer" })).toHaveAttribute("aria-selected", "true");
   });
 });

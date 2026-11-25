@@ -126,12 +126,15 @@ class QueryService:
         """The graph's events in order, then its answer; no answer if the run stopped."""
         budget = load_budgets().graph
         usage = Usage(max_calls=budget.max_llm_calls, max_cost_usd=budget.max_cost_usd)
-        state = initial_state(request.question, role.value, request_id, request.thread_id, usage)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + budget.timeout_s.hard_stop
+        # The graph knows the deadline too: a summary is not started without time for it.
+        state = initial_state(
+            request.question, role.value, request_id, request.thread_id, usage, deadline
+        )
         stream = graph.astream(
             state, config={"recursion_limit": budget.recursion_limit}, stream_mode="updates"
         )
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + budget.timeout_s.hard_stop
         response: QueryResponse | None = None
         try:
             while True:

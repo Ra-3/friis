@@ -81,12 +81,12 @@ rows:
     evidence: "friis.guardrails (Task 27); 40 adversarial attacks blocked live, Nov 20 (eval/reports/sprint6-2026-11-20/live-adversarial.md)"
   - row: 58
     starts: "Supervisor + specialist agents"
-    status: In Progress
-    evidence: "A5 and A6 run in sequence on the multi-agent route; running them in parallel waits for the mentor (D1)"
+    status: Done
+    evidence: "ADR-013, Nov 25 (owner decision D1): A1 supervises A3 to A6. GPT-5 Mini proposes the specialists once, code completes the plan and holds it to the rules' floor, and A3 runs with A4, then A5 with A6 (tests/test_orchestration.py, test_plan.py). Live, 3 x 120: the same facts in 120 of 120 (eval/reports/sprint9-2026-11-25/live-golden-plan-hybrid-repeat3-judged.md). The mentor's confirmation of the pattern is still open (D1)"
   - row: 60
     starts: "Reflection loop"
     status: Done
-    evidence: "A8 checks every draft's numbers and sources: one redraft, then withheld and sent to a person (test_graph.py, test_guardrails.py); conflicts give E8 (F38). Live, A8 ran on all 24 scenario items (eval/reports/sprint6-2026-11-20/live-mandatory-scenarios.md)"
+    evidence: "A8 checks every draft's numbers and sources: one redraft, then withheld and sent to a person (test_graph.py, test_guardrails.py); conflicts give E8 (F38). Since Nov 25 A8 also critiques the model-written summary: code first, then GPT-5 Mini, one rewrite, then dropped (ADR-013, test_orchestration.py). Live: 34 of 35 summaries kept"
   - row: 61
     starts: "Security scans in CI"
     status: In Progress

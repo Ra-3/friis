@@ -34,10 +34,14 @@ export function StatusView({ api, apiUrl }: { api: Api; apiUrl: string }) {
 
   return (
     <div className="view">
-      <h1>Service status</h1>
-      <p className="lede">
-        This page talks to the FRIIS API at <span className="address">{apiUrl}</span>.
-      </p>
+      <header className="view__head">
+        <div>
+          <h1>Service status</h1>
+          <p className="lede">
+            This page talks to the FRIIS API at <span className="mono">{apiUrl}</span>.
+          </p>
+        </div>
+      </header>
       {problem && (
         <div className="problem" role="alert">
           <strong>{problem.title}.</strong> {problem.detail}
@@ -48,7 +52,7 @@ export function StatusView({ api, apiUrl }: { api: Api; apiUrl: string }) {
           <p className={`status status--${readiness.status}`}>
             {readiness.status === "ready" ? "Ready to answer questions." : "Not ready: a check below failed."}
           </p>
-          <table className="checks">
+          <table className="rows checks">
             <thead>
               <tr>
                 <th scope="col">Check</th>

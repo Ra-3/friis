@@ -4,8 +4,11 @@
 last one; SSE (step 4) and gRPC (step 8) forward each one, so every protocol sees
 the same run. Every stream ends with exactly one `answered` event.
 
-Today the fail-closed path yields `received`, `escalated`, `answered`. The agent
-graph (step 12) adds `routed`, `evidence`, `drafted` and `verified` in between.
+The fail-closed path yields `received`, `escalated`, `answered`. The agent graph adds,
+in between: `routed` (A2), `planned` (A1's plan), `evidence` (one for each specialist,
+as it finishes), `drafted`, `verified` and `escalated`. When a summary is written
+(the hybrid answer), `released` carries the checked answer at once, and `summarised`
+and `critiqued` follow while A1 and A8 work on the summary.
 A streaming adapter ends a broken run with `failed` instead of an answer.
 """
 
@@ -32,9 +35,23 @@ class Routed(_Event):
     decided_by: Literal["rule", "model", "fail_closed", "guardrail"]
 
 
+Specialist = Literal["A3", "A4", "A5", "A6"]
+
+
+class Planned(_Event):
+    """The supervisor's plan: the specialists of each stage. One stage runs at the
+    same time; the next waits for it. No stage means no specialist runs (a refusal)."""
+
+    type: Literal["planned"] = "planned"
+    stages: list[list[Specialist]]
+    proposed: list[Specialist] | None = Field(
+        description="The specialists GPT-5 Mini proposed; null when the rules decided alone"
+    )
+
+
 class EvidenceFound(_Event):
     type: Literal["evidence"] = "evidence"
-    agent: Literal["A3", "A4", "A5", "A6"]
+    agent: Specialist
     items: int = Field(ge=0)
 
 
@@ -56,6 +73,30 @@ class Escalated(_Event):
     ticket_id: str
 
 
+class Released(_Event):
+    """The checked answer, sent ahead of `answered` only when a summary is still being
+    written. `answered` repeats it, with the summary if the summary passed its check."""
+
+    type: Literal["released"] = "released"
+    response: QueryResponse
+
+
+class Summarised(_Event):
+    type: Literal["summarised"] = "summarised"
+    attempt: int = Field(ge=1, le=2)
+
+
+class Critiqued(_Event):
+    """A8's verdict on a summary: `pass` keeps it, `revise` sends it back to A1 once,
+    `dropped` leaves the answer without one."""
+
+    type: Literal["critiqued"] = "critiqued"
+    attempt: int = Field(ge=1, le=2)
+    verdict: Literal["pass", "revise", "dropped"]
+    checked_by: Literal["code", "model"]
+    problems: int = Field(ge=0, description="How many problems the check named")
+
+
 class Answered(_Event):
     type: Literal["answered"] = "answered"
     response: QueryResponse
@@ -70,7 +111,18 @@ class Failed(_Event):
 
 
 QueryEvent = Annotated[
-    Received | Routed | EvidenceFound | Drafted | Verified | Escalated | Answered | Failed,
+    Received
+    | Routed
+    | Planned
+    | EvidenceFound
+    | Drafted
+    | Verified
+    | Escalated
+    | Released
+    | Summarised
+    | Critiqued
+    | Answered
+    | Failed,
     Field(discriminator="type"),
 ]
 
