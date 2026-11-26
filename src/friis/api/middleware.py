@@ -86,10 +86,13 @@ class RequestContextMiddleware:
         request_token = current_request_id.set(request_id)  # logs and spans find it
         path = scope["path"].removeprefix(scope.get("root_path", ""))
         polled = self.polled is not None and path.startswith(self.polled)
+        marks: dict[str, bool | str]
         if path in PROBES or polled:
             marks = {"probe": True}
-        elif scope.get("method") == "POST" and TRACED.search(path):
-            marks = {}  # a question or a decision: the trace store gets its trace
+        elif scope.get("method") == "POST" and (traced := TRACED.search(path)):
+            # A question or a decision: the trace store gets its trace, and is told
+            # which, so a question's trace opens on the run of the graph.
+            marks = {"kind": "decision" if "decision" in traced.group(1) else "question"}
         else:
             marks = {"log_only": True}
         try:

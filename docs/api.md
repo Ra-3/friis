@@ -210,7 +210,7 @@ Asked on Nov 1 and Nov 6. Each row is how the API works today.
 
 | # | Decision | As built | Alternative |
 | --- | --- | --- | --- |
-| M1 | Endpoint set | The 23 live operations above; two still answer 501 | Only `/queries` and probes |
+| M1 | Endpoint set | The 25 live operations above; two still answer 501 | Only `/queries` and probes |
 | M2 | One answer, two forms | One JSON response, and the same run as a stream | Streaming only |
 | M3 | The caller's role | From a token once login is on; a header in development and tests | Tokens only |
 | M4 | Who may decide a ticket | A Risk Manager, Compliance Officer or CIO, once per ticket | Any reviewer decides any ticket, any number of times |

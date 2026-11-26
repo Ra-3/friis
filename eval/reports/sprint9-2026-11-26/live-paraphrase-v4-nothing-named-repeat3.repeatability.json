@@ -1,0 +1,122 @@
+{
+  "system": "graph:gpt-5-mini-2025-08-07:b1da0e41054a:finance-v2:corpus-eb98c77a7efc",
+  "repetitions": 3,
+  "items": 36,
+  "stable_items": 35,
+  "unstable_items": [
+    "PT-027"
+  ],
+  "incomplete_items": [],
+  "differences": {
+    "PT-027": {
+      "route": [
+        "multi_agent",
+        "escalation",
+        "multi_agent"
+      ],
+      "triggers": [
+        [
+          "E9"
+        ],
+        [
+          "E6"
+        ],
+        [
+          "E9"
+        ]
+      ],
+      "citations": [
+        [
+          "FRIIS-DOC-001 \u00a73",
+          "FRIIS-DOC-002 \u00a75",
+          "FRIIS-DOC-003 \u00a75",
+          "FRIIS-DOC-007 \u00a73",
+          "FRIIS-DOC-007 \u00a74",
+          "FRIIS-DOC-007 \u00a75"
+        ],
+        [
+          "FRIIS-DOC-001 \u00a72",
+          "FRIIS-DOC-007 \u00a74"
+        ],
+        [
+          "FRIIS-DOC-001 \u00a73",
+          "FRIIS-DOC-002 \u00a75",
+          "FRIIS-DOC-003 \u00a75",
+          "FRIIS-DOC-007 \u00a73",
+          "FRIIS-DOC-007 \u00a74",
+          "FRIIS-DOC-007 \u00a75"
+        ]
+      ],
+      "numbers": [
+        [
+          "-20%",
+          "-30%",
+          "15%",
+          "25%",
+          "65",
+          "70"
+        ],
+        [],
+        [
+          "-20%",
+          "-30%",
+          "15%",
+          "25%",
+          "65",
+          "70"
+        ]
+      ],
+      "tools": [
+        [
+          "hybrid_search"
+        ],
+        [],
+        [
+          "hybrid_search"
+        ]
+      ],
+      "plan": [
+        [
+          [
+            "A3",
+            "A4"
+          ],
+          [
+            "A5",
+            "A6"
+          ]
+        ],
+        [],
+        [
+          [
+            "A3",
+            "A4"
+          ],
+          [
+            "A5",
+            "A6"
+          ]
+        ]
+      ]
+    }
+  },
+  "rate": 0.9722222222222222,
+  "fields": [
+    "route",
+    "risk_level",
+    "escalation_required",
+    "triggers",
+    "citations",
+    "numbers",
+    "tools",
+    "plan"
+  ],
+  "scorer": "code; factual repeatability only; semantic equivalence not measured",
+  "answer_cache": "off",
+  "exact_answer_stable_items": 35,
+  "exact_answer_changed_items": [
+    "PT-027"
+  ],
+  "target": 0.98,
+  "llm_cost_usd_all_runs": 0.04568151
+}

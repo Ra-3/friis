@@ -43,6 +43,8 @@ PORTFOLIO_TEMPLATES: dict[str, tuple[dict[str, object], str | None]] = {
     "decisions_by_status": ({"status": "Approved", "since": None, "until": None}, "portfolio_id"),
     "largest_portfolio": ({}, None),
     "compliance_flagged_holdings": ({"portfolio_id": None}, "portfolio_id"),
+    "sector_exposure_by_portfolio": ({"sector": "Technology"}, "portfolio_id"),
+    "holdings_above_allocation": ({"min_allocation": 5, "portfolio_id": None}, "portfolio_id"),
 }
 
 

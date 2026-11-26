@@ -190,7 +190,36 @@ Checked on the laptop on Nov 26 against a throwaway database, with the port Rend
 
 What the free plan means: 512 MB of memory and a tenth of a CPU, so answers are slower than on a laptop; the container is stopped after 15 minutes without a request, and the next request waits about a minute while it starts (open the address a few minutes before a demo; Astra DB's free plan wakes the same way); no release step, which is why the container migrates at start. Latency measured there is not SLO 4's figure (open item D9): for that, use a paid instance in the model's region.
 
-Any host that runs one container works the same way (Fly.io, Google Cloud Run, Azure Container Apps with this Dockerfile in place of the API's): give it the same variables, and add its address at Auth0.
+### On Azure Container Apps, for a demo
+
+For a public address without GitHub: [deploy/azure/deploy.py](azure/deploy.py) puts the one container on Azure Container Apps, in the subscription that already holds the model. Azure builds the image itself (`az acr build`), so no local Docker is needed and a Mac with Apple silicon is no obstacle. **The script has never been run against Azure:** treat its first run as a test of it.
+
+```bash
+az login                                           # once, in your own terminal
+uv run python deploy/azure/deploy.py --plan        # what it would run; no key is shown
+uv run python deploy/azure/deploy.py               # about ten minutes; it ends by printing the address
+uv run python deploy/azure/deploy.py --delete      # when the demo is over: removes everything it made
+```
+
+- **The Azure CLI** (`az`). Microsoft's way on a Mac is `brew install azure-cli`. On the owner's laptop it was installed on Nov 26 into a Python environment of its own instead (version 2.93.0), because Homebrew would also have upgraded Python, readline, lz4, xz and sqlite under the PostgreSQL and the Node.js that FRIIS runs on:
+
+  ```bash
+  uv venv ~/.local/share/azure-cli --python 3.12 --seed
+  ~/.local/share/azure-cli/bin/python -m pip install azure-cli==2.93.0
+  az config set core.collect_telemetry=false   # its usage reporting, switched off
+  ```
+
+  `~/.local/bin/az` is a three-line launcher that runs `python -m azure.cli` with that environment's Python. Two things cost time: `uv pip` and `uv tool` refuse the pre-release versions the CLI pins and quietly install a release of 2019, so use pip; and the package's own `az` runs whatever `python` comes first on the PATH. To upgrade, run the pip line with a newer version; to remove it, delete the folder and the launcher.
+- **Checked without Azure** (Nov 26): each of the 40 flags the script passes is one this CLI knows, and the CLI's own packer puts 251 files (1 MB) into what `az acr build` uploads, with `.env` not among them (`.dockerignore`, which since that day also leaves out the page snapshots a browser check writes).
+- **What it makes,** in one resource group (`friis-demo`, East US 2, beside the model): a Basic container registry, a Container Apps environment, and one app with half a CPU and 1 GiB behind `https://friis.<random>.eastus2.azurecontainerapps.io`.
+- **What it costs.** Container Apps gives each subscription 180,000 vCPU-seconds, 360,000 GiB-seconds and 2 million requests free every month, and an app scaled to zero is not charged. The script lets the app stop when nobody uses it, so a week of demos stays inside that. The registry is the one part with a daily price (the Basic tier; see Azure's pricing page), which is why `--delete` matters.
+- **The first request after a pause waits** while the container starts, and Astra DB's free plan wakes the same way. Open the address a few minutes before a demo, or run the script with `--always-on` for that day (one replica kept running; a full week of that goes past the free grant).
+- **The keys** are read from `.env` and stored as the app's secrets; settings only point at them (`secretref:`). The script prints none. Nothing from Auth0's Next.js quickstart is sent: FRIIS has no client secret.
+- **The database** is the one `.env` names, Neon `production`. The container applies pending migrations when it starts (0007 on its first start, open item A12).
+- **Login is on.** `--auth auth0` is the default and needs open item A9 done before anyone gets in: add the printed address to the application's three lists, then run `check-auth0 --web` with it. `--auth jwt` uses FRIIS's own login instead (`FRIIS_JWT_SECRET` in `.env`, users from `python -m friis.auth create-user`), which works without Auth0. `header` is refused.
+- **Latency there is not SLO 4's figure** until it is measured (open item D9): the model is in the same region, and Neon is in Singapore, so each database statement crosses the Pacific.
+
+Any host that runs one container works the same way (Fly.io, Google Cloud Run): give it the same variables, and add its address at Auth0.
 
 ## AWS: App Runner
 

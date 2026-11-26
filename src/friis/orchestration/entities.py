@@ -22,6 +22,8 @@ MONTHS = {
         start=1,
     )
 }
+# The short forms a reader types ("Jan 2025", "Sept 2024"). "May" is its own short form.
+MONTHS |= {name[:3]: number for name, number in list(MONTHS.items())} | {"sept": 9}
 # Region words -> the `market_indicators.region` vocabulary (data fix D2).
 REGIONS = {
     "asia": "Asia",
@@ -47,6 +49,22 @@ STATUSES = {
     "approved": "Approved",
     "pending": "Pending",
 }
+# Sector words -> the `portfolio_holdings.sector` vocabulary (data fix D4). A test holds
+# every value to the data. "Emerging markets" is written in the plural on purpose: the
+# asset "Emerging Market ETF" is not the sector.
+SECTORS = {
+    "technology": "Technology",
+    "tech": "Technology",
+    "financial services": "Financial Services",
+    "emerging markets": "Emerging Markets",
+    "energy": "Energy",
+    "healthcare": "Healthcare",
+    "real estate": "Real Estate",
+    "government bonds": "Government Bonds",
+    "corporate bonds": "Corporate Bonds",
+    "commodities": "Commodities",
+    "consumer": "Consumer",
+}
 _SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "mn": 1e6, "million": 1e6, "b": 1e9}
 _SCALE |= {"bn": 1e9, "billion": 1e9}
 _AMOUNT = re.compile(r"\$\s?(\d+(?:\.\d+)?)\s*(thousand|million|billion|mn|bn|k|m|b)?\b", re.I)
@@ -54,6 +72,13 @@ _MIN_SCORE = re.compile(
     r"\b(?:risk[_ ]score|score)s?\s+(?:above|over|greater than|>)\s*(\d{1,3})\b"
 )
 _SCORE = re.compile(r"\bscore of (\d{1,3})\b")
+# A weight to list holdings by: "exceeding 10% allocation", "above 7.5%", "exceed a 10%
+# allocation". A percentage with no such word before it is a figure the question
+# quotes, never a threshold.
+_MIN_ALLOCATION = re.compile(
+    r"\b(?:above|over|exceed(?:s|ing)?|greater than|more than)\s+(?:an?\s+|the\s+)?"
+    r"(\d{1,2}(?:\.\d+)?)\s?%"
+)
 _TIER = re.compile(r"\btier ([1-5])\b")
 _CATEGORY = re.compile(r"\b(high|medium|moderate|low)[- ]risk\b")
 _MONTH = re.compile(rf"\b({'|'.join(MONTHS)}) (\d{{4}})\b")
@@ -66,6 +91,8 @@ class Entities:
     risk_category: str | None = None  # "High", "Medium", "Low" (Moderate is Medium, D4)
     score: int | None = None  # "a score of 50"
     min_score: int | None = None  # "risk_score above 70"
+    min_allocation: float | None = None  # "holdings exceeding 10% allocation" -> 10.0
+    sector: str | None = None  # "the technology sector" -> "Technology"
     tier: int | None = None  # "a Tier 5 asset"
     amount: float | None = None  # "$3M" -> 3000000.0
     month: date | None = None  # "January 2025" -> 2025-01-01
@@ -109,6 +136,8 @@ def extract(question: str, asset_names: Iterable[str]) -> Entities:
         ),
         score=int(m.group(1)) if (m := _SCORE.search(text)) else None,
         min_score=int(m.group(1)) if (m := _MIN_SCORE.search(text)) else None,
+        min_allocation=float(m.group(1)) if (m := _MIN_ALLOCATION.search(text)) else None,
+        sector=next((v for k, v in SECTORS.items() if mentions(text, k)), None),
         tier=int(m.group(1)) if (m := _TIER.search(text)) else None,
         amount=amount_in(question),
         month=date(int(month.group(2)), MONTHS[month.group(1)], 1) if month else None,

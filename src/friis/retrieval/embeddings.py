@@ -74,6 +74,8 @@ class OpenAIEmbedder:
         self, api_key: str, base_url: str = OPENAI_URL, deployment: str | None = None
     ) -> None:
         self._send_as = deployment or self.name
+        # Where the calls go, for the trace: only Azure names a deployment (llm.endpoint).
+        self.service = "azure_openai" if deployment else "openai"
         self._client = httpx.Client(
             base_url=base_url,
             headers={"Authorization": f"Bearer {api_key}"},
@@ -90,6 +92,7 @@ class OpenAIEmbedder:
                 "embedding.batch",
                 observation_type="embedding",
                 model=self.name,
+                service=self.service,
                 texts=len(batch),
                 usage_known=False,
             ) as span:

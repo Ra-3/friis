@@ -90,6 +90,11 @@ def _parser() -> argparse.ArgumentParser:
                 "--langfuse-dataset", help="publish a fresh graph experiment to this dataset"
             )
             cmd.add_argument(
+                "--trace",
+                action="store_true",
+                help="send each item's trace to Langfuse too (an experiment always does)",
+            )
+            cmd.add_argument(
                 "--judge",
                 action="store_true",
                 help="score answers with the judge model too (SLOs 1, 2, 5, 7; costs money)",
@@ -132,10 +137,13 @@ async def _graph_run(
         kwargs={"autocommit": True},
     )
     await pool.open(wait=True)
-    # Every evaluated question is traced when Langfuse is configured: its steps, its
-    # model calls with tokens and cost, and this run's scores for it (Nov 24). Until
-    # then only a --langfuse-dataset experiment was, so a plain run left no trace.
-    observer = observer_from_environment(environment="evaluation")
+    # A run is traced when it is asked to be: --trace, or an experiment, which is the
+    # run a reader looks for in Langfuse (under its dataset). From Nov 24 to Nov 26 every
+    # run was traced whenever the keys were set: one day's measuring left 867 traces and
+    # their scores in the trace list, and the questions people asked were lost among
+    # them (the owner's decision, review log F84). The report holds every score either way.
+    wanted = args.trace or bool(args.langfuse_dataset)
+    observer = observer_from_environment(environment="evaluation") if wanted else None
     try:
         if args.langfuse_dataset and observer is None:
             raise ValueError("Langfuse is unavailable; no experiment was run")
@@ -184,6 +192,8 @@ async def _graph_run(
                     run_name if args.repeat == 1 else f"{run_name}-{repetition}",
                     args.concurrency,
                     remaining,
+                    judge=args.judge_model,
+                    against=observer.against,
                 )
                 args.experiment_urls = [*getattr(args, "experiment_urls", []), url]
                 args.experiment_ids = [*getattr(args, "experiment_ids", []), experiment_id]
@@ -196,11 +206,13 @@ async def _graph_run(
                     judge=args.judge_model,
                 )
                 if observer is not None:  # each trace carries what this run scored it
+                    from friis.evaluation.experiments import score_name  # noqa: PLC0415
+
                     for result in results:
                         if result.observation.request_id:
                             observer.score(
                                 result.observation.request_id,
-                                {f"eval.{name}": value for name, value in result.scores.items()},
+                                {score_name(k): value for k, value in result.scores.items()},
                             )
             runs.append(results)
             spent += sum(r.observation.cost_usd or 0.0 for r in results)
@@ -219,6 +231,7 @@ async def _graph_run(
                     observer.client,
                     args.experiment_ids,
                     args.repeatability,
+                    observer.against,
                 )
         return system, runs[0]  # the main score/latency report describes the first run
     finally:
@@ -351,9 +364,6 @@ def main(argv: list[str]) -> int:
         return 2
     if args.langfuse_dataset and args.system != "graph":
         print("--langfuse-dataset requires --system graph", file=sys.stderr)
-        return 2
-    if args.judge and args.langfuse_dataset:
-        print("--judge does not run inside a Langfuse experiment yet", file=sys.stderr)
         return 2
     if args.repeat != 1 and (args.repeat < 3 or args.system != "graph"):
         print("--repeat needs at least 3 runs and --system graph", file=sys.stderr)

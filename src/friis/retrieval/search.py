@@ -26,6 +26,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
+from friis.observability.tracing import child_span
 from friis.retrieval.embeddings import Embedder
 from friis.retrieval.ingest import Chunk
 from friis.retrieval.ranking import best_per_section, best_rows, reciprocal_rank_fusion
@@ -142,14 +143,34 @@ class HybridRetriever:
         self._embedder = embedder
 
     async def keyword(self, question: str, k: int = CANDIDATES) -> list[str]:
-        async with self._pool.connection() as conn:
-            cur = await conn.execute(_KEYWORD, {"q": question, "k": k})
-            return [row[0] for row in await cur.fetchall()]
+        """The keyword search: one statement on PostgreSQL's full-text index."""
+        with child_span(
+            "keyword.search", observation_type="tool", service="postgresql", k=k
+        ) as span:
+            span.content["input"] = {"query": question, "k": k}
+            async with self._pool.connection() as conn:
+                cur = await conn.execute(_KEYWORD, {"q": question, "k": k})
+                found = [row[0] for row in await cur.fetchall()]
+            span.attributes["hits"] = len(found)
+            span.content["output"] = found  # chunk IDs (dashboard only)
+            return found
 
     def dense(self, question: str, k: int = CANDIDATES) -> list[str]:
         """The vector search: one call to the embedding model, one to the vector store."""
         [vector] = self._embedder.embed([question])
-        return [chunk_id for chunk_id, _ in self._store.search(vector, k)]
+        # Its own step in a trace, so a reader sees which store was asked and how long
+        # it took, apart from the embedding call before it.
+        with child_span(
+            "vector.search",
+            observation_type="tool",
+            service=getattr(self._store, "name", "vector store"),
+            k=k,
+        ) as span:
+            span.content["input"] = {"dimensions": len(vector), "k": k}
+            found = [chunk_id for chunk_id, _ in self._store.search(vector, k)]
+            span.attributes["hits"] = len(found)
+            span.content["output"] = found  # chunk IDs (dashboard only)
+            return found
 
     async def search(self, question: str, k: int = 5) -> list[Retrieved]:
         # The two searches at once: the vector one in a thread (blocking clients).

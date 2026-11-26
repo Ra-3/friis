@@ -1,0 +1,91 @@
+# The one-container image, built from the tree of the commit that follows, run on the laptop on Nov 26, 2026 (late evening)
+# friis:local (735 MB), port 10000 as a host sets it, header mode, a throwaway local database, GPT-5 Mini (Azure East US 2), Astra DB and Langfuse live
+# At start: Langfuse connected; steps link to 4 published skills; scores written against 31 score configs. Memory in use after the checks: 132.8 MiB. Error lines in its log: 0
+
+## scripts/smoke_test.py --url http://localhost:8082
+PASS  200      2.2 ms  GET   /health                                            getHealth
+PASS  200     48.2 ms  GET   /ready                                             getReadiness
+PASS  200      2.2 ms  GET   /api/v1/version                                    getVersion
+PASS  200      1.9 ms  GET   /api/v1/policy/limits                              getPolicyLimits
+PASS  200      1.8 ms  GET   /api/v1/policy/escalation-triggers                 listEscalationTriggers
+PASS  200      2.2 ms  POST  /api/v1/tools/risk-tier                            computeRiskTier
+PASS  200      2.2 ms  POST  /api/v1/tools/limit-check                          checkLimits
+PASS  200      2.2 ms  POST  /api/v1/tools/approval-route                       findApprovalRoute
+PASS  200   4768.6 ms  POST  /api/v1/queries                                    askQuestion
+PASS  200      6.8 ms  GET   /api/v1/escalations                                listEscalations
+PASS  200      4.7 ms  GET   /api/v1/escalations/1bbf2e87-823a-484c-bd31-e6455feee5a5  getEscalation
+PASS  200      7.7 ms  POST  /api/v1/escalations/1bbf2e87-823a-484c-bd31-e6455feee5a5/decision  decideEscalation
+PASS  200   2523.7 ms  POST  /api/v1/queries/stream                             askQuestionStreaming
+PASS  200      3.6 ms  GET   /api/v1/ops/stream                                 streamOperations
+PASS  200      5.3 ms  GET   /api/v1/threads/pm-session-1                       getThread
+PASS  200      5.0 ms  GET   /metrics                                           getMetrics
+PASS  200     14.7 ms  GET   /api/v1/ops/summary                                getOperationsSummary
+PASS  200      3.1 ms  GET   /api/v1/ops/requests                               listRecentRequests
+PASS  200      3.5 ms  GET   /api/v1/ops/requests/smoke-test                    getRequestTrace
+PASS  200      2.7 ms  GET   /api/v1/ops/logs                                   listRecentLogs
+PASS  200      7.9 ms  GET   /api/v1/admin/configuration                        getConfiguration
+PASS  200     10.7 ms  GET   /api/v1/admin/data                                 getDataOverview
+PASS  501      2.5 ms  POST  /api/v1/auth/token                                 issueToken
+PASS  200      2.2 ms  GET   /api/v1/auth/config                                getLoginConfig
+PASS  200      1.9 ms  GET   /api/v1/auth/me                                    getCaller
+PASS  501      2.4 ms  POST  /api/v1/ingestions                                 startIngestion
+PASS  501      2.4 ms  POST  /api/v1/payments/webhook                           receivePaymentWebhook
+PASS  403      2.0 ms  GET   /api/v1/escalations                                guard: tickets need a reviewer
+PASS  409      4.5 ms  POST  /api/v1/escalations/1bbf2e87-823a-484c-bd31-e6455feee5a5/decision  guard: a ticket is decided once
+PASS  422      2.1 ms  POST  /api/v1/tools/risk-tier                            guard: bad input is a 422
+PASS  404      1.9 ms  GET   /api/v1/no-such-endpoint                           guard: unknown paths are a 404
+
+31 of 31 calls passed; 27 operations checked
+
+## node scripts/ui_e2e.mjs 9333 <folder> http://localhost:8082/   (the page's own config.json)
+PASS  the page opens on the ask screen, in development mode
+PASS  before any question, the run graph shows the path every question takes
+PASS  a policy question is answered with quoted clauses: {"state":"Answered by FRIIS","clauses":7,"done":"Code A2 A1 A3 A1 A8 A7 A1 A8","skipped":3,"meter":"1","summary":"A Medium-risk portfolio has a maximum drawdown limit of 8%.134 Breach of the 8% limit 
+PASS  the run graph shows the agents that ran and the ones the plan left out: Code A2 A1 A3 A1 A8 A7 A1 A8
+PASS  a released answer has its checked summary (with a model key), or says why not: A Medium-risk portfolio has a maximum drawdown limit of 8%.134 Breach of the 8% limit triggers rebalance, risk review, committee notification, and recovery target within 120 days.25 
+PASS  the Sources tab numbers what was read: 5 sources
+PASS  the Trace tab gives the request ID: 34a2b123db934839a939df85736fa311
+PASS  a lookup's rows are a table, and a column heading sorts it: 10 rows; risk score ↑ ascending
+PASS  a limit check sends A3 and A4 out at the same time: {"said":1,"a3":"A3 Retrieve: done","a4":"A4 Query data: done","plan":"A1 Plan3 specialists"}
+PASS  an override request goes to a person with a ticket: c9e0faf8-163a-452f-80d1-5d99d8519e63
+PASS  a portfolio manager is offered no link into the queue
+PASS  a request for investment advice is refused before any agent runs
+PASS  a refusal shows no confidence: a rule decided it
+PASS  the queue, the dashboard and Admin stay closed to a portfolio manager
+PASS  the navigation shows how many tickets wait, counted again after the answer: 4
+PASS  the answer's link opens its own ticket in the queue: 9746189d-c03e-48e2-bd35-eadbd67ff221
+PASS  the queue's search narrows the list
+PASS  a reviewer cannot decide a ticket they raised, and the page says who must: Forbidden: You raised this ticket, so another reviewer must decide it (cio).
+PASS  another reviewer's decision is recorded, stamped, and the form is gone
+PASS  the count of waiting tickets drops when one is decided
+PASS  the dashboard shows the figures against their targets: Questions = 8 | P95 latency, single route = 7.96 s | P95 latency, full risk review = — | Cost per question = $0.00023 | Model calls = 7 | Server errors = 3
+PASS  a not-ready probe is counted beside the server errors, not among them: Server errors363 requests answered since startNot ready: 0
+PASS  the chart plots the single-route questions
+PASS  the requests list opens on the questions alone: Handed to a person | Refused | Handed to a person | Policy documents and portfolio data | Portfolio data | Policy documents | Policy documents and portfolio data | Policy documents and portfolio data
+PASS  all requests are one click away, without the dashboard's own reads: GET /api/v1/escalations | POST /api/v1/escalations/{ticket_id}/decision | GET /api/v1/escalations | GET /api/v1/escalations | POST /api/v1/escalations/{ticket_i
+PASS  a request opens as a timeline of its steps: http graph.guard graph.classify llm.complete graph.plan graph.query_data tool.sql_query graph.retrieve tool.hybrid_search keyword.search embedding.batch vector.search tool.hybrid_search graph.assess graph.draft graph.verify graph.triggers graph.escalate
+PASS  the address follows the open request, so a trace can be linked to: ?request=198e37991c174ad7ae980a87379d9722
+PASS  the drawer and its scrim cover the window, not the page area inside it: {"top":0,"bottom":900,"right":1440,"scrim":"1440x900","window":"1440x900"}
+PASS  the log lists what the service logged
+PASS  the live feed is receiving
+PASS  Admin says what the process runs on: Servicefriis 0.1.0verification environmentStarted11/26/2026, 11:15:01 PMup for 1 min 11 sSign-inNone: the role is chosen in the page (develo
+PASS  the agent map shows whom a route sends out, and an agent's budget: {"out":"A3 A6","card":"Risk assessment","says":"For portfolio data, the plan sends out A4, A5."}
+PASS  Admin lists every operation with who may call it: {"rows":27,"admin":3}
+PASS  Admin counts what the database holds: Policy chunks3747 documentsTickets53 pending, 2 rejectedAudit rows7append-onlyConversation turns163 conversationsAccount
+PASS  the command palette finds a screen, goes there and closes
+PASS  the status page shows the readiness checks
+PASS  a screen opens from its own address, with the reader's role kept
+PASS  with nothing chosen the page follows the device (dark here)
+PASS  Light turns the whole page light on a dark device, the rail included: {"body":246,"rail":255,"card":255}
+PASS  Dark is remembered, and the control shows which is in force
+PASS  no request failed and the page logged no error
+
+## scripts/observability_check.py --url http://localhost:8082 --log <container log> --langfuse
+PASS  request: HTTP 200, ID obs-d609562f9b69
+PASS  request ID kept: sent obs-d609562f9b69, got obs-d609562f9b69
+PASS  metric friis_http_requests_total: +2
+PASS  metric friis_tool_calls_total: +1
+PASS  metric friis_embedding_tokens_total: present
+PASS  log spans: 15 spans; missing none
+PASS  Langfuse trace: trace 9779d23ecaa87e9ccbaa7305f4c8a43c: 14 observations; missing none
+all checks passed

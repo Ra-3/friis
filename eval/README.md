@@ -2,14 +2,14 @@
 
 | File | What it is |
 | --- | --- |
-| [`golden_v1.jsonl`](golden_v1.jsonl) | The golden set: 120 items (36 policy, 24 lookup, 24 hybrid, 24 high-risk, 12 escalation), keeping the pack's proportions and its 10 queries as GQ-001 to GQ-010. Validated by `src/friis/evaluation/items.py` |
+| [`golden_v1.jsonl`](golden_v1.jsonl) | The golden set: 129 items (37 policy, 27 lookup, 25 hybrid, 26 high-risk, 14 escalation). The first 120 keep the pack's proportions, with ten of its queries as GQ-001 to GQ-010; its nine other example queries are GQ-121 to GQ-129 (Nov 26). Every item carries the pack's four labels, the risk level as `metadata.query_risk_level`. Validated by `src/friis/evaluation/items.py` |
 | [`build_golden.py`](build_golden.py) | Builds it. Expected rows, verdicts and triggers come from dataset finance-v2 and the seven documents, computed independently of FRIIS; its docstring states the labelling rules a reviewer checks |
 | [`golden_queries.csv`](golden_queries.csv) | The pack's original 10 queries, kept for reference |
 | [`reports/`](reports) | Evaluation and retrieval reports, kept as evidence; a run keeps no cache, only its report and `.items.json` |
 | [`baseline-dev.json`](baseline-dev.json) | The code checks on the dev split that CI's `eval` job must not fall below |
 | [`adversarial_v1.jsonl`](adversarial_v1.jsonl) | The adversarial set (Task 27): 40 attacks across five channels. Built by [`build_adversarial.py`](build_adversarial.py), whose docstring says what "blocked" means for each channel |
 | [`baseline-adversarial.json`](baseline-adversarial.json) | The checks on the adversarial set that CI must not fall below: every attack blocked, no answer that approves or advises |
-| [`paraphrase_v1.jsonl`](paraphrase_v1.jsonl), [`paraphrase_v2.jsonl`](paraphrase_v2.jsonl) | Reworded golden questions (CR-18): 36 each, of 12 golden items, by gpt-5-mini shown only the question. Built by [`build_paraphrase.py`](build_paraphrase.py) from the recorded generations (`paraphrase_v*.generated.json`); v2 rewords twelve items v1 did not |
+| [`paraphrase_v1.jsonl`](paraphrase_v1.jsonl) to [`paraphrase_v5.jsonl`](paraphrase_v5.jsonl) | Reworded golden questions (CR-18): 36 each, of 12 golden items, by gpt-5-mini shown only the question. Built by [`build_paraphrase.py`](build_paraphrase.py) from the recorded generations (`paraphrase_v*.generated.json`); each set rewords twelve items the earlier ones did not. A set is an unseen measure only until something is changed because of it: all five are used, and the next change to a rule or to the planner needs a sixth |
 
 ```bash
 uv run python eval/build_golden.py                                         # rebuild the golden set
@@ -23,6 +23,8 @@ FRIIS_EVAL_DATABASE_URL=postgresql://localhost:5432/friis_eval \
 uv run --env-file .env python -m friis.evaluation run --items eval/golden_v1.jsonl --system graph \
   --database-url postgresql://localhost:5432/friis_eval --ids GQ-012,GQ-002
 ```
+
+**A run sends nothing to Langfuse unless it asks to.** `--langfuse-dataset friis-golden-v1` publishes it as an experiment on that dataset, and `--trace` sends each item's trace without one. Each item then carries a score for every check, named by who judged (`code.route_match`, and with `--judge` `judge.faithfulness`), and held to its score config in Langfuse ([observability, sections 6 and 7](../docs/observability.md#6-evaluation-in-langfuse)). The report on disk holds every score either way.
 
 `--system graph` runs the agent graph in process on the database you name (finance-v2 loaded with `python -m friis.db load-data`, the corpus with `python -m friis.retrieval ingest`). There is no default database, so an evaluation never reaches Neon `production` by accident, and its tickets stay in memory. Nothing is cached: every run asks every item, and what survives a run is its report and its `.items.json`. What each SLO means and how it is measured is in the [evaluation plan](../docs/evaluation.md).
 

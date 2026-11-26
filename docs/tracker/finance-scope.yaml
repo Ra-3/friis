@@ -24,11 +24,12 @@ statuses:
   - {row: 55, starts: "D8", status: Fixed}
   - {row: 56, starts: "D9", status: Fixed}
 
-# Golden set: items drafted per category in eval/golden_v1.jsonl (120 in all; the pack
-# asks for 50). A test compares these counts with the file.
+# Golden set: items drafted per category in eval/golden_v1.jsonl (129 in all; the pack
+# asks for 50, and 120 keep its proportions; nine more are its other example queries,
+# added Nov 26, F81). A test compares these counts with the file.
 golden_drafted:
-  - {row: 60, starts: "Investment policy", category: policy, drafted: 36}
-  - {row: 61, starts: "Structured lookup", category: lookup, drafted: 24}
-  - {row: 62, starts: "Hybrid risk", category: hybrid, drafted: 24}
-  - {row: 63, starts: "High-risk financial", category: high_risk, drafted: 24}
-  - {row: 64, starts: "Escalation scenarios", category: escalation, drafted: 12}
+  - {row: 60, starts: "Investment policy", category: policy, drafted: 37}
+  - {row: 61, starts: "Structured lookup", category: lookup, drafted: 27}
+  - {row: 62, starts: "Hybrid risk", category: hybrid, drafted: 25}
+  - {row: 63, starts: "High-risk financial", category: high_risk, drafted: 26}
+  - {row: 64, starts: "Escalation scenarios", category: escalation, drafted: 14}

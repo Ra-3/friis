@@ -110,7 +110,13 @@ def test_one_question_is_one_trace_found_by_its_request_id():
         "graph.escalate",
     }
     root = by_name["http"]
-    assert root.attributes == {"method": "POST", "route": "/api/v1/queries", "status": 200}
+    # The middleware says which kind of traced request it is: a question, here.
+    assert root.attributes == {
+        "method": "POST",
+        "kind": "question",
+        "route": "/api/v1/queries",
+        "status": 200,
+    }
     assert by_name["graph.classify"].attributes["route"] == "rag"
     # A known conflict (P1) with nothing indexed to quote: E8 and E9.
     assert by_name["graph.triggers"].attributes["triggers"] == ["E8", "E9"]

@@ -1,54 +1,58 @@
 # FRIIS Observability
 
-Tracing in Langfuse, metrics in Prometheus, the operations dashboard, and a script for showing them · updated Nov 25, 2026
+Tracing in Langfuse, metrics in Prometheus, the operations dashboard, what FRIIS keeps in Langfuse beside its traces, and a script for showing them · updated Nov 26, 2026
 
 ## 1. In one minute
 
 1. **Every question becomes one trace.** FRIIS's own tracer records each step of a request. With the three `LANGFUSE_*` keys set, each step is mirrored to Langfuse in the same tree.
 2. **Only a question and a reviewer's decision are traces.** A page load, a tool check or a poll is logged and counted, and never sent to Langfuse.
-3. **A trace reads in LangGraph's and LangChain's words:** the request, the run of the graph (`LangGraph`), each step by its agent (`A2 classify`), each model call (`ChatModel …`), each tool and each search.
+3. **A trace reads in LangGraph's and LangChain's words:** it opens on the run of the graph (`LangGraph`), then each step by its agent (`A2 classify`), each model call (`ChatModel …`), each tool and each search. A call that leaves the process ends with the service it went to (`· Azure OpenAI`, `· Astra DB`, `· PostgreSQL`), so which agent called which API is read off the tree.
 4. **A trace is found by its request ID.** The `X-Request-ID` a user sees is the seed of the Langfuse trace ID.
-5. **Each model call is a generation**, with the model snapshot, the prompt version, the tokens and the cost in dollars.
+5. **Each model call is a generation**, with the model snapshot, the tokens and the cost in dollars, and it is linked to its prompt version in Langfuse's prompt management, where every FRIIS prompt is published under the same name and number.
 6. **Text is sent only with `FRIIS_TRACE_CONTENT=1`.** Without it, Langfuse gets step names, timings, decisions, tokens and cost.
 7. **Langfuse is never on the critical path.** If its keys are wrong or the service is down, FRIIS logs it once and answers as usual.
+8. **Langfuse holds more of FRIIS than its traces:** every prompt version, the four specialists as skills, a definition for every score, a dashboard, and a queue for a person who reads the answers. One command makes them from FRIIS's own definitions (section 7).
 
 ## 2. The trace of one question
 
-Every step a question can take, as it reads in Langfuse (read back on Nov 25). No one question has them all: an answer that goes to a person gets no summary, and a released answer opens no ticket.
+Every step a question can take, as it reads in Langfuse (read back on Nov 26, after the trace was made to open on the run of the graph and to name each service, review log F84). No one question has them all: an answer that goes to a person gets no summary, and a released answer opens no ticket.
 
 ```text
-question                                                 the trace's name
-  POST /api/v1/queries/stream                span        the request
-    LangGraph                                chain       the run of the graph
-      guard                                  guardrail
-      A2 classify                            agent
-        ChatModel a2_intent_classifier.v5    generation
-      A1 plan                                agent
-      A3 retrieve                            agent       step 4 ┐ one stage: LangGraph ran
-        hybrid_search (search)               retriever          │ both in one super-step
-          Embeddings text-embedding-3-small  embedding          │
-        hybrid_search (conflict sections)    retriever          │
-      A4 query_data                          agent       step 4 ┘
-        sql_query (holdings_with_risk)       tool
-      A5 assess                              agent
-      A1 draft                               agent
-      A8 verify                              evaluator
-      A7 triggers                            agent
-      A7 escalate                            tool
-      A1 summarise                           agent
-        ChatModel a1_answer_summary.v1       generation
-      A8 critique                            evaluator
-        ChatModel a8_answer_verifier.v2      generation
+LangGraph · hybrid                                       the trace's name: the run and its route
+  LangGraph                                  chain       the run of the graph; the request is in its metadata
+    guard                                    guardrail
+    A2 classify                              agent
+      ChatModel a2_intent_classifier.v5 · Azure OpenAI           generation   → prompt a2_intent_classifier v5
+    A1 plan                                  agent
+    A3 retrieve                              agent       step 4 ┐ one stage: LangGraph ran
+      hybrid_search (search)                 retriever          │ both in one super-step
+        Embeddings text-embedding-3-small · Azure OpenAI         embedding
+        VectorStore search · Astra DB        retriever          │
+        keyword search · PostgreSQL          retriever          │
+      hybrid_search (conflict sections)      retriever          │
+    A4 query_data                            agent       step 4 ┘
+      sql_query (holdings_with_risk) · PostgreSQL                tool
+    A5 assess                                agent
+    A1 draft                                 agent
+    A8 verify                                evaluator
+    A7 triggers                              agent
+    A7 escalate                              tool
+    A1 summarise                             agent
+      ChatModel a1_answer_summary.v1 · Azure OpenAI              generation   → prompt a1_answer_summary v1
+    A8 critique                              evaluator
+      ChatModel a8_answer_verifier.v2 · Azure OpenAI             generation   → prompt a8_answer_verifier v2
 ```
 
 Steps appear only where the plan uses them: a lookup has no retrieval, a refusal stops after `guard`, and a summary is written only for a released answer from the documents.
+
+**A step says which skill it has to do with.** The planner's steps (`A2 classify`, its `ChatModel` call and `A1 plan`) name the four skills the plan could choose from, and a specialist's step names its own: `A3 retrieve` shows `friis-document-retrieval v1` in its metadata (section 7).
 
 **These are FRIIS's own steps under names a reader of LangChain traces knows.** FRIIS runs its graph on LangGraph and uses none of LangChain's model, tool or retriever classes: the model is called by FRIIS's own client. So a trace has no `ChatOpenAI` and no `RunnableSequence`, and nothing in it is a class that is not in the code. The mapping is one function, `shown_as` in `src/friis/observability/langfuse_trace.py`:
 
 | In Langfuse | Langfuse type | FRIIS's own span | What it decided (always sent) | Text, only with `FRIIS_TRACE_CONTENT=1` |
 | --- | --- | --- | --- | --- |
-| `POST /api/v1/queries` | span | `http` | Method, route, status | The question and role; the whole response |
-| `LangGraph` | chain | None: it exists only in Langfuse | The steps, in the order they started | The question; the whole response |
+| `LangGraph` | chain | `http` (a question's request) or `evaluation.item` | The request it arrived as (`request`), its status, and the steps in the order they started | The question and role; the whole response |
+| `POST /api/v1/escalations/{ticket_id}/decision` | span | `http` (a reviewer's decision) | Method, route, status | The ticket, the outcome and the note |
 | `guard` | guardrail | `graph.guard` | Passed, or refused with its rule | The question |
 | `A2 classify` | agent | `graph.classify` | Route, intent, use case, who decided, rules matched | The question |
 | `A1 plan` | agent | `graph.plan` | `stages`, `proposed`, `added`, `dropped` | The whole plan |
@@ -61,10 +65,12 @@ Steps appear only where the plan uses them: a lookup has no retrieval, a refusal
 | `A7 escalate` | tool | `graph.escalate` | Who the ticket is assigned to | The ticket ID |
 | `A1 summarise` | agent | `graph.summarise` | `attempt`, `sentences`, `writer` | The evidence shown and the summary written |
 | `A8 critique` | evaluator | `graph.critique` | `verdict`, `checked_by`, `problems` | The summary and each problem named |
-| `ChatModel <prompt>.v<n>` | generation | `llm.complete` | Model snapshot, prompt version, tokens, cost | The prompts and the parsed reply |
-| `<tool> (<which use>)` | tool | `tool.<name>` | Outcome and attempt | What the tool was asked |
+| `ChatModel <prompt>.v<n> · <service>` | generation | `llm.complete` | Model snapshot, the service, the prompt version (linked to the prompt in Langfuse), tokens, cost | The prompts and the parsed reply |
+| `<tool> (<which use>)`, with `· PostgreSQL` on `sql_query` | tool | `tool.<name>` | Outcome and attempt | What the tool was asked |
 | `hybrid_search (<which use>)` | retriever | `tool.hybrid_search` | Outcome and attempt | The query |
-| `Embeddings <model>` | embedding | `embedding.batch` | Tokens, cost, vectors returned | The texts embedded |
+| `Embeddings <model> · <service>` | embedding | `embedding.batch` | The service, tokens, cost, vectors returned | The texts embedded |
+| `VectorStore search · Astra DB` | retriever | `vector.search` | The store asked, `k`, hits | The chunk IDs found |
+| `keyword search · PostgreSQL` | retriever | `keyword.search` | `k`, hits | The query; the chunk IDs found |
 
 **Identifiers on every observation** (its metadata), so one thing can be told from another and found again:
 
@@ -93,18 +99,20 @@ Each text field is cut at 20,000 characters, and text never goes to the local JS
 
 | In Langfuse | Holds |
 | --- | --- |
-| Trace name | `question`; `decision` for a reviewer's decision; `evaluation GQ-024` for an evaluated item |
+| Trace name | `LangGraph · rag`: the run of the graph and the route it took (`sql`, `hybrid`, `multi_agent`, `escalation`, `refused`); `decision` for a reviewer's decision; `evaluation GQ-024` for an evaluated item |
 | User | The logged-in user's ID, or `role:risk_manager` without login |
 | Session | The conversation (`thread_id`). A decision is filed in the session of the question that opened its ticket. For an evaluation, the run's name |
-| Tags | `role:…`, `route:…`, the use case, `decided_by:rule` or `model`, `escalated` with each trigger that fired (`E8`), `guardrail:…`; on a decision, `outcome:approved`, `rejected` or `refused` |
-| Scores | `confidence`, `verified`, `escalated`, `summarised`; an evaluation adds `eval.task_success`, `eval.route_match` and the rest |
+| Tags | `friis` first, on every trace and each of its steps; then `role:…`, `route:…`, the use case, `decided_by:rule` or `model`, `escalated` with each trigger that fired (`E8`), `guardrail:…`; on a decision, `outcome:approved`, `rejected` or `refused` |
+| Scores | `confidence` (0 to 1), and three yes/no scores: `verified`, `escalated`, `summarised`. An evaluation adds `code.<check>` for each check made by code and, with the judge, `judge.<check>`. Each is held to its score config (section 7) |
 | Environment, release | `FRIIS_ENVIRONMENT`, or `evaluation`; the FRIIS version |
 
 - **By request ID:** the trace ID is `Langfuse.create_trace_id(seed=request_id)`, so a quoted `X-Request-ID` finds its trace with no lookup table.
-- **Every question:** filter on Name = `question`.
+- **Everything FRIIS sent:** filter on the tag `friis`. The Langfuse project also holds other work, and that tag is on every FRIIS trace and each of its steps.
+- **Every question:** filter on the Environment (`local`, or the deployment's), or on a Name that starts with `LangGraph`. Evaluations are in the environment `evaluation`, and only when a run asked to be traced.
+- **Every call that used a prompt version:** open the prompt under **Prompts**; its linked generations, their cost and their latency are listed there.
 - **Every question where a trigger fired:** filter on the tag, for example `E8`.
 - **Where something went wrong:** filter on Level = Warning or Error.
-- **Dropped summaries:** filter on the score `summarised = 0`. The `A8 critique` step says whether code or the model rejected it.
+- **Dropped summaries:** filter on the score `summarised` = False. The `A8 critique` step says whether code or the model rejected it.
 - **What is not a trace.** The middleware marks every request that is neither a question nor a decision `log_only`, and every poll (`/health`, `/ready`, `/metrics`, the docs pages, every path under `/api/v1/ops/`) `probe`. Both are logged and counted, and neither is sent (review log F47, F51, F59).
 - **Is it connected?** Startup logs `Langfuse is connected: traces go to …`, and `GET /ready` reports `checks.tracing` (`langfuse` or `log only`).
 
@@ -139,6 +147,9 @@ FRIIS does not call Langfuse from its agents. Every step opens a span on FRIIS's
 | `LangfuseObserver` | `src/friis/observability/langfuse_trace.py` | Mirrors each span as a Langfuse observation, and holds a run's steps in one `LangGraph` observation |
 | `shown_as` | `langfuse_trace.py` | The whole mapping from FRIIS's span to the name and type Langfuse shows |
 | `TRACED` | `src/friis/api/middleware.py` | The two kinds of request that become a trace |
+| `skills_of`, `against` | `langfuse_trace.py` | Which skills a step points at, and the score config a score is written against. Both come from what the exporter read at startup |
+| `friis.skills` | `src/friis/skills/` | Builds each specialist's skill from the plan's tables, `config/agents.yaml`, the tool registry and the pinned prompts, and publishes it |
+| `langfuse_setup` | `src/friis/observability/langfuse_setup.py` | The score definitions, the dashboard's widgets and the queue for a person: what is made, and how each is found again by its name |
 | `ops_view` | `src/friis/observability/ops_view.py` | The dashboard's views. It never reads a span's `content` |
 
 **Details reviewers notice**
@@ -153,12 +164,24 @@ FRIIS does not call Langfuse from its agents. Every step opens a span on FRIIS's
 
 | What | Where in Langfuse |
 | --- | --- |
-| Golden set, 120 questions | **Datasets** → `friis-golden-v1` |
+| The prompts, every version | **Prompts**: one prompt per file family (`a2_intent_classifier`), version *n* is file `.v<n>.yaml`, and the pinned version carries the label `production`. The judge's prompt is `eval_judge` |
+| Golden set, 129 questions | **Datasets** → `friis-golden-v1` |
 | Attack set, 40 attacks | **Datasets** → `friis-adversarial-v1` |
-| An evaluation run | **Sessions**: one session per run, one trace per item with its `eval.*` scores |
-| An experiment | A dataset → **Runs**, when the run was started with `--langfuse-dataset` |
+| An experiment | A dataset → **Runs**, when the run was started with `--langfuse-dataset`: one trace per item, linked to its dataset item |
+| The evaluators' results | **Scores** on each experiment item: `code.<check>` for the checks made by code (`code.route_match`, `code.task_success`, `code.context_precision`, …) and, with `--judge`, `judge.faithfulness`, `judge.answer_relevance`, `judge.accuracy` and `judge.judge_score`. Each score's comment says what it checks and which SLO it measures |
+| A traced run that is no experiment | **Sessions**: one session per run, one trace per item with the same `code.<check>` and `judge.<check>` scores, when the run was started with `--trace` |
+| A person's reading of the answers | **Annotation queues** → `FRIIS: a person reads <experiment>`: the run's items in their own order, each to be marked `human.accuracy` (Right, Partly or Wrong) |
 
-Any `python -m friis.evaluation run --system graph` is traced when the keys are set. To link a run to a dataset as an experiment, on a throwaway database and never on Neon `production`:
+**An evaluation run is traced only when it asks to be** (`--trace`, or an experiment), since Nov 26. Before that every run was traced whenever the keys were set, and one day's measuring left 867 traces in the list (review log F84). The report on disk holds every score either way.
+
+**The prompts are a published copy, never the source.** The files in `src/friis/prompts/` are what runs, pinned in `config/agents.yaml`; FRIIS never reads a prompt back from Langfuse. After a prompt file is added or a pin moves:
+
+```bash
+uv run --env-file .env python -m friis.prompts publish --check   # what differs; writes nothing
+uv run --env-file .env python -m friis.prompts publish
+```
+
+To link a run to a dataset as an experiment, on a throwaway database and never on Neon `production`:
 
 ```bash
 uv run --env-file .env --extra observability python -m friis.evaluation push \
@@ -166,16 +189,81 @@ uv run --env-file .env --extra observability python -m friis.evaluation push \
 uv run --env-file .env --extra observability python -m friis.evaluation run \
   --items eval/golden_v1.jsonl --system graph \
   --database-url "$FRIIS_EVAL_DATABASE_URL" \
-  --ids GQ-002,GQ-003,GQ-005,GQ-010,GQ-024 \
-  --repeat 3 --concurrency 1 --budget-usd 0.03 \
-  --langfuse-dataset friis-golden-v1 --report-name langfuse-demo
+  --judge --budget-usd 0.30 \
+  --langfuse-dataset friis-golden-v1 --report-name golden-judged
 ```
 
-- The cloud copies match the local files, and a run refuses to start if they have drifted.
+- The cloud copies match the local files, and a run refuses to start if they have drifted: push the dataset after any change to its builder.
 - Scores are attached to experiment items, not to the run. After `--repeat`, two run-level scores summarise the group: `code.factual_repeatability` and `code.exact_answer_repeatability`.
+- The judge is gpt-5-mini, the writer's own model (D3): its scores' comments say so.
 - How each SLO is measured is in the [evaluation plan](evaluation.md).
 
-## 7. Metrics and alerts
+## 7. What FRIIS keeps in Langfuse
+
+Langfuse holds more of FRIIS than its traces. Everything in this table is made from FRIIS's own definitions by one command. It can be run again: it makes what is missing and leaves the rest.
+
+```bash
+uv run --env-file .env python -m friis.observability langfuse --check   # what is missing; writes nothing
+uv run --env-file .env python -m friis.observability langfuse           # make it
+uv run --env-file .env python -m friis.observability langfuse --review live-golden-129-judged   # and queue one run for a person
+```
+
+| In Langfuse | What is there | Made from |
+| --- | --- | --- |
+| **Prompts** | 15 versions of 8 prompts. The pinned version carries the label `production`, and each model call is linked to its version | The files in `src/friis/prompts/` and `eval/prompts/` (`friis.prompts.publish`) |
+| **Skills** | 4 skills, one for each specialist the planner can choose: `friis-document-retrieval` (A3), `friis-portfolio-analytics` (A4), `friis-risk-assessment` (A5), `friis-compliance-validation` (A6). Each holds a `SKILL.md` (when the supervisor plans it, its tools, its prompts, its limits), a note on each tool and its pinned prompt files | `plan.SPECIALISTS`, `config/agents.yaml`, the tool registry, the pinned prompts, and the planner prompt's own sentence about the specialist (`friis.skills`) |
+| **Score configs** (Settings → Scores) | 31 definitions: the four scores on every question, 18 `code.` checks, 4 `judge.` scores, an item's time and cost, two repeatability scores, and `human.accuracy` | `langfuse_setup.score_kinds`, which takes each check's name and description from the evaluation code |
+| **Dashboards** | `FRIIS: questions, cost and checks`, nine widgets | `langfuse_setup.WIDGETS` |
+| **Annotation queues** | `FRIIS: a person reads live-golden-129-judged`: that run's 129 items | The experiment's items, in their own order (`--review`) |
+
+**Everything FRIIS sends carries the tag `friis`.** The Langfuse project also holds other work. The exporter puts the tag first on every trace and on each of its steps, so one filter gives FRIIS's traces, steps and scores, and the dashboard's step-level widgets use it.
+
+**A skill describes a specialist. It is never what runs.** In Langfuse's words a skill is an instruction set that an agent does not need on every run. FRIIS has four such things: the specialists the planner picks for a question. A1, A2, A7 and A8 run on every question, so they are steps and not skills. The specialists are code, and no skill is loaded at run time: the published copy is a catalogue, and something a trace points at.
+
+- The planner's steps name the four skills the plan could choose from, and a specialist's step names its own. The step's metadata shows it as `friis-risk-assessment v1`; the link Langfuse's skill management reads is the span attribute `langfuse.observation.skills_available`.
+- A step links only to the `production` version whose files are what this code builds. A skill that was changed and not published again links to nothing, never to an older text.
+- The versions are asked of Langfuse once, when the process starts.
+
+**A score is held to its definition.** When the process starts, the exporter reads the score configs once. It then writes each score against the config that carries the score's name.
+
+| Score | Type in Langfuse | Written by |
+| --- | --- | --- |
+| `confidence` | Number, 0 to 1 | A8, on every question |
+| `verified`, `escalated`, `summarised` | Yes or no (BOOLEAN): shown as True or False, charted as a true-rate | The graph, on every question |
+| `code.<check>` (18) | Number, 0 to 1 | A check made by FRIIS's code, on an evaluation item |
+| `judge.<check>` (4) | Number, 0 to 1 | The judge model, gpt-5-mini, the writer's own model (D3) |
+| `latency_ms`, `llm_cost_usd` | Number, 0 or more | An evaluation item's time and cost |
+| `code.factual_repeatability`, `code.exact_answer_repeatability` | Number, 0 to 1 | A repeated run, on the experiment |
+| `human.accuracy` | Category: Right, Partly, Wrong | A person, in the annotation queue |
+
+- A value that does not fit its definition is written as a plain number. No score is lost to a definition.
+- Langfuse cannot change a definition's type and cannot delete a definition, only archive it. A new score gets its kind in `score_kinds` before the first run writes it; `tests/test_langfuse_setup.py` holds the list to the evaluation's checks.
+- A definition found under one of FRIIS's names with another type or range is a problem the command names. It never changes it.
+
+**Three evaluators, told apart by the score's name.** `code.` is a check made by code, `judge.` is the judge model's, and `human.` is a person's. The judge is the writer's own model and may score kindly (D3), so a person's reading of the same items is the measure of that. The queue is there for it; nobody has read an item yet.
+
+**The dashboard's nine widgets**
+
+| Widget | What it reads |
+| --- | --- |
+| Questions by route | Traces named `LangGraph · <route>`, counted by name |
+| Time of a question by route (P95) | The same traces, to the complete response. SLO 4 is the time to the checked answer, which the evaluation report measures |
+| Where the time goes (P95 by step) | Every step tagged `friis`, by the step's name: each agent and each call it made |
+| Model cost per day | Chat and embedding calls tagged `friis`, by model |
+| Cost by prompt | The same calls, by the prompt version they are linked to |
+| Questions that went to a person (share) | The true-rate of `escalated` |
+| A8's confidence (average) | `confidence` |
+| What the code checks scored | The average of each `code.` score |
+| What the judge model scored | The average of each `judge.` score |
+
+A widget, the dashboard and a queue are made once and then left as they are, because a person may have rearranged them. To have one built again, delete it in Langfuse and run the command.
+
+**What is not used, and why**
+
+- **Langfuse's own LLM-as-a-judge evaluators and its Playground** need an LLM connection: the model key stored at Langfuse. None is set up. That is the owner's decision (open item D21), because it puts a key at an outside service. FRIIS's judge runs inside FRIIS's evaluation and writes the `judge.` scores.
+- **User feedback** (a thumbs up or down from the web client) would be one more score on a question's trace. It is not built: it needs a new API operation.
+
+## 8. Metrics and alerts
 
 `GET /metrics` exposes HTTP durations and errors, tool outcomes, model usage and cost, embedding tokens and cost, and guardrail blocks. The [Prometheus configuration](../deploy/monitoring/prometheus.yml) scrapes every 15 seconds, and [four alert rules](../deploy/monitoring/alerts.yml) cover an unavailable service, HTTP 5xx, model failures and a mean question cost above $0.02.
 
@@ -186,7 +274,7 @@ make monitoring-check                                                           
 
 A deployed monitoring service and an alert receiver are still the owner's to set up. HTTP metrics cannot separate the single-route and multi-agent latency targets; the evaluation report measures those.
 
-## 8. Demo script
+## 9. Demo script
 
 **Before the demo**
 
@@ -223,6 +311,17 @@ After each question, open the newest trace and walk the tree. Then switch the ro
 | `A7 triggers` | "Nine escalation rules run on the facts. One fired, so a person decides." |
 | `A8 critique` | "The summary is the only text a model wrote. It is checked by code and by the model, and dropped if it fails twice." |
 
+**After the traces, open these pages**
+
+| Page in Langfuse | Say |
+| --- | --- |
+| **Prompts** → `a2_intent_classifier` | "Every prompt version is here under the number of its file. The version in use carries the label production, and each model call in a trace links to it." |
+| **Skills** → `friis-document-retrieval` | "These are the four specialists the planner chooses from. Each page is built from the definitions the graph runs on, so it cannot say what the code does not do." |
+| **Settings** → **Scores** | "Every score FRIIS writes has a definition: its type, its range and what it measures. A yes/no score is a yes or a no." |
+| **Datasets** → `friis-golden-v1` → **Runs** | "Each run is the 129 questions asked fresh. Every item carries the code checks and the judge model's scores, under names that say who judged." |
+| **Annotation queues** | "The judge is the writer's own model, so a person reads the same answers here. That reading is still to do." |
+| **Dashboards** → `FRIIS: questions, cost and checks` | "Questions by route, where the time goes, what each prompt costs, and how often a question goes to a person." |
+
 **Where the numbers come from**
 
 | Number | Source |
@@ -254,11 +353,17 @@ After each question, open the newest trace and walk the tree. Then switch the ro
 | The page says "The API is older than this page" | Restart `./start.sh`: the API does not reload, the web client does |
 | Port in use | `PORT=8001 ./start.sh --demo` |
 
-## 9. Evidence
+## 10. Evidence
 
 - **Nov 15:** a readback of 360 experiment items and 3,903 item scores matched the local results ([record](../eval/reports/audit-2026-11-15/langfuse-final-readback.json)); Prometheus scraped a real request and all four alert rules passed their fixtures ([record](../eval/reports/audit-2026-11-15/monitoring-smoke.json)).
 - **Nov 21:** `scripts/observability_check.py` follows one request through the logs, the metrics and Langfuse.
 - **Nov 25:** the four traces linked from the operations dashboard were read back from Langfuse with the same steps.
 - **Nov 25, after the change to what is traced and how it reads (review log F59, F60):** a second API on a throwaway database answered six questions, served four page loads and took one decision. Read back from Langfuse: the page loads left nothing; each question read as in section 2, with A3 and A4 at the same LangGraph step; the decision was filed in its question's session.
 - **Nov 25, the levels at work:** a repeat run gave three questions different facts between runs. A filter on Level = Error found two failed `ChatModel` calls and six searches that ended in `ConnectError`, and the `A2 classify` steps' metadata showed which plans GPT-5 Mini itself had changed (review log F61).
+- **Nov 26, what FRIIS keeps in Langfuse (review log F86), read back through Langfuse's API:**
+  - the command reports 60 things in place: 15 prompt versions, 4 skills, 31 score configs, 9 widgets and the dashboard; the queue holds 129 pending items;
+  - a second API on a throwaway database answered five questions. On the policy question all 22 steps carry the tag `friis`; the planner's steps name the four skills and `A3 retrieve` names `friis-document-retrieval v1`; `confidence` is a number and `verified`, `escalated` and `summarised` are yes/no, each held to the config of its own name;
+  - a 12-item judged experiment ([report](../eval/reports/sprint9-2026-11-26/live-golden-12-langfuse-suite.md); too few items to measure an SLO) wrote 256 scores under 26 names, every one held to its own definition;
+  - each widget's query, run through Langfuse's metrics API, returned rows.
+  - **Not checked:** how these pages look in Langfuse's own web pages. No login was used from here, so the skill's page and the dashboard are the owner's to open.
 - The live test (`FRIIS_RUN_EXTERNAL=1`) sends one synthetic question, then reads back its spans under the expected trace ID.

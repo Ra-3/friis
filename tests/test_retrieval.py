@@ -337,11 +337,11 @@ def test_the_golden_set_has_the_planned_shape():
         for c in ("policy", "lookup", "hybrid", "high_risk", "escalation")
     }
     assert categories == {
-        "policy": 36,
-        "lookup": 24,
-        "hybrid": 24,
-        "high_risk": 24,
-        "escalation": 12,
+        "policy": 37,
+        "lookup": 27,
+        "hybrid": 25,
+        "high_risk": 26,
+        "escalation": 14,
     }
     assert [i.metadata.id for i in items[:10]] == [f"GQ-{n:03d}" for n in range(1, 11)]
     assert all(i.metadata.source == "pack" for i in items[:10])

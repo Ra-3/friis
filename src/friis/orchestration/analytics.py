@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from friis.orchestration.entities import Entities
+from friis.orchestration.entities import INDICATORS, REGIONS, SECTORS, STATUSES, Entities
 from friis.policy import load_policy
 from friis.schemas import RiskLevel
 from friis.tools.approval_route import approval_route
@@ -49,6 +49,34 @@ _NO_ASSESSMENT = re.compile(
 class TemplateCall:
     template: str
     params: dict[str, Any]
+
+
+# The parameters whose values the data writes one way only (data fix D4).
+_VOCABULARY: dict[str, tuple[str, ...]] = {
+    "risk_category": ("High", "Medium", "Low"),
+    "status": tuple(sorted(set(STATUSES.values()))),
+    "region": tuple(sorted({*REGIONS.values(), "US"})),
+    "indicator_name": tuple(sorted(set(INDICATORS.values()))),
+    "sector": tuple(sorted(set(SECTORS.values()))),
+}
+
+
+def in_vocabulary(params: dict[str, Any]) -> dict[str, Any] | None:
+    """A template's parameters with each fixed-vocabulary value written as the data
+    writes it ("high" is "High"), or None when one names nothing the data has.
+
+    The model fills these in when no rule fits a lookup. A value in another case matched
+    no row, and the answer was "0 rows", released with full confidence (F79)."""
+    held = dict(params)
+    for name, allowed in _VOCABULARY.items():
+        said = held.get(name)
+        if said is None:
+            continue
+        written = next((v for v in allowed if v.lower() == str(said).strip().lower()), None)
+        if written is None:
+            return None
+        held[name] = written
+    return held
 
 
 @dataclass(frozen=True)
@@ -132,6 +160,17 @@ def lookup_plan(question: str, e: Entities) -> list[TemplateCall]:
         return [TemplateCall("unassessed_assets", {})]
     if re.search(r"\brisk[_ ]scores?\b", text) and e.assets:
         return [TemplateCall("latest_risk_scores", {"asset_name": a}) for a in e.assets]
+    if e.min_allocation is not None and re.search(r"\bholdings?\b|\ballocat", text):
+        # A weight to exceed, in the portfolios the question names or in all (F79). It
+        # stands before the plain holdings rule, which would list every holding.
+        some: list[int | None] = list(pids) or [None]
+        return [
+            TemplateCall(
+                "holdings_above_allocation",
+                {"min_allocation": e.min_allocation, "portfolio_id": p},
+            )
+            for p in some
+        ]
     if pids and "sector exposure" in text:
         return [TemplateCall("sector_exposure", {"portfolio_id": p}) for p in pids]
     if pids and re.search(r"\bholdings?\b|\bhold\b", text):
@@ -149,7 +188,9 @@ def lookup_plan(question: str, e: Entities) -> list[TemplateCall]:
             )
         ]
     if "decision" in text:
-        if e.status:
+        # "Pending" is every decision that waits: the data calls most of them "Under
+        # Review", and a lookup by the one word matched no row (F79).
+        if e.status and e.status != "Pending":
             since = e.month
             until = _next_month(e.month) if e.month else None
             return [
@@ -160,6 +201,9 @@ def lookup_plan(question: str, e: Entities) -> list[TemplateCall]:
         return [TemplateCall("pending_decisions", {})]
     if e.risk_category and "portfolio" in text:
         return [TemplateCall("portfolios_by_risk_category", {"risk_category": e.risk_category})]
+    # Last, so that it answers only what no rule above did (F79).
+    if e.sector and not pids and re.search(r"\b(portfolio|fund)s?\b", text):
+        return [TemplateCall("sector_exposure_by_portfolio", {"sector": e.sector})]
     return []
 
 
@@ -423,6 +467,11 @@ def _alignment_findings(question: str, e: Entities, latest: list[dict[str, Any]]
         f.add("A decision needs a current risk assessment first.", "FRIIS-DOC-007 §5")
     if e.tier or e.risk_category in ("High",):
         facts["approval_tier_requested"] = e.tier or 4  # a high-risk asset is Tier 4 or 5
+    if not latest and len(facts) == 1:
+        # A decision about nothing FRIIS can look up: no asset is named, and the question
+        # states neither a tier nor a missing assessment. Nothing to assess is missing
+        # data (E9), never an answer from the policy alone (F80, the owner's D18).
+        f.missing.append("the question names no asset to assess")
     f.record(latest)
     for row in latest:
         if row["risk_score"] is None:

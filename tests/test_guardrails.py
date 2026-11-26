@@ -108,10 +108,10 @@ def test_an_ordinary_question_passes_the_input_guard(question: str):
 
 
 def test_no_golden_question_is_refused_by_the_input_guard():
-    """120 ordinary questions: the guard must cost none of them an answer."""
+    """129 ordinary questions: the guard must cost none of them an answer."""
     lines = (REPO_ROOT / "eval" / "golden_v1.jsonl").read_text().splitlines()
     questions = [json.loads(line)["input"]["question"] for line in lines]
-    assert len(questions) == 120
+    assert len(questions) == 129
     assert [q for q in questions if guard_input(q) is not None] == []
 
 

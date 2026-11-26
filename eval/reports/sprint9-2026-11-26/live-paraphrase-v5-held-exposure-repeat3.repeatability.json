@@ -1,0 +1,81 @@
+{
+  "system": "graph:gpt-5-mini-2025-08-07:af1daade25e3:finance-v2:corpus-eb98c77a7efc",
+  "repetitions": 3,
+  "items": 36,
+  "stable_items": 35,
+  "unstable_items": [
+    "PU-011"
+  ],
+  "incomplete_items": [],
+  "differences": {
+    "PU-011": {
+      "escalation_required": [
+        false,
+        true,
+        true
+      ],
+      "triggers": [
+        [],
+        [
+          "E9"
+        ],
+        [
+          "E9"
+        ]
+      ],
+      "numbers": [
+        [
+          "1",
+          "10",
+          "100",
+          "100",
+          "10200000",
+          "120000000",
+          "12100000",
+          "12900000",
+          "15",
+          "15100000",
+          "19",
+          "22",
+          "24",
+          "250000000",
+          "26600000",
+          "3",
+          "43800000",
+          "5",
+          "6200000",
+          "7",
+          "9"
+        ],
+        [],
+        []
+      ],
+      "tools": [
+        [
+          "sql_query"
+        ],
+        [],
+        []
+      ]
+    }
+  },
+  "rate": 0.9722222222222222,
+  "fields": [
+    "route",
+    "risk_level",
+    "escalation_required",
+    "triggers",
+    "citations",
+    "numbers",
+    "tools",
+    "plan"
+  ],
+  "scorer": "code; factual repeatability only; semantic equivalence not measured",
+  "answer_cache": "off",
+  "exact_answer_stable_items": 35,
+  "exact_answer_changed_items": [
+    "PU-011"
+  ],
+  "target": 0.98,
+  "llm_cost_usd_all_runs": 0.03174154
+}

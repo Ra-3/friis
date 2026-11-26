@@ -57,7 +57,7 @@ items:
     status: Done
   - id: A2
     kind: Action
-    item: Review and sign the golden set (120 items)
+    item: Review and sign the golden set (129 items)
     unblocks: "Freezing friis-golden-v1; scores at gates"
     how: "Fill the yellow columns of eval/reviews/FRIIS_Review_Workbook.xlsx (sheet Golden; cited clause text shown beside each item), then run: uv run python eval/review_workbook.py import, and rebuild. Items marked Agree get the reviewer's name; corrections go into eval/build_golden.py"
     task: "15"
@@ -89,9 +89,9 @@ items:
     task: "27"
   - id: A7
     kind: Action
-    item: Create the GitHub repository, then deploy (the one container on Render, or Pages with a hosted API)
-    unblocks: "A public address reviewers can open; the web client on GitHub Pages; GitHub Actions for CI and the container image"
-    how: "Create an empty private repository on GitHub and push to it (git remote add github, then git push github HEAD:main). Quickest public address, written Nov 26 and not run yet: in Render choose New, Blueprint and the repository. render.yaml describes one container that holds the web client and the API; Render asks for the 13 values marked sync: false, all of them in .env. Then add the Render address to the Auth0 application's three lists and run check-auth0 --web with it (deploy/README.md, 'On Render'). For Pages instead: Settings, Pages, Source: GitHub Actions, and set the repository variable FRIIS_API_URL to the deployed API"
+    item: "Deploy to a public address: the one container on Azure Container Apps (planned for Nov 27; the GitHub repository is put off)"
+    unblocks: "A public HTTPS address reviewers can open (Task 56), and the place to measure latency (D9). GitHub Pages, GitHub Actions and Render wait for a GitHub repository"
+    how: "The owner's choice on Nov 26: Azure, and no GitHub copy for now. The Azure CLI is on the laptop (deploy/README.md says how it is installed). 1. az login, in your own terminal. 2. uv run python deploy/azure/deploy.py --plan, then the same without --plan: about ten minutes, and it ends by printing the address; its first run is its test (review log F87: its flags and its upload were checked without Azure). 3. At Auth0 add the address to the application's three lists and run check-auth0 --web with it; a login gets in only once A9 is done. 4. uv run python deploy/azure/deploy.py --delete when the demo is over: the registry has a daily price. The image was built from the commit's tree and checked on the laptop late on Nov 26: smoke test 31 of 31, browser check 41 of 41, observability check 7 of 7. Later, with a GitHub repository: Render (render.yaml), GitHub Pages and GitHub Actions"
     task: "30, 56"
 
   - id: A8
@@ -117,10 +117,10 @@ items:
     task: "16"
   - id: A12
     kind: Action
-    status: Open
+    status: Done
     item: Restart ./start.sh, so that the running API is today's code and migration 0007 reaches Neon production
     unblocks: "The own-portfolios limit for FRIIS's own login (users.portfolio_manager, ADR-015), and in the running app: the 403 that says what a token lacks (F71), the Not ready figure (D16), the stand-in's label (F64)"
-    how: "./start.sh applies pending migrations to whichever database it uses. 0007 adds one empty, nullable column to users; no stored row changes. The API on :8000 was started before these changes and does not reload, while the web client does: until the restart the page is newer than its API"
+    how: "Done Nov 26: the owner restarted ./start.sh. GET /ready on the running API answers ready with the database fully migrated on Neon production (so 0007 is applied), Astra DB ready and Langfuse connected; it runs in header mode"
     task: "44"
   - id: A10
     kind: Action
@@ -129,6 +129,13 @@ items:
     unblocks: "Users, thread owners, and Auth0 subjects as thread owners"
     how: "Confirmed Nov 25 with python -m friis.db status: Neon production has nothing pending, so 0005 and 0006 are applied there and match the files in db/migrations/. They were applied on Nov 24 by a migration command run by mistake without naming the throwaway database. They add the users table and conversation_turns.owner_id (text) and change no existing row. Consequence: a checkout from before commit 0bff895 has four migration files and cannot start on Neon (its check stops at 'migration 5 is applied but missing on disk'), so main was moved forward to include them on Nov 25. To undo instead: ALTER TABLE conversation_turns DROP COLUMN owner_id; DROP TABLE users; DELETE FROM schema_migrations WHERE version IN (5, 6). The local failover is still at 0004; ./start.sh migrates it the first time FRIIS fails over to it"
     task: "43"
+
+  - id: A13
+    kind: Action
+    item: "F86: read the golden run's answers in Langfuse's annotation queue"
+    unblocks: "A person's score beside the judge model's on the same items. The judge is gpt-5-mini, the writer's own model, and may score kindly (D3): where the two readings differ is the measure of that"
+    how: "Langfuse, Annotation queues, 'FRIIS: a person reads live-golden-129-judged': 129 items, each with the question, what was expected and what FRIIS answered. Mark human.accuracy Right, Partly or Wrong, with a comment where it is not Right. A sample is enough to compare with judge.accuracy. Nothing in FRIIS waits for it; the golden set's own review is still A2, in the workbook"
+    task: "15, 55"
 
   # ---- Decisions ------------------------------------------------------------------------
   - id: D1
@@ -212,7 +219,7 @@ items:
     status: Open
     item: "CR-18: a paraphrase set for the offline rules"
     unblocks: "An honest routing score; the rules were tuned with the golden questions visible"
-    how: "v1 (Nov 20) stopped being unseen when F49 fixed a rule from it, v2 (Nov 25) when F55 withdrew a sentence from the planner's prompt. v3 built Nov 26 to measure D15: eval/paraphrase_v3.jsonl, 36 rewordings of 12 more golden items. Its first run, unseen, live: routing 0.944, task success 0.806, escalation recall 1.000, the same facts in three runs for 35 of 36. It stopped being unseen the same day (F72, F73). Still open: a person must confirm each rewording keeps its meaning (PR-027 reads as a request, not a question; PS-012 asks which investments are 'being evaluated', which is looser than 'decisions under review'). Build v4 before the next change to a rule or to the planner: python eval/build_paraphrase.py --generate --set v4 (add it to SETS). The review itself, one sitting: open eval/reviews/FRIIS_Review_Workbook.xlsx, sheet Paraphrase (108 rows since Nov 26: the three sets, each rewording beside the question it rewords). In each row fill the yellow columns: Verdict (Agree if it asks the same thing, Correct if the meaning moved), Correction (how it moved) and Reviewer. Save, close Excel, then run uv run python eval/review_workbook.py import"
+    how: "v1 (Nov 20) stopped being unseen when F49 fixed a rule from it, v2 (Nov 25) when F55 withdrew a sentence from the planner's prompt. v3 built Nov 26 to measure D15: eval/paraphrase_v3.jsonl, 36 rewordings of 12 more golden items. Its first run, unseen, live: routing 0.944, task success 0.806, escalation recall 1.000, the same facts in three runs for 35 of 36. It stopped being unseen the same day (F72, F73). Still open: a person must confirm each rewording keeps its meaning (PR-027 reads as a request, not a question; PS-012 asks which investments are 'being evaluated', which is looser than 'decisions under review'). v4 and v5 were built and used the same day (F83, F85): the fifth set's first run, unseen, gave task success 0.806, routing 0.972 and escalation recall 1.000. Build v6 before the next change to a rule or to the planner: python eval/build_paraphrase.py --generate --set v6 (add it to SETS). The review itself, one sitting: open eval/reviews/FRIIS_Review_Workbook.xlsx, sheet Paraphrase (180 rows since Nov 26: the five sets, each rewording beside the question it rewords). In each row fill the yellow columns: Verdict (Agree if it asks the same thing, Correct if the meaning moved), Correction (how it moved) and Reviewer. Save, close Excel, then run uv run python eval/review_workbook.py import"
     task: "24, 28"
   - id: D15
     kind: Decision
@@ -243,6 +250,37 @@ items:
     unblocks: "Portfolio managers seeing only their own portfolios' positions and risk scores; the SQL tools filtering by the caller"
     how: "Decided by the owner and built Nov 26 (ADR-015): the manager's name on the login. An Auth0 claim (https://friis.example/portfolio_manager, written by the Action from the user's app_metadata), or users.portfolio_manager for FRIIS's own login (migration 0007, create-user --manages). A portfolio manager who has logged in reads their own portfolios' rows only: the limit is in every SQL template that returns a portfolio's rows, a question that names another portfolio is refused before any agent, and the answer says what it was limited to. Reviewers read everything; with login off nothing is limited, so the golden set is unaffected. 29 tests, and seen in a browser with a real login in jwt mode. Left: the Auth0 side (A9) and migration 0007 on Neon production (A12)"
     task: "44"
+
+  - id: D18
+    kind: Decision
+    status: Decided
+    item: "F80: what a decision question that names no asset and no portfolio should get"
+    unblocks: "The package's example 'Should we increase allocation to emerging markets despite rising volatility?' ending with a person, like every other high-risk question"
+    how: "Decided by the owner and built Nov 26: fail closed. A decision question that names no asset, no tier and no missing assessment is missing data, so it opens a ticket (E9). Measured on a fourth reworded set built for it, unseen, 3 x 36 live: escalation recall 0.762 before and 0.810 after, routing 0.861 and 0.889; the one item the change touched gained its ticket and no other item moved because of it (review log F80, F83). Still open there: the summary's own check does not refuse a sentence that tells the reader what to do. Reading the named sector's exposure instead (the other option) would let FRIIS name the sector's own triggers, which is what the golden label of GQ-126 expects"
+    task: "24, 27"
+  - id: D19
+    kind: Decision
+    status: Decided
+    item: "F81: the package's Risk Level label on every golden item, and its nine example queries that were not in the golden set"
+    unblocks: "The package's mandatory rule, read to the letter: every golden query labelled with query type, risk level, retrieval mode and escalation"
+    how: "Decided by the owner and built Nov 26, in eval/build_golden.py. Every item carries metadata.query_risk_level by its category: a lookup or a policy question low, a hybrid check medium, a high-risk decision high, a request to override critical (64, 25, 26 and 14 items). The nine examples are GQ-121 to GQ-129, each with the type the package gives it, so the set has 129 items (37, 27, 25, 26, 14). Three of the nine labels are a reading of an ambiguous question and wait for the reviewer like every other item: GQ-125 (hybrid), GQ-126 and GQ-127 (high-risk). The four reworded sets were rebuilt from their records (F82). The Langfuse copy of the golden set is not updated yet"
+    task: "15"
+
+  - id: D20
+    kind: Decision
+    status: Decided
+    item: "F81: two of the package's example queries were answered from the documents, where the package's type expects the data too"
+    unblocks: "Escalation recall of 1.000 on all 129 golden questions"
+    how: "Decided by the owner and built Nov 26: two routing rules. What we hold in a named sector ('our ... exposure to emerging markets') is a limit check, and exposure to high-risk assets is an exposure question over every portfolio, whatever the model plans. Measured on a fifth reworded set, unseen, 3 x 36 live: task success 0.806, routing 0.972 and escalation recall 1.000 before and after, so the rules are kept. On the 129 golden questions, judged and published to Langfuse: escalation recall 1.000 (65 of 65), routing 0.977, task success 0.953; eight of the package's nine other examples pass. GQ-126 still gets its ticket for missing data and not for the sector's own flags (D18). The same set showed three short readings FRIIS lacked, now fixed (review log F85); the next rule change needs a sixth set"
+    task: "15, 24"
+
+  - id: D21
+    kind: Decision
+    status: Open
+    item: "F86: whether Langfuse may hold the model key (an LLM connection)"
+    unblocks: "Langfuse's own LLM-as-a-judge evaluators, which score new traces by themselves, and its Playground and prompt experiments"
+    how: "The owner's to decide, because it stores the Azure OpenAI key at an outside service. If yes: Langfuse, Settings, LLM connections, add the Azure OpenAI deployment; a separate key with a spending limit is better than the one FRIIS runs on. Without it nothing is missing from the evaluation: FRIIS's own judge writes judge.<check> on every experiment item, and every prompt version is in Langfuse's prompt management"
+    task: "20, 55"
 
   # ---- Reviews the owner fixes -----------------------------------------------------------
   - id: R1

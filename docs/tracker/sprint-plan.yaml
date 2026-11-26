@@ -14,7 +14,7 @@ rows:
   - row: 16
     starts: "Dockerfile + docker-compose"
     status: In Progress
-    evidence: "Dockerfile, docker-compose.yml and pre-commit (ruff, mypy, gitleaks) exist; CI builds the image. Nov 26: both images built and run on the laptop for the first time (API 715 MB, web 85 MB): smoke test 31 of 31 and browser check 41 of 41 against the containers. Open: one docker compose up of the whole stack, which uses the database .env names (Task 56)"
+    evidence: "Dockerfile, docker-compose.yml and pre-commit (ruff, mypy, gitleaks) exist; CI builds the image. Nov 26: both images built and run on the laptop for the first time (API 715 MB, web 85 MB): smoke test 31 of 31 and browser check 41 of 41 against the containers. The same day a third image holds both parts behind one address (deploy/single, make single-image): the same two checks and the observability check, 7 of 7, through its nginx, live. Open: one docker compose up of the whole stack, which uses the database .env names (Task 56)"
   - row: 20
     starts: "Docs-as-code"
     status: In Progress
@@ -30,7 +30,7 @@ rows:
   - row: 28
     starts: "Golden set v1"
     status: In Progress
-    evidence: "120 items (eval/golden_v1.jsonl) from eval/build_golden.py. Open: independent review (eval/reviews/FRIIS_Review_Workbook.xlsx)"
+    evidence: "129 items (eval/golden_v1.jsonl) from eval/build_golden.py: 120 in the package's proportions (36, 24, 24, 24, 12) and, since Nov 26, its nine other example queries (37, 27, 25, 26, 14 in all). Every item carries the package's four labels: query type, risk level, retrieval mode and escalation (review log F81, the owner's decision D19). Open: independent review (eval/reviews/FRIIS_Review_Workbook.xlsx)"
   - row: 29
     starts: "Eval harness"
     status: Done
@@ -54,7 +54,7 @@ rows:
   - row: 41
     starts: "Structured logs + tracing"
     status: Done
-    evidence: "Span per graph node, mirrored to Langfuse with tokens and cost per model call. Nov 24 (F47): each trace is filed by name, user, session and tags and carries confidence, verified and escalated scores; probes are not sent; evaluation runs are traced with their scores. Nov 25 (F59, F60): only a question and a reviewer's decision are traces; in Langfuse a question reads as the request, one LangGraph chain and each step by its agent (A2 classify, ChatModel <prompt>), typed, with LangGraph's own node and step number; a refusal, withheld text, a weak search and a failed check are warnings (docs/observability.md)"
+    evidence: "Span per graph node, mirrored to Langfuse with tokens and cost per model call. Nov 24 (F47): each trace is filed by name, user, session and tags and carries confidence, verified and escalated scores; probes are not sent; evaluation runs are traced with their scores. Nov 25 (F59, F60): only a question and a reviewer's decision are traces; in Langfuse a question reads as the request, one LangGraph chain and each step by its agent (A2 classify, ChatModel <prompt>), typed, with LangGraph's own node and step number; a refusal, withheld text, a weak search and a failed check are warnings. Nov 26 (F84, F86): a question's trace is named by the run and its route (LangGraph · rag) and each call names the service it went to; every trace and step carries the tag friis; Langfuse also holds every prompt version, the four specialists as skills and a definition for each of the 31 scores, made by one command (python -m friis.observability langfuse) and read back through its API (docs/observability.md)"
   - row: 44
     starts: "Graph skeleton router"
     status: Done
@@ -74,7 +74,7 @@ rows:
   - row: 51
     starts: "CD to staging"
     status: In Progress
-    evidence: "Image, workflows and deploy/README.md written (ADR-009); nothing deployed (Task 56)"
+    evidence: "Image, workflows and deploy/README.md written (ADR-009). Nov 26: render.yaml describes the one-container image for Render, the quickest public address; it needs the repository on GitHub (A7). Nothing deployed (Task 56)"
   - row: 54
     starts: "Guardrails:"
     status: Done
@@ -102,7 +102,7 @@ rows:
   - row: 70
     starts: "SLO dashboard"
     status: In Progress
-    evidence: "Prometheus rules with tests in deploy/monitoring (P95, cost per question); Langfuse charts traces by route, user and score since Nov 24, and filters them by trigger and by warning level since Nov 25. Dashboard and notifications not deployed (A8)"
+    evidence: "Prometheus rules with tests in deploy/monitoring (P95, cost per question); Langfuse charts traces by route, user and score since Nov 24, and filters them by trigger and by warning level since Nov 25. Nov 26 (F86): a Langfuse dashboard of nine widgets (questions and P95 by route, P95 by step, cost by model and by prompt, the share that went to a person, the code checks' and the judge model's averages), made by python -m friis.observability langfuse; each widget's query returned rows through Langfuse's API. Prometheus dashboard and notifications not deployed (A8)"
   - row: 71
     starts: "Latency and cost tuning"
     status: In Progress

@@ -137,7 +137,7 @@ A reply that names no specialist is no plan: the rules' floor runs, or, with no 
 
 **A3 retrieve.** See section 7. If the first search of a policy question finds nothing strong, the model rewrites the query once and A3 searches again.
 
-**A4 query.** Only allow-listed SQL templates with parameters ([sql_query.py](../src/friis/tools/sql_query.py)). The model may choose a template; it never writes SQL. Nine of the seventeen templates return a portfolio's rows, and each takes one more parameter, `only`: the caller's own portfolios, or no limit. Code sets it from the login; it is not among the parameters the model may fill, and the answer says what it was limited to (`QueryResponse.scope`).
+**A4 query.** Only allow-listed SQL templates with parameters ([sql_query.py](../src/friis/tools/sql_query.py)). The model may choose a template; it never writes SQL. Eleven of the nineteen templates return a portfolio's rows, and each takes one more parameter, `only`: the caller's own portfolios, or no limit. Code sets it from the login; it is not among the parameters the model may fill, and the answer says what it was limited to (`QueryResponse.scope`).
 
 **A5 assess and A6 comply.** Code. Risk tiers, limit checks, approval routes and compliance flags are computed, never generated.
 
@@ -235,9 +235,20 @@ One tracer ([tracing.py](../src/friis/observability/tracing.py)) is the source. 
 
 - **the log**: one JSON line per span, with the request ID, never the question's text;
 - **Prometheus** ([metrics.py](../src/friis/observability/metrics.py)): requests and latency by route, tool outcomes, model calls, tokens and cost, guardrail blocks;
-- **Langfuse** ([langfuse_trace.py](../src/friis/observability/langfuse_trace.py)): the same spans as nested observations, under the names a reader of LangGraph and LangChain traces knows. The request holds one `LangGraph` chain, which holds each step by its agent (`A2 classify`, `A8 verify`). A model call is `ChatModel <prompt>`, a generation with its prompt version, tokens and cost. Each step carries LangGraph's own node name and step number, so A3 and A4 show the same step when they ran together.
+- **Langfuse** ([langfuse_trace.py](../src/friis/observability/langfuse_trace.py)): the same spans as nested observations, under the names a reader of LangGraph and LangChain traces knows. A question's trace opens on one `LangGraph` chain, the run of the graph, which holds each step by its agent (`A2 classify`, `A8 verify`). A model call is `ChatModel <prompt> · Azure OpenAI`, a generation linked to its prompt version, with its tokens and cost. A search or a tool that leaves the process also ends with its service (`· Astra DB`, `· PostgreSQL`), so which agent called which API is read off the tree. Each step carries LangGraph's own node name and step number, so A3 and A4 show the same step when they ran together.
 
-A trace in Langfuse is filed so it can be found: named "question", under the user, with the conversation as the session, tags for the route, the use case and "escalated", and three scores (A8's confidence, verified, escalated). Text is sent only with `FRIIS_TRACE_CONTENT=1`. A Langfuse failure never fails a request. `GET /ready` says whether tracing is connected and whether document search is ready.
+A trace in Langfuse is filed so it can be found: named by the run and its route (`LangGraph · rag`), under the user, with the conversation as the session. Its tags start with `friis`, which every step carries too, then the route, the use case and "escalated". Its scores are A8's confidence and three yes/no scores: verified, escalated, and summarised where a summary was tried. Text is sent only with `FRIIS_TRACE_CONTENT=1`. A Langfuse failure never fails a request. `GET /ready` says whether tracing is connected and whether document search is ready.
+
+**Langfuse holds more of FRIIS than its traces** ([langfuse_setup.py](../src/friis/observability/langfuse_setup.py), [skills/](../src/friis/skills/__init__.py), [prompts/publish.py](../src/friis/prompts/publish.py)). One command, `python -m friis.observability langfuse`, makes it from FRIIS's own definitions:
+
+- **every prompt version**, under the number of its file, the pinned one labelled `production`;
+- **the four specialists as skills**, each built from the plan's tables, `config/agents.yaml`, the tool registry and the pinned prompts, so a skill cannot say what the code does not do. A specialist is code: no skill is loaded at run time;
+- **a definition for each of the 31 scores** (a score config): its type, its range and what it measures;
+- **a dashboard** of nine widgets, and **a queue** in which a person marks each answer of an evaluation run.
+
+None of this is read while a question runs. When the exporter starts it asks Langfuse twice: which published skill versions are this code, and the ID of each score's definition. A specialist's step then points at its skill, and a score is written against its definition. If Langfuse does not answer, steps link to nothing and scores are plain numbers; tracing goes on ([runbook, section 7](observability.md#7-what-friis-keeps-in-langfuse)).
+
+> *Why is a specialist a "skill" and A2 or A8 not?* A skill, in Langfuse's words, is an instruction set an agent does not need on every run. The planner picks the specialists per question; the guard, A1, A2, A7 and A8 run on every question, so they are steps.
 
 **The operations dashboard** reads the same three sources through four reviewer-only endpoints ([routers/ops.py](../src/friis/api/routers/ops.py), [ops_view.py](../src/friis/observability/ops_view.py)):
 
@@ -264,6 +275,7 @@ What does stay in memory, and why:
 | The list of asset names | Reference data used to spot names in a question |
 | Auth0's public signing keys, ten minutes | Public keys; the token is still verified on every request |
 | Open connections to the database and the model | Connections, not results |
+| Langfuse's IDs for FRIIS's skills and score configs | Read once when the exporter starts, to link a step to its skill and a score to its definition. Identifiers, not results |
 
 ## 12. How the numbers are measured
 
@@ -285,4 +297,5 @@ A report names its model, where it ran from, and how many items each number cove
 | Retrieval | `src/friis/retrieval/search.py`, `ranking.py` | `tests/test_retrieval.py`, `tests/test_ranking.py` |
 | Guardrails | `src/friis/guardrails/` | `tests/test_guardrails.py`, `tests/test_adversarial.py` |
 | Tracing | `src/friis/observability/` | `tests/test_tracing.py`, `tests/test_langfuse_tracing.py` |
+| What Langfuse holds beside the traces | `src/friis/observability/langfuse_setup.py`, `src/friis/skills/`, `src/friis/prompts/publish.py` | `tests/test_langfuse_setup.py`, `tests/test_skills.py`, `tests/test_prompt_publish.py` |
 | Evaluation | `src/friis/evaluation/` | `tests/test_evaluation.py` |

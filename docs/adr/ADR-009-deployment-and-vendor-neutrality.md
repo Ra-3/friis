@@ -27,7 +27,7 @@ FRIIS has to be deployed (Tracker Task 56) and presented to reviewers. Three thi
 | Embeddings | text-embedding-3-small on Azure OpenAI | `Embedder` | OpenAI directly, the same way. Another model: a new `Embedder` | Another model means re-embedding the corpus, and a new vector size |
 | Vectors | Astra DB since Nov 20 (ADR-007); in memory without its keys | `VectorStore` | Any store with upsert, search and delete | Re-ingest: `python -m friis.retrieval ingest` |
 | Database | Neon (PostgreSQL 18) | Plain PostgreSQL through psycopg; numbered SQL migrations | Any PostgreSQL 15 or later: AWS RDS, Azure Database for PostgreSQL, a container | `pg_dump`, then set `FRIIS_DATABASE_URL`. No Neon-only feature is used |
-| API hosting | None yet; Render is described for the one-container image | The container image | Any host that runs a container and passes environment variables | None |
+| API hosting | None yet; Render and Azure Container Apps are described for the one-container image | The container image | Any host that runs a container and passes environment variables | None |
 | Web hosting | GitHub Pages | Static files | S3 with CloudFront, Azure Static Web Apps, nginx | Copy `frontend/out/` and write `config.json` (the build is Next.js's static export since Nov 25, ADR-014) |
 | Image registry | GitHub Container Registry | The OCI image format | Amazon ECR, Azure Container Registry | `docker tag`, `docker push` |
 | CI | GitHub Actions (GitLab CI until the move) | The Makefile | Any CI that can run `make` | A new, thin pipeline file |

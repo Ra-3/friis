@@ -13,6 +13,7 @@
 .neon
 .claude
 .mcp.json
+.playwright-mcp
 .venv
 .uv-cache
 **/__pycache__

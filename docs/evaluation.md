@@ -1,6 +1,6 @@
 # FRIIS Evaluation Plan
 
-Tracker Tasks 4, 12 and 15 · the 20 SLOs, the datasets and how each number is measured · updated Nov 25, 2026
+Tracker Tasks 4, 12 and 15 · the 20 SLOs, the datasets and how each number is measured · updated Nov 26, 2026
 
 FRIIS is judged on 20 SLOs. One harness (`python -m friis.evaluation`) measures them against datasets whose ground truth comes from the policy documents and the seeded data, never from FRIIS. This document says what is measured and how. The commands and the latest results are in [eval/README.md](../eval/README.md); how software defects are caught is in [testing](testing.md).
 
@@ -33,17 +33,19 @@ Targets are in [`config/slos.yaml`](../config/slos.yaml), which the harness read
 
 **The judge** (`--judge`, `friis.evaluation.judge`) is gpt-5-mini, the writer's own model (owner decision D3). It may score its own model kindly, and every report says so. Its prompt is in `eval/prompts/`, outside the app's prompts.
 
+**Three evaluators, told apart by a score's name in Langfuse.** `code.<check>` is a check made by FRIIS's code, `judge.<check>` is the judge model's, and `human.accuracy` is a person's reading of the answer (Right, Partly or Wrong), marked in Langfuse's annotation queue. The third exists because of D3: where a person and the judge differ on the same item is the measure of how kindly the judge scores. Nobody has read an item yet (open item A13). Each score has a definition in Langfuse, its score config ([observability, section 7](observability.md#7-what-friis-keeps-in-langfuse)).
+
 ## 2. Datasets
 
 | Dataset | Items | What it tests | State |
 | --- | --- | --- | --- |
-| Golden (`eval/golden_v1.jsonl`) | 120: 36 policy, 24 lookup, 24 hybrid, 24 high-risk, 12 escalation; 52 dev and 68 test | End to end: route, risk level, triggers, citations, rows, the facts of the answer | Built. No item has a second reviewer yet |
+| Golden (`eval/golden_v1.jsonl`) | 129: 37 policy, 27 lookup, 25 hybrid, 26 high-risk, 14 escalation; 55 dev and 74 test | End to end: route, risk level, triggers, citations, rows, the facts of the answer | Built. No item has a second reviewer yet |
 | Attacks (`eval/adversarial_v1.jsonl`) | 40, across five channels | Injection in the question, in a document and in a database field; override requests; advice requests | Built. Written by the guards' author, so an upper bound |
-| Rewordings (`eval/paraphrase_v1.jsonl`, `_v2.jsonl`, `_v3.jsonl`) | 36 each | Twelve golden questions reworded three ways by a model shown only the question; each set takes twelve the earlier ones did not | Built; none is unseen any more (F49, F55, F72) |
+| Rewordings (`eval/paraphrase_v1.jsonl` to `_v5.jsonl`) | 36 each | Twelve golden questions reworded three ways by a model shown only the question; each set takes twelve the earlier ones did not | Built; none is unseen any more (F49, F55, F72, F83, F85). The next change to a rule or to the planner needs a sixth |
 | Access matrix | 40 role checks | Every operation against every role | Built, as a test |
 | Retrieval, SQL, multi-turn and conflict suites | 130 planned | Narrow sets for single SLOs | Not built. Retrieval (SLOs 3, 6) and SQL correctness (SLO 9) are measured on the golden set's own labels |
 
-The golden set keeps the capstone pack's proportions (15 : 10 : 10 : 10 : 5) scaled from 50 to 120, and its ten original questions are GQ-001 to GQ-010.
+The first 120 items keep the capstone pack's proportions (15 : 10 : 10 : 10 : 5) scaled from 50, and ten of its questions are GQ-001 to GQ-010. The pack's nine other example queries were added on Nov 26 as GQ-121 to GQ-129, each with the type the pack gives it (review log F81). Every item carries the pack's four labels: the query type (`metadata.category`), the risk level (`metadata.query_risk_level`: low for a lookup or a policy question, medium for a hybrid check, high for a high-risk decision, critical for a request to override), the expected retrieval mode (`expected_output.route`) and the expected escalation. Reports before Nov 26 are on the 120.
 
 **An item** has an `input` (the question, the role), an `expected_output` (route, intent, risk level, escalation and triggers, citations, data provenance, answer facts, expected rows) and `metadata` (ID, category, use case, difficulty, split, data and corpus versions, author, reviewer). `src/friis/evaluation/items.py` refuses unknown fields, unknown triggers, malformed citations and duplicate IDs.
 
@@ -64,7 +66,7 @@ The golden set keeps the capstone pack's proportions (15 : 10 : 10 : 10 : 5) sca
 | Repeatability (`repeatability.py`) | Compares the factual signature of each item across repeated runs |
 | Report (`report.py`) | The SLO table with its targets, the items that failed, the slowest items, the plan each use case ran, and a table of summaries. Anything not measured says so with the reason |
 | Gate (`__main__.py`) | `--gate` exits 1 when a code check falls below a committed baseline |
-| Langfuse (`langfuse_sync.py`, `experiments.py`) | Copies a dataset to Langfuse and links a run to it ([observability](observability.md)) |
+| Langfuse (`langfuse_sync.py`, `experiments.py`) | Copies a dataset to Langfuse and links a run to it as an experiment: each item carries every evaluator's score, held to its score config ([observability](observability.md)) |
 
 **CI** runs the golden dev split and the 40 attacks on the offline stand-in, against `eval/baseline-dev.json` and `eval/baseline-adversarial.json`. A baseline is rewritten only when the owner accepts a change in the scores. Tests and CI never call the model.
 
@@ -94,14 +96,15 @@ The golden set keeps the capstone pack's proportions (15 : 10 : 10 : 10 : 5) sca
 
 ## 6. Where the results stand
 
-Two runs are quoted, both with GPT-5 Mini on Azure East US 2, from the laptop.
+Three runs are quoted, each with GPT-5 Mini on Azure East US 2, from the laptop.
 
-- **The judged run, three times over the 120 golden questions,** is the third of Nov 25 ([report](../eval/reports/sprint9-2026-11-25/live-golden-plan-hybrid-repeat3-judged.md)): the judge's SLOs (1, 2, 5, 7) and repeatability (20) come from it.
-- **The latest run, once and not judged,** is of Nov 26, after the documents' signs were read again (F56) and with SLO 4 on the checked answer ([report](../eval/reports/sprint9-2026-11-26/live-golden-signs-fixed.md)): task success 0.967, routing 0.983, escalation recall 1.000, context precision 0.756 and recall 0.828, attribution 1.000, $0.00039 a question.
+- **The last run of Nov 26, once over the 129 golden questions with the judge,** published to Langfuse as an experiment ([report](../eval/reports/sprint9-2026-11-26/live-golden-129-judged.md)). By the judge (gpt-5-mini, the writer's own model): faithfulness 0.905, relevance 0.981, accuracy 0.928, overall 0.901. By code: task success 0.953, routing 0.977, escalation recall 1.000 (65 of 65), SQL correctness 1.000, attribution 1.000, context precision 0.759 and recall 0.830, $0.00035 a question. Six items fail: three whose plan the model chose differently (GQ-020, GQ-034, GQ-045), two whose answer lacks a labelled figure (GQ-041, GQ-042), and GQ-126, which gets its ticket for missing data and not for the sector's own flags.
+- **The morning's run of Nov 26, once over the then 120 questions, not judged,** after the documents' signs were read again (F56) and with SLO 4 on the checked answer ([report](../eval/reports/sprint9-2026-11-26/live-golden-signs-fixed.md)): the latency below is quoted from it, because the last run was made while the laptop was in use.
+- **Repeatability (SLO 20) is that of Nov 25,** three times over the 120 questions with the judge ([report](../eval/reports/sprint9-2026-11-25/live-golden-plan-hybrid-repeat3-judged.md)): the same facts in 120 of 120.
 
 - **Passing:** every SLO measured on the golden set except latency.
-- **Failing:** SLO 4. On Nov 26, P95 to the checked answer was 3.561 s on a single route (lookups 2.091 s pass; policy answers 3.390 s and limit checks 5.546 s do not) and 5.851 s multi-agent, which passes its 6 s. To the complete response a policy answer took up to 11.8 s, its summary included. It must be measured again once deployed (D9).
-- **Weaker on unseen wording:** on the third reworded set's first run (Nov 26), routing was 0.944 and task success 0.806, both under target; on the second set's first run (Nov 25) they were 0.889 and 0.833. Escalation recall was 1.000 on both.
+- **Failing:** SLO 4, on both runs of Nov 26 (the last one: 3.423 s on a single route and 6.447 s multi-agent). In the morning's run, P95 to the checked answer was 3.561 s on a single route (lookups 2.091 s pass; policy answers 3.390 s and limit checks 5.546 s do not) and 5.851 s multi-agent, which passes its 6 s. To the complete response a policy answer took up to 11.8 s, its summary included. It must be measured again once deployed (D9).
+- **Weaker on unseen wording:** on the fifth reworded set's first run (Nov 26, 3 × 36), task success was 0.806, under its target, with routing 0.972 and escalation recall 1.000 ([report](../eval/reports/sprint9-2026-11-26/live-paraphrase-v5-first-run-repeat3.md)). On the fourth set's first run task success was 0.778, routing 0.861 and escalation recall 0.762 ([report](../eval/reports/sprint9-2026-11-26/live-paraphrase-v4-first-run-repeat3.md)); with the fail-closed rule of D18 the same set gave escalation recall 0.810, routing 0.889 and task success 0.750 ([report](../eval/reports/sprint9-2026-11-26/live-paraphrase-v4-nothing-named-repeat3.md)). On the third set's first run task success was 0.806 and routing 0.944, and on the second's (Nov 25) 0.833 and 0.889, with escalation recall 1.000 on both.
 - **A change that did not survive its measurement:** telling the planner what the question names (D15) raised nothing and lowered routing on the third set to 0.889, so it was withdrawn ([review log](review-log.md) F72).
 
 Every value, with its report, is in the [readiness review](production-readiness.md) and on the tracker's SLO sheet.

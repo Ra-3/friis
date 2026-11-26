@@ -41,6 +41,30 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         " AND (%(only)s::int[] IS NULL OR portfolio_id = ANY(%(only)s::int[]))"
         " GROUP BY sector ORDER BY allocation_pct DESC",
     ),
+    # Every portfolio's weight in one sector, heaviest first (the pack's own lookup:
+    # "portfolios heavily concentrated in the technology sector", F79).
+    "sector_exposure_by_portfolio": (
+        "portfolio_holdings",
+        "SELECT p.portfolio_id, p.portfolio_name, p.risk_category,"
+        " SUM(h.allocation_percentage) AS allocation_pct,"
+        " SUM(h.market_value) AS market_value FROM portfolio_holdings h"
+        " JOIN portfolios p USING (portfolio_id) WHERE h.sector = %(sector)s"
+        " AND (%(only)s::int[] IS NULL OR h.portfolio_id = ANY(%(only)s::int[]))"
+        " GROUP BY p.portfolio_id, p.portfolio_name, p.risk_category"
+        " ORDER BY allocation_pct DESC, p.portfolio_name",
+    ),
+    # The holdings above a weight, heaviest first ("holdings exceeding 10% allocation"),
+    # in one portfolio or, with a NULL portfolio, in all of them.
+    "holdings_above_allocation": (
+        "portfolio_holdings",
+        "SELECT h.portfolio_id, p.portfolio_name, h.asset_name, h.sector, h.allocation_percentage,"
+        " h.market_value"
+        " FROM portfolio_holdings h JOIN portfolios p USING (portfolio_id)"
+        " WHERE h.allocation_percentage > %(min_allocation)s"
+        " AND (%(portfolio_id)s::int IS NULL OR h.portfolio_id = %(portfolio_id)s)"
+        " AND (%(only)s::int[] IS NULL OR h.portfolio_id = ANY(%(only)s::int[]))"
+        " ORDER BY h.allocation_percentage DESC, p.portfolio_name, h.asset_name",
+    ),
     "assets_above_risk_score": (
         "asset_risk_logs",
         "SELECT risk_id, asset_name, risk_type, risk_score, risk_level, assessment_date,"

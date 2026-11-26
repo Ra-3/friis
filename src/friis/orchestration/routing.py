@@ -12,6 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from friis.orchestration.entities import SECTORS
 from friis.schemas import Route
 
 # escalation > multi_agent > hybrid > rag, sql. rag and sql are not ordered: when
@@ -87,6 +88,28 @@ RULES = [
         r"(?=.*\b(portfolios?|holdings?|hold|assets?|fund|counterparties)\b)"
         r"(?=.*\b(sanction\w*|restricted[- ]jurisdiction|regulatory (investigation|red flags)"
         r"|compliance\W+(and\W+)?legal|legal\W+(and\W+)?compliance)\b)",
+        route=Route.MULTI_AGENT,
+        final=False,
+    ),
+    Rule(
+        name="held_sector_exposure",
+        # What we hold in a named sector ("our ... exposure to emerging markets") is
+        # checked against the data, never answered from the documents alone: the model
+        # planned the package's own example as a policy question, and the breach in
+        # the data went unseen (F81, the owner's decision D20). A question about the
+        # limit itself names no "our" or "we" and stays a policy question.
+        pattern=r"(?=.*\b(our|we|us)\b)(?=.*\b(exposure|holdings?|allocations?)\b)(?=.*\b("
+        + "|".join(re.escape(word) for word in SECTORS)
+        + r")\b)",
+        route=Route.HYBRID,
+        final=False,
+    ),
+    Rule(
+        name="high_risk_exposure",
+        # Exposure to high-risk assets is a question about the assets held above the
+        # thresholds, whatever guidance it is asked under (D20).
+        pattern=r"\b(exposure|holdings?|positions?|allocations?) (to|in) (the |our )?"
+        r"high[- ]risk (assets?|investments?|holdings?|positions?)\b",
         route=Route.MULTI_AGENT,
         final=False,
     ),

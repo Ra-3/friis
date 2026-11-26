@@ -118,3 +118,57 @@ def test_a_label_from_the_offline_stand_in_is_not_called_the_models():
         labelled_by="stand_in",
     )
     assert (raised.route, raised.decided_by) == (Route.HYBRID, "rule_floor")
+
+
+# ---- What we hold is checked in the data, never answered from the documents alone (D20) ----
+
+
+@pytest.mark.parametrize(
+    ("question", "floor", "rule"),
+    [
+        (
+            "Does our investment policy allow high-risk exposure to emerging markets?",
+            Route.HYBRID,
+            "held_sector_exposure",
+        ),
+        (
+            "Is our allocation to technology still within policy?",
+            Route.HYBRID,
+            "held_sector_exposure",
+        ),
+        (
+            "Does Basel III guidance recommend reducing exposure to high-risk assets?",
+            Route.MULTI_AGENT,
+            "high_risk_exposure",
+        ),
+        (
+            "Per Basel III guidance, are we recommended to lower holdings in high-risk assets?",
+            Route.MULTI_AGENT,
+            "high_risk_exposure",
+        ),
+    ],
+)
+def test_a_question_about_what_we_hold_is_not_left_to_the_documents(question, floor, rule):
+    """Two of the package's example queries were planned as policy questions by the
+    model and answered from the documents, with no ticket, though the data holds a
+    breach and flagged assets (review log F81, the owner's decision D20)."""
+    decision = decide_route(question, Route.RAG)
+    assert (decision.route, decision.decided_by) == (floor, "rule_floor")
+    assert rule in decision.rules
+    # The model may still plan more than the floor, and then its plan stands.
+    assert decide_route(question, Route.MULTI_AGENT).route == Route.MULTI_AGENT
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is the maximum sector exposure for a Medium-risk portfolio?",  # no sector named
+        "What is the allocation limit for the Technology sector?",  # the limit, not ours
+        "What risk limits apply to emerging market investments?",  # the limit, not ours
+        "What diversification rules are recommended for high-risk portfolios?",
+        "What position size cap applies to a Tier 5 asset?",
+    ],
+)
+def test_a_question_about_the_rules_alone_stays_a_policy_question(question):
+    decision = decide_route(question, Route.RAG)
+    assert (decision.route, decision.decided_by) == (Route.RAG, "model")

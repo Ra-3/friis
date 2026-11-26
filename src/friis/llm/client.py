@@ -162,6 +162,8 @@ class OpenAIClient:
     ) -> None:
         self.model = model
         self._send_as = deployment or model
+        # Where the calls go, for the trace: only Azure names a deployment (llm.endpoint).
+        self.service = "azure_openai" if deployment else "openai"
         self._client = httpx.AsyncClient(
             base_url=base_url,
             headers={"Authorization": f"Bearer {api_key}"},
@@ -178,6 +180,7 @@ class OpenAIClient:
             "llm.complete",
             observation_type="generation",
             model=self.model,
+            service=self.service,
             version=prompt.key,
             agent=prompt.agent,
             model_parameters={

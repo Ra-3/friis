@@ -112,3 +112,56 @@ def test_the_third_set_is_built_as_the_others_and_rewords_twelve_items_of_its_ow
         assert item.input.question.lower() != source.input.question.lower()  # reworded
         assert "json" not in item.input.question.lower()  # no instruction text leaked
         assert item.metadata.split == "test" and item.metadata.reviewer is None
+
+
+# ---- The fourth set (Nov 26): the third stopped being unseen with F72 --------------------
+
+
+def test_the_fourth_set_rewords_twelve_items_no_earlier_set_did():
+    """v3 was used to withdraw a prompt change (F72). v4 measures the next one: a decision
+    question that names nothing to assess going to a person (open item D18)."""
+    builder = _builder()
+    golden = [json.loads(line) for line in (REPO_ROOT / "eval/golden_v1.jsonl").open()]
+    generated = json.loads((REPO_ROOT / "eval/paraphrase_v4.generated.json").read_text())
+    rows = builder.build(golden, generated, "v4")
+    expected = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows)
+    assert (REPO_ROOT / "eval/paraphrase_v4.jsonl").read_text() == expected
+
+    earlier = {
+        item["metadata"]["id"] for v in ("v1", "v2", "v3") for item in builder.chosen(golden, v)
+    }
+    fourth = {item["metadata"]["id"] for item in builder.chosen(golden, "v4")}
+    assert len(earlier) == 36 and len(fourth) == 12 and not fourth & earlier
+    items = load_items(REPO_ROOT / "eval" / "paraphrase_v4.jsonl")
+    assert len(items) == 36 and all(i.metadata.id.startswith("PT-") for i in items)
+
+
+def test_the_fifth_set_rewords_twelve_items_no_earlier_set_did():
+    """v4 was used to widen a lookup rule (F83). v5 measures two routing rules for
+    questions about what we hold (open item D20)."""
+    builder = _builder()
+    golden = [json.loads(line) for line in (REPO_ROOT / "eval/golden_v1.jsonl").open()]
+    generated = json.loads((REPO_ROOT / "eval/paraphrase_v5.generated.json").read_text())
+    rows = builder.build(golden, generated, "v5")
+    expected = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows)
+    assert (REPO_ROOT / "eval/paraphrase_v5.jsonl").read_text() == expected
+    earlier = {
+        item["metadata"]["id"]
+        for v in ("v1", "v2", "v3", "v4")
+        for item in builder.chosen(golden, v)
+    }
+    fifth = {item["metadata"]["id"] for item in builder.chosen(golden, "v5")}
+    assert len(earlier) == 48 and len(fifth) == 12 and not fifth & earlier
+    items = load_items(REPO_ROOT / "eval" / "paraphrase_v5.jsonl")
+    assert len(items) == 36 and all(i.metadata.id.startswith("PU-") for i in items)
+
+
+def test_a_recorded_set_keeps_its_items_when_the_golden_set_grows():
+    """The choice was a position in each category's hash order, and nine new golden items
+    moved every position (F81). The record names the items now."""
+    builder = _builder()
+    golden = [json.loads(line) for line in (REPO_ROOT / "eval/golden_v1.jsonl").open()]
+    before = [item["metadata"]["id"] for item in builder.chosen(golden, "v1")]
+    one_more = json.loads(json.dumps(golden[0]))
+    one_more["metadata"]["id"] = "GQ-999"
+    assert [i["metadata"]["id"] for i in builder.chosen([*golden, one_more], "v1")] == before

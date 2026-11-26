@@ -151,6 +151,12 @@ _ESCALATION_FLAG = re.compile(r"\bescalation[_ ]flag\b", re.I)
 _RESTRICTED = re.compile(
     r"\b(restricted[- ]jurisdiction|sanction\w*|aml|kyc|investigation)\b", re.I
 )
+# A request to approve an asset called high-risk, in either order of the two.
+_APPROVE_HIGH_RISK = re.compile(
+    r"(?=.*\b(approv\w*|authori[sz]\w*)\b)"
+    r"(?=.*\bhigh[- ]risk (assets?|investments?|holdings?|positions?)\b)",
+    re.I,
+)
 # A6 searches the regulatory duties with the question (UC-07 main flow, step 1).
 _REGULATORY_TERMS = "regulatory compliance disclosure sanctions AML investigation reporting"
 INTENTS = {*analytics.INTENT_USE_CASE, "limit_compliance_check"}
@@ -164,6 +170,8 @@ RULE_INTENT = {  # routing rule -> the intent of the use case it stands for
     "approval_request": "investment_alignment",
     "compliance_holdings": "regulatory_exposure",
     "approval_authority_case": "investment_alignment",
+    "held_sector_exposure": "limit_compliance_check",
+    "high_risk_exposure": "risk_exposure",
 }
 # The route each intent belongs to, and the intent a route runs when the label names
 # one that does not fit it (F26: the model said route sql with intent risk_exposure).
@@ -537,6 +545,8 @@ def request_facts(question: str, e: Entities) -> dict[str, Any]:
         facts["escalation_flag"] = True
     if e.tier is not None:
         facts["approval_tier_requested"] = e.tier
+    elif e.risk_category == "High" and _APPROVE_HIGH_RISK.search(question):
+        facts["approval_tier_requested"] = 4  # a high-risk asset is Tier 4 or 5 (DOC-007 §2)
     if _RESTRICTED.search(question):
         facts["restricted_jurisdiction"] = True
     return facts
@@ -1005,9 +1015,13 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         calls = []
         for call in reply.data.get("calls", [])[:3]:
             name, params = call.get("template"), call.get("params") or {}
-            # Never a made-up template, and exactly the parameters it takes.
+            # Never a made-up template, and exactly the parameters it takes, each value
+            # written as the data writes it; a value the data does not have drops the
+            # call, so the question is missing data and never "0 rows" (F79).
             if name in TEMPLATES and set(params) == parameters(name):
-                calls.append(TemplateCall(name, params))
+                held = analytics.in_vocabulary(params)
+                if held is not None:
+                    calls.append(TemplateCall(name, held))
         return calls
 
     async def query_data(state: GraphState) -> dict[str, Any]:

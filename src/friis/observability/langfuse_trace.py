@@ -21,22 +21,33 @@ Only a question and a reviewer's decision become traces (Nov 25, review log F59)
 middleware marks every other request `log_only`, and a poll `probe`: both stay in the
 log and the metrics, and neither is sent. Page loads had buried the questions.
 
-In Langfuse a question reads in LangGraph's and LangChain's words (Nov 25, F60):
+In Langfuse a question reads in LangGraph's and LangChain's words (Nov 25, F60), and
+since Nov 26 its trace opens on the run of the graph and every call to another service
+says which one (F84):
 
-    POST /api/v1/queries/stream                  the request
-      LangGraph                         chain    the run of the graph
-        guard                           guardrail
-        A2 classify                     agent
-          ChatModel a2_intent_classifier.v5      generation
-        A3 retrieve                     agent
-          hybrid_search (search)        retriever
-            Embeddings text-embedding-3-small    embedding
-        A8 verify                       evaluator
+    LangGraph                                   chain      the trace "LangGraph · rag"
+      guard                                     guardrail
+      A2 classify                               agent
+        ChatModel a2_intent_classifier.v5 · Azure OpenAI           generation
+      A3 retrieve                               agent
+        hybrid_search (search)                  retriever
+          Embeddings text-embedding-3-small · Azure OpenAI         embedding
+          VectorStore search · Astra DB         retriever
+          keyword search · PostgreSQL           retriever
+      A4 query_data                             agent
+        sql_query (holdings_with_risk) · PostgreSQL                tool
+      A8 verify                                 evaluator
+
+The request a question arrived as ("POST /api/v1/queries/stream", its status) is in the
+metadata of that first row. A reviewer's decision runs no graph and keeps its request as
+the first row.
 
 FRIIS uses LangGraph to run the graph and none of LangChain's model, tool or retriever
 classes, so these are its own steps under the names a reader of such traces knows
 (`shown_as`). Each observation keeps the name FRIIS logs it under as `span` in its
-metadata, and a step's `langgraph_node` and `langgraph_step` are LangGraph's own.
+metadata, and a step's `langgraph_node` and `langgraph_step` are LangGraph's own. A model
+call is linked to the prompt version that made it (`prompt_ref`), which is published to
+Langfuse's prompt management under the same name and number (friis.prompts.publish).
 
 It is on only when LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY and LANGFUSE_BASE_URL are
 all set and Langfuse accepts them at startup. Otherwise FRIIS says why once and runs
@@ -50,10 +61,14 @@ import logging
 import os
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
+from dataclasses import dataclass
 from typing import Any
 
 from friis import __version__
+from friis.observability.langfuse_setup import APP, ScoreLink, config_links
 from friis.observability.tracing import Span
+from friis.orchestration.plan import SPECIALISTS
+from friis.skills import PLANNER, skill_name
 
 log = logging.getLogger("friis.trace")
 
@@ -89,24 +104,67 @@ KINDS = {
     "graph.critique": "evaluator",  # A8 checks the summary
     "graph.escalate": "tool",  # one action: the ticket is written
     "tool.hybrid_search": "retriever",  # looks something up and changes nothing
+    "vector.search": "retriever",  # the vector store's part of a hybrid search
+    "keyword.search": "retriever",  # the full-text index's part
 }
+# The service a call goes to, as a reader knows it. The code says where a call goes in
+# its own words (`service` on the span; a tool that always asks one service is named
+# here), and the name of the step in a trace ends with it: "which agent called which
+# API" is then read off the tree.
+SERVICES = {
+    "azure_openai": "Azure OpenAI",
+    "openai": "OpenAI",
+    "astra-db": "Astra DB",
+    "in-memory": "in memory",
+    "postgresql": "PostgreSQL",
+}
+TOOL_SERVICE = {"tool.sql_query": "postgresql"}
+# Langfuse's span attribute for the skills a step had to choose from, a JSON list of
+# {"name", "version"} (skill management, Nov 2026). FRIIS's skills are its specialists
+# (friis.skills): the planner's steps could choose any of them, and a specialist's step
+# is its own.
+SKILLS_AVAILABLE = "langfuse.observation.skills_available"
+# Roots that are no request and no evaluation item: they stay in the log. The warm-up
+# search at each start was a trace of its own, 24 of them in one day (F84).
+LOG_ONLY_ROOTS = {"retrieval.warmup"}
 # LangGraph's own identifiers for a node (orchestration/graph.py reads them from the
 # run). A step's model calls, tools and embeddings carry them too, as they do in a trace
 # made by LangChain's handler, so "every generation of node classify" is one filter.
 NODE_IDS = ("langgraph_node", "langgraph_step")
 
 
+def runs_the_graph(span: Span) -> bool:
+    """Whether a root span is itself a run of the graph: a question's request, or an
+    evaluation item. Its trace then opens on `LangGraph`, as one made by LangChain's
+    handler does, and the steps hang directly under it."""
+    return span.parent_id is None and (
+        span.name == "evaluation.item" or span.attributes.get("kind") == "question"
+    )
+
+
+def _at(span: Span) -> str:
+    """ " · Azure OpenAI": the service a call goes to, or nothing when it stays in code."""
+    word = span.attributes.get("service") or TOOL_SERVICE.get(span.name)
+    service = SERVICES.get(str(word))
+    return f" · {service}" if service else ""
+
+
 def shown_as(span: Span) -> tuple[str, str]:
     """The name and the Langfuse type a span is shown under.
 
-    graph.classify       A2 classify                         agent
-    graph.guard          guard                               guardrail
-    llm.complete         ChatModel a2_intent_classifier.v5   generation
-    tool.sql_query       sql_query (holdings_with_risk)      tool
-    tool.hybrid_search   hybrid_search (rewrite)             retriever
-    embedding.batch      Embeddings text-embedding-3-small   embedding
+    a question's request LangGraph                                        chain
+    graph.classify       A2 classify                                      agent
+    graph.guard          guard                                            guardrail
+    llm.complete         ChatModel a2_intent_classifier.v5 · Azure OpenAI generation
+    tool.sql_query       sql_query (holdings_with_risk) · PostgreSQL      tool
+    tool.hybrid_search   hybrid_search (rewrite)                          retriever
+    embedding.batch      Embeddings text-embedding-3-small · Azure OpenAI embedding
+    vector.search        VectorStore search · Astra DB                    retriever
+    keyword.search       keyword search · PostgreSQL                      retriever
     anything else        its own name                        what it says it is, or span
     """
+    if runs_the_graph(span):
+        return GRAPH, "chain"
     said = span.attributes
     family, _, what = span.name.partition(".")
     if family == "graph":
@@ -114,19 +172,58 @@ def shown_as(span: Span) -> tuple[str, str]:
         agent = str(said.get("agent") or "").split("_", 1)[0].upper()
         return f"{agent} {what}".strip(), KINDS.get(span.name, "agent")
     if family == "llm":
-        return f"ChatModel {said.get('version', what)}", "generation"
+        return f"ChatModel {said.get('version', what)}{_at(span)}", "generation"
     if family == "embedding":
-        return f"Embeddings {said.get('model', what)}", "embedding"
+        return f"Embeddings {said.get('model', what)}{_at(span)}", "embedding"
     if family == "tool":
         detail = f" ({said['detail']})" if said.get("detail") else ""
         again = f", attempt {said['attempt']}" if int(said.get("attempt") or 1) > 1 else ""
-        return f"{what}{detail}{again}", KINDS.get(span.name, "tool")
+        return f"{what}{detail}{again}{_at(span)}", KINDS.get(span.name, "tool")
+    if span.name == "evaluation.judge":
+        return "LLM judge", "evaluator"
+    if span.name == "vector.search":
+        return f"VectorStore search{_at(span)}", KINDS[span.name]
+    if span.name == "keyword.search":
+        return f"keyword search{_at(span)}", KINDS[span.name]
     return span.name, str(said.get("observation_type", "span"))
 
 
+@dataclass(frozen=True)
+class PromptRef:
+    """What the SDK reads of a prompt to link a generation to it. FRIIS's prompt files
+    are published to Langfuse under the same name and version number, and a run never
+    reads one back: what runs is the reviewed file."""
+
+    name: str
+    version: int
+    is_fallback: bool = False
+
+
+def prompt_ref(key: object) -> PromptRef | None:
+    """ "a2_intent_classifier.v5" as the prompt and the version Langfuse knows it by."""
+    name, _, version = str(key or "").rpartition(".v")
+    return PromptRef(name, int(version)) if name and version.isdigit() else None
+
+
+def skills_of(span: Span) -> list[str]:
+    """The skills a step has to do with, by Langfuse's names for them: the planner's
+    steps and its model call could choose any specialist, a specialist's step is its
+    own skill, and every other step has none."""
+    family, _, what = span.name.partition(".")
+    planning = (family == "graph" and what in ("classify", "plan")) or (
+        span.name == "llm.complete"
+        and str(span.attributes.get("version", "")).startswith(f"{PLANNER}.")
+    )
+    if planning:
+        return [skill_name(name) for name in SPECIALISTS]
+    if family != "graph":
+        return []
+    return [skill_name(name) for name, (node, _) in SPECIALISTS.items() if node == what]
+
+
 def _request(span: Span) -> str | None:
-    """What a request's root is renamed to once its route is known:
-    "POST /api/v1/queries/stream". It starts as "http", before any route has matched."""
+    """The request a root span served, once its route is known:
+    "POST /api/v1/queries/stream". The span starts as "http", before any route matched."""
     method, route = span.attributes.get("method"), span.attributes.get("route")
     return f"{method} {route}" if span.name == "http" and method and route else None
 
@@ -169,17 +266,29 @@ class LangfuseObserver:
         capture_content: bool = False,
         filed: Filer | None = None,
         traces_url: str | None = None,
+        skills: dict[str, int] | None = None,
+        scores: dict[str, ScoreLink] | None = None,
     ) -> None:
         self._client = client
         self.capture_content = capture_content
         self._filed = filed
+        # Score name -> its definition in Langfuse (langfuse_setup.config_links), read
+        # once when the process starts. A score with none is written as a plain number.
+        self._scores = scores or {}
+        # Skill name -> its version in Langfuse that is this code (skills.publish.in_use),
+        # read once when the process starts. A skill not in it is linked to nothing.
+        self._skills = skills or {}
+        self._linked: dict[str, list[dict[str, Any]]] = {}  # span ID -> the skills it points at
         # "https://cloud.langfuse.com/project/<id>/traces/": a trace's page is this
         # address followed by its ID. Learned once, at startup.
         self.traces_url = traces_url
         self._open: dict[str, Any] = {}  # span ID -> its Langfuse observation, until it ends
         self._roots: dict[str, Span] = {}  # trace ID -> its root span, until that ends
-        # trace ID -> the run of the graph ("LangGraph") and the steps it has started
+        # trace ID -> the run of the graph ("LangGraph") and the steps it has started,
+        # where the root is not the run itself (a script that runs the graph)
         self._graphs: dict[str, tuple[Any, list[str]]] = {}
+        # trace ID -> the steps started so far, where the root is the run itself
+        self._steps: dict[str, list[str]] = {}
         self._ids: dict[str, dict[str, Any]] = {}  # span ID -> its node's LangGraph identifiers
         self._warned = False
 
@@ -193,16 +302,24 @@ class LangfuseObserver:
                     return  # its trace is not sent (a probe, or a request kept to the log)
                 root = self._roots.get(span.trace_id)
                 # Labels known so far go on each step, so Langfuse's filters and its
-                # cost-by-user totals include the step and its model calls.
-                with self._labelled(None, root):
+                # cost-by-user totals include the step and its model calls. The trace's
+                # name is the root's to give, once: it ends with the route.
+                with self._labelled(None, root, name=False):
                     if span.name.startswith("graph.") and span.parent_id == getattr(
                         root, "span_id", None
                     ):
-                        parent = self._graph(span, parent)
+                        if root is not None and runs_the_graph(root):
+                            self._steps.setdefault(span.trace_id, []).append(
+                                span.name.removeprefix("graph.")
+                            )
+                        else:
+                            parent = self._graph(span, parent)
                     observation = parent.start_observation(**options)
             elif span.attributes.get("probe") or span.attributes.get("log_only"):
                 return  # a poll, or a request that is no question: in the log, never a trace
-            elif span.name == "evaluation.item" and _has_active_context():
+            elif span.name in LOG_ONLY_ROOTS:
+                return  # no request and no evaluation item: in the log, never a trace
+            elif span.name in ("evaluation.item", "evaluation.judge") and _has_active_context():
                 # An SDK experiment owns the root. Join its task observation so the
                 # dataset item, graph, generations and scores share one trace.
                 # HTTP requests must not inherit an ambient HTTP-client/test span:
@@ -216,10 +333,25 @@ class LangfuseObserver:
                     trace_context={"trace_id": trace_id}, **options
                 )
             self._open[span.span_id] = observation
+            self._point_at_skills(observation, span)
             own = {key: span.attributes[key] for key in NODE_IDS if key in span.attributes}
             self._ids[span.span_id] = own or self._ids.get(span.parent_id or "", {})
         except Exception as exc:  # tracing must never break the traced code
             self._warn(exc)
+
+    def _point_at_skills(self, observation: Any, span: Span) -> None:
+        """Say on a step which published skills it had to do with. The SDK has no call
+        for it yet, so the attribute is set on the SDK's OpenTelemetry span, which it
+        keeps as `_otel_span` (as `file_with_sdk` uses it)."""
+        linked = [
+            {"name": name, "version": self._skills[name]}
+            for name in (skills_of(span) if self._skills else [])
+            if name in self._skills
+        ]
+        otel = getattr(observation, "_otel_span", None)
+        if linked and otel is not None:
+            otel.set_attribute(SKILLS_AVAILABLE, json.dumps(linked))
+            self._linked[span.span_id] = linked
 
     def _graph(self, span: Span, request: Any) -> Any:
         """The run of the graph as one observation that holds its steps: opened under the
@@ -252,9 +384,12 @@ class LangfuseObserver:
     def end(self, span: Span) -> None:
         observation = self._open.pop(span.span_id, None)
         ids = self._ids.pop(span.span_id, {})
+        linked = self._linked.pop(span.span_id, [])
         try:
+            steps = None
             if span.parent_id is None:
                 self._roots.pop(span.trace_id, None)
+                steps = self._steps.pop(span.trace_id, None)
                 self._end_graph(span)
         except Exception as exc:
             self._warn(exc)
@@ -265,11 +400,21 @@ class LangfuseObserver:
             update: dict[str, Any] = {
                 "metadata": decided | ids | {"request_id": span.trace_id, "span": span.name}
             }
-            if (renamed := _request(span)) is not None:
+            if linked:  # readable beside the link: "friis-risk-assessment v1"
+                update["metadata"]["skills"] = [f"{s['name']} v{s['version']}" for s in linked]
+            if runs_the_graph(span):
+                # The first row is the run: say which request it was, and its steps in
+                # the order they started.
+                update["metadata"] |= {"steps": steps or []}
+                if (request := _request(span)) is not None:
+                    update["metadata"]["request"] = request
+            elif (renamed := _request(span)) is not None:
                 update["name"] = renamed
             for key in ("model", "model_parameters", "usage_details", "cost_details", "version"):
                 if key in decided:
                     update[key] = decided[key]
+            if span.name == "llm.complete" and (prompt := prompt_ref(decided.get("version"))):
+                update["prompt"] = prompt  # Langfuse links the call to that prompt version
             if self.capture_content:
                 for key in ("input", "output"):
                     if key in span.content:
@@ -284,14 +429,20 @@ class LangfuseObserver:
                     with self._labelled(observation, span):
                         pass
                     for name, value in span.scores.items():
-                        observation.score_trace(name=name, value=float(value))
+                        observation.score_trace(
+                            name=name, value=float(value), **self.against(name, float(value))
+                        )
             finally:
                 observation.end()
         except Exception as exc:
             self._warn(exc)
 
-    def _labelled(self, observation: Any, root: Span | None) -> AbstractContextManager[None]:
+    def _labelled(
+        self, observation: Any, root: Span | None, name: bool = True
+    ) -> AbstractContextManager[None]:
         labels = _labels(root) if root is not None else {}
+        if not name:
+            labels.pop("trace_name", None)
         if self._filed is None or not labels:
             return nullcontext()
         return self._filed(observation, labels)
@@ -302,13 +453,25 @@ class LangfuseObserver:
             return None
         return f"{self.traces_url}{self._client.create_trace_id(seed=request_id)}"
 
+    def against(self, name: str, value: float) -> dict[str, str]:
+        """What to pass with a score so Langfuse holds it to its definition (its score
+        config): a yes/no score is then shown as yes or no, and a rate has its range.
+        Nothing for a score with no definition, or a value its definition does not fit."""
+        link = self._scores.get(name)
+        return link.for_value(value) if link is not None else {}
+
     def score(self, request_id: str, scores: dict[str, float | None]) -> None:
         """Grade a finished trace from outside it: an evaluation's checks of an answer."""
         try:
             trace_id = self._client.create_trace_id(seed=request_id)
             for name, value in scores.items():
                 if value is not None:
-                    self._client.create_score(trace_id=trace_id, name=name, value=float(value))
+                    self._client.create_score(
+                        trace_id=trace_id,
+                        name=name,
+                        value=float(value),
+                        **self.against(name, float(value)),
+                    )
         except Exception as exc:
             self._warn(exc)
 
@@ -330,13 +493,27 @@ class LangfuseObserver:
             log.warning("Langfuse did not take a span (%s); requests go on", type(exc).__name__)
 
 
+def trace_name(root: Span) -> str | None:
+    """What a trace is listed under. A question's is the run of the graph and the route
+    it took, "LangGraph · rag", as LangChain's handler names a run "LangGraph"; before a
+    route is known it is "LangGraph". Anything else keeps the name it was filed under
+    ("decision", "evaluation GQ-001")."""
+    if root.attributes.get("kind") != "question":
+        filed: str | None = root.labels.get("name")
+        return filed
+    tags = root.labels.get("tags") or []
+    route = next((t.removeprefix("route:") for t in tags if t.startswith("route:")), None)
+    return f"{GRAPH} · {route}" if route else GRAPH
+
+
 def _labels(root: Span) -> dict[str, Any]:
     """A root span's labels under the names the Langfuse SDK gives them."""
     found = {
-        "trace_name": root.labels.get("name"),
+        "trace_name": trace_name(root),
         "user_id": root.labels.get("user_id"),
         "session_id": root.labels.get("session_id"),
-        "tags": list(root.labels.get("tags") or []),  # a copy: the root's list still grows
+        # A copy, because the root's list still grows; FRIIS's own tag comes first.
+        "tags": [APP, *(root.labels.get("tags") or [])],
     }
     return {key: value for key, value in found.items() if value}
 
@@ -404,8 +581,43 @@ def observer_from_environment(
         " with question, prompt and answer text" if content else "",
     )
     return LangfuseObserver(
-        client, capture_content=content, filed=file_with_sdk, traces_url=_traces_url(client)
+        client,
+        capture_content=content,
+        filed=file_with_sdk,
+        traces_url=_traces_url(client),
+        skills=_skills_in_use(client),
+        scores=_score_definitions(client),
     )
+
+
+def _skills_in_use(client: Any) -> dict[str, int]:
+    """Which published version of each skill is this code, asked of Langfuse once, here,
+    at startup. No answer is no link, never a reason to run without tracing."""
+    try:
+        publish: Any = importlib.import_module("friis.skills.publish")
+        found: dict[str, int] = publish.in_use(client)
+    except Exception as exc:
+        log.warning("Langfuse's skills were not read (%s): steps link to none", type(exc).__name__)
+        return {}
+    if found:
+        log.info("Steps link to %d published skills in Langfuse", len(found))
+    return found
+
+
+def _score_definitions(client: Any) -> dict[str, ScoreLink]:
+    """Langfuse's definition of each score, asked once, here, at startup. No answer is
+    scores written as plain numbers, never a reason to run without tracing."""
+    try:
+        found = config_links(client)
+    except Exception as exc:
+        log.warning(
+            "Langfuse's score configs were not read (%s): scores are plain numbers",
+            type(exc).__name__,
+        )
+        return {}
+    if found:
+        log.info("Scores are written against %d score configs in Langfuse", len(found))
+    return found
 
 
 NO_TRACE = "0" * 32

@@ -17,16 +17,21 @@ without another model call and a test can compare the two.
 triggers, same facts. That holds only if the paraphrase means the same thing, which a
 person must confirm item by item before the set is frozen (`reviewer` is null until then).
 
-**Which items.** Twelve, chosen by a hash of the golden ID within each category, in the
-pack's proportions: 3 policy, 2 lookup, 2 hybrid, 3 high-risk, 2 escalation. Three
-paraphrases each. All 36 are on the test split: they are measured, never tuned on.
+**Which items.** Twelve, the next by a hash of the golden ID within each category that
+no earlier set reworded, in the pack's proportions: 3 policy, 2 lookup, 2 hybrid,
+3 high-risk, 2 escalation. Three paraphrases each. All 36 are on the test split: they
+are measured, never tuned on.
 
-**Three sets.** v1 (Nov 20) stopped being unseen on Nov 24: a routing rule was corrected
+**Five sets.** v1 (Nov 20) stopped being unseen on Nov 24: a routing rule was corrected
 after its failures were read (F49). v2 (Nov 25) rewords the next twelve golden items by
 the same hash, none of them in v1, with the same instructions; it stopped being unseen
 the same day, when a sentence was withdrawn from the planner's prompt because of what it
 showed (F55). v3 (Nov 26) rewords the twelve after those, to measure the planner being
-told what a question names (open item D15). A set stays a clean measure only until
+told what a question names (open item D15), and stopped being unseen that day (F72).
+v4 (Nov 26) measures a decision question that names nothing going to a person (D18),
+and was used that day (F83). v5 measures two routing rules for questions about what we
+hold (D20).
+A set stays a clean measure only until
 someone changes a rule or a prompt because of what it showed; after that, build the
 next one (`SETS`).
 """
@@ -45,9 +50,8 @@ from review_workbook import reviewers  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / "eval" / "golden_v1.jsonl"
 PER_CATEGORY = {"policy": 3, "lookup": 2, "hybrid": 2, "high_risk": 3, "escalation": 2}
-# Each set: how many of a category's items to pass over (the ones an earlier set
-# reworded), and the letters its item IDs start with.
-SETS = {"v1": (0, "PQ"), "v2": (1, "PR"), "v3": (2, "PS")}
+# Each set, and the letters its item IDs start with.
+SETS = {"v1": "PQ", "v2": "PR", "v3": "PS", "v4": "PT", "v5": "PU"}
 PER_ITEM = 3
 INSTRUCTIONS = (
     "You rewrite questions for a test set. Write four new versions of the question that"
@@ -68,15 +72,31 @@ def paths(version: str) -> tuple[Path, Path]:
     )
 
 
+def reworded(version: str) -> list[str] | None:
+    """The golden IDs a set's record names, or None while the set is not recorded."""
+    recorded, _ = paths(version)
+    if not recorded.exists():
+        return None
+    return list(json.loads(recorded.read_text(encoding="utf-8"))["paraphrases"])
+
+
 def chosen(items: list[dict[str, Any]], version: str = "v1") -> list[dict[str, Any]]:
-    """The golden items to reword: a fixed choice by hash, so it never drifts. A later
-    set takes the next items in the same order, never one an earlier set reworded."""
-    passed_over = SETS[version][0]
+    """The golden items a set rewords, in each category's hash order.
+
+    A recorded set rewords the items its record names: the record is the choice. It used
+    to be a position in each category's hash order, and the nine golden items added on
+    Nov 26 moved every position (F81). A set not yet recorded takes, in each category,
+    the next items by hash that no recorded set reworded."""
+    named = reworded(version)
+    taken = {gid for other in SETS if other != version for gid in (reworded(other) or [])}
     picked = []
     for category, n in PER_CATEGORY.items():
         group = [i for i in items if i["metadata"]["category"] == category]
         group.sort(key=lambda i: hashlib.sha256(i["metadata"]["id"].encode()).hexdigest())
-        picked += group[passed_over * n : (passed_over + 1) * n]
+        if named is None:
+            picked += [i for i in group if i["metadata"]["id"] not in taken][:n]
+        else:
+            picked += [i for i in group if i["metadata"]["id"] in named]
     return picked
 
 
@@ -141,7 +161,7 @@ def distinct(original: str, offered: list[Any]) -> list[str]:
 def build(
     items: list[dict[str, Any]], generated: dict[str, Any], version: str = "v1"
 ) -> list[dict[str, Any]]:
-    letters = SETS[version][1]
+    letters = SETS[version]
     rows = []
     for item in chosen(items, version):
         golden_id = item["metadata"]["id"]

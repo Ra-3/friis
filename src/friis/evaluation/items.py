@@ -78,6 +78,9 @@ class ItemMetadata(_Strict):
     category: Category
     use_case: str = Field(pattern=r"^UC-(0[1-9]|10)$")
     difficulty: Literal["easy", "medium", "hard"]
+    # The package's "Risk Level" label: how much rides on the question itself, by its
+    # category. `expected_output.risk_level` is another thing: one asset's DOC-007 tier.
+    query_risk_level: Literal["low", "medium", "high", "critical"] | None = None
     source: Literal["pack", "authored", "paraphrase", "reviewer_feedback"]
     split: Literal["dev", "test"]
     used_as_example: bool = False  # a few-shot example: never counted in test scores

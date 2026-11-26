@@ -423,6 +423,92 @@ async def test_the_model_picks_a_template_only_from_the_allow_list(pool):
     assert all(r["risk_score"] > 85 for r in final["findings"].rows)
 
 
+async def test_a_category_the_model_writes_in_lower_case_still_finds_its_rows(pool):
+    """Live, Nov 26 (F79): the selector filled in "high", the data says "High", and the
+    answer was "0 rows from portfolios", released with full confidence."""
+    lookup = {
+        "intent": "structured_lookup",
+        "specialists": ["portfolio_analytics", "risk_assessment"],
+    }
+    picked = {"template": "portfolios_by_risk_category", "params": {"risk_category": "high"}}
+    llm = Recorded(
+        {"a2_intent_classifier": [lookup], "a4_template_selector": [{"calls": [picked]}]}
+    )
+    final = await ask(make_graph(pool, llm), "Show me our most adventurous mandates.")
+    assert [p.params["risk_category"] for p in final["provenance"]] == ["High"]
+    assert final["findings"].rows and all(
+        r["risk_category"] == "High" for r in final["findings"].rows
+    )
+
+
+async def test_a_value_the_data_does_not_have_is_missing_data_and_never_zero_rows(pool):
+    lookup = {
+        "intent": "structured_lookup",
+        "specialists": ["portfolio_analytics", "risk_assessment"],
+    }
+    picked = {"template": "portfolios_by_risk_category", "params": {"risk_category": "extreme"}}
+    llm = Recorded(
+        {"a2_intent_classifier": [lookup], "a4_template_selector": [{"calls": [picked]}]}
+    )
+    final = await ask(make_graph(pool, llm), "Show me our most adventurous mandates.")
+    assert final["provenance"] == [] and final["response"].escalation.triggers == ["E9"]
+
+
+async def test_a_decision_question_that_names_nothing_goes_to_a_person(pool):
+    """Live, Nov 26 (F80, D18): one of the package's high-risk examples names no asset
+    and no portfolio. No row was read, nothing was assessed, and the answer was released
+    from policy clauses alone. Nothing to assess is missing data: a ticket, never an
+    answer."""
+    planned = {
+        "intent": "investment_alignment",
+        "specialists": [
+            "document_retrieval",
+            "portfolio_analytics",
+            "risk_assessment",
+            "compliance_validation",
+        ],
+    }
+    llm = Recorded({"a2_intent_classifier": [planned]})
+    final = await ask(
+        make_graph(pool, llm),
+        "Should we increase allocation to emerging markets despite rising volatility?",
+    )
+    escalation = final["response"].escalation
+    assert escalation.required and escalation.triggers == ["E9"]
+    assert final["provenance"] == []
+
+
+@pytest.mark.parametrize(
+    ("question", "route", "case", "rule"),
+    [
+        (
+            "Does our investment policy allow high-risk exposure to emerging markets?",
+            Route.HYBRID,
+            "UC-03",
+            "held_sector_exposure",
+        ),
+        (
+            "Does Basel III guidance recommend reducing exposure to high-risk assets?",
+            Route.MULTI_AGENT,
+            "UC-05",
+            "high_risk_exposure",
+        ),
+    ],
+)
+async def test_a_question_about_what_we_hold_reads_the_data_whatever_the_model_plans(
+    pool, question, route, case, rule
+):
+    """Live, Nov 26 (F81, D20): GPT-5 Mini planned both of these, the package's own
+    examples, as policy questions. They were answered from the documents and released,
+    while the data held a breach and flagged assets."""
+    llm = Recorded({"a2_intent_classifier": [CLASSIFY_RAG]})
+    final = await ask(make_graph(pool, llm), question)
+    assert (final["route"], final["case"]) == (route, case)
+    assert final["decision"].decided_by == "rule_floor" and rule in final["decision"].rules
+    assert final["provenance"], "the data was read"
+    assert final["response"].escalation.required
+
+
 async def test_a_weak_retrieval_is_rewritten_once(pool):
     llm = Recorded(
         {
