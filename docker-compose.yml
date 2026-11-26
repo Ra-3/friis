@@ -1,6 +1,12 @@
 # FRIIS local stack.
 #   docker compose up --build                            web client :8080, API :8000, Postgres + pgvector :5432
 #   docker compose --profile observability up --build    adds Langfuse :3000
+#
+# The API uses the database .env names (Neon), and the `db` container only when that one
+# does not answer. `migrate` applies pending migrations to the database it finds.
+# Where a PostgreSQL already listens on 5432 (a laptop with its own), set FRIIS_DB_PORT
+# to another port: only the host's side of the mapping moves, the containers still
+# reach the database at db:5432.
 
 include:
   # project_directory: . so the Langfuse file reads the same .env as this one.
@@ -15,7 +21,7 @@ services:
       POSTGRES_USER: friis
       POSTGRES_PASSWORD: ${FRIIS_DB_PASSWORD:-friis}
     ports:
-      - "5432:5432"
+      - "${FRIIS_DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

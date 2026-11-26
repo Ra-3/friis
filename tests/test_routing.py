@@ -98,3 +98,23 @@ def test_each_branch_records_who_decided_and_whether_the_model_agreed(
 ):
     decision = decide_route(question, model_route)
     assert (decision.route, decision.decided_by, decision.agreed) == (route, decided_by, agreed)
+
+
+def test_a_label_from_the_offline_stand_in_is_not_called_the_models():
+    # F64: with no model key the keyword stand-in gives the label. The route is then the
+    # stand-in's choice, and nothing may say that GPT-5 Mini chose it.
+    question = "What does the policy say about cash?"
+    assert decide_route(question, Route.RAG).decided_by == "model"
+    by_stand_in = decide_route(question, Route.RAG, labelled_by="stand_in")
+    assert (by_stand_in.route, by_stand_in.decided_by, by_stand_in.agreed) == (
+        Route.RAG,
+        "stand_in",
+        True,
+    )
+    # A rule that overrules the label still decides, whoever gave the label.
+    raised = decide_route(
+        "Is the current portfolio allocation aligned with diversification rules?",
+        Route.RAG,
+        labelled_by="stand_in",
+    )
+    assert (raised.route, raised.decided_by) == (Route.HYBRID, "rule_floor")

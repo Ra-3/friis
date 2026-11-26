@@ -22,7 +22,7 @@ import httpx
 import psycopg
 from psycopg_pool import AsyncConnectionPool
 
-from friis.auth import hash_password
+from friis.auth import hash_password, manager_name
 from friis.auth.tenant_check import check_tenant, report
 from friis.auth.users import UserRepository
 from friis.db.failover import choose_database
@@ -30,11 +30,13 @@ from friis.schemas import Role
 from friis.settings import get_settings
 
 
-async def create_user(url: str, email: str, role: Role, password: str) -> str:
+async def create_user(
+    url: str, email: str, role: Role, password: str, manages: str | None = None
+) -> str:
     async with AsyncConnectionPool(
         url, min_size=1, max_size=1, open=False, kwargs={"autocommit": True}
     ) as pool:
-        user = await UserRepository(pool).create(email, role, hash_password(password))
+        user = await UserRepository(pool).create(email, role, hash_password(password), manages)
     return user.user_id
 
 
@@ -78,6 +80,13 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     create = sub.add_parser("create-user")
     create.add_argument("--email", required=True)
     create.add_argument("--role", required=True, choices=[r.value for r in Role])
+    create.add_argument(
+        "--manages",
+        metavar="NAME",
+        help="for a portfolio manager: their name as the data has it "
+        "(portfolios.portfolio_manager), e.g. 'Rahul Kapoor'. They read those "
+        "portfolios' rows and no others; without it they read none",
+    )
     check = sub.add_parser("check-auth0")
     check.add_argument(
         "--web",
@@ -91,6 +100,13 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     if args.command == "check-auth0":
         return check_auth0(args.web, transport)
 
+    manages = manager_name(args.manages)
+    if args.manages is not None and (manages is None or args.role != Role.PORTFOLIO_MANAGER):
+        print(
+            "--manages is for a portfolio manager, and takes their name as the data has it",
+            file=sys.stderr,
+        )
+        return 2
     password = os.environ.get("FRIIS_NEW_USER_PASSWORD") or getpass.getpass("Password: ")
     try:
         hash_password(password)  # the length rule, before anything touches the database
@@ -102,7 +118,9 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
         print(f"WARNING: {database.warning}", file=sys.stderr)
     print(f"database: {database.summary}")
     try:
-        user_id = asyncio.run(create_user(database.url, args.email, Role(args.role), password))
+        user_id = asyncio.run(
+            create_user(database.url, args.email, Role(args.role), password, manages)
+        )
     except psycopg.errors.UniqueViolation:
         print(f"a user with email {args.email.strip().lower()!r} already exists", file=sys.stderr)
         return 1
@@ -110,6 +128,8 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
         print(f"database unavailable: {type(exc).__name__}", file=sys.stderr)
         return 1
     print(f"created {args.role} {args.email.strip().lower()} ({user_id})")
+    if manages is not None:
+        print(f"manages the portfolios of {manages}")
     return 0
 
 

@@ -238,7 +238,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Auth0 login: tokens are checked against the tenant's public keys (auth/auth0.py).
     app.state.auth0 = (
         Auth0Verifier(
-            settings.auth0_domain or "", settings.auth0_audience or "", settings.auth0_role_claim
+            settings.auth0_domain or "",
+            settings.auth0_audience or "",
+            settings.auth0_role_claim,
+            manager_claim=settings.auth0_manager_claim,
         )
         if settings.auth_mode == "auth0"
         else None

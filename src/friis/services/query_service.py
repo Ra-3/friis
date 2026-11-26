@@ -20,6 +20,7 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph.state import CompiledStateGraph
 
 from friis.agents.budgets import load_budgets
+from friis.auth import OwnPortfolios
 from friis.escalation.repository import EscalationRepository
 from friis.escalation.triggers import EscalationFacts, evaluate
 from friis.llm.usage import Usage
@@ -64,8 +65,15 @@ class QueryService:
         self._metrics = metrics
 
     async def events(
-        self, request: QueryRequest, role: Role, request_id: str, owner_id: str | None = None
+        self,
+        request: QueryRequest,
+        role: Role,
+        request_id: str,
+        owner_id: str | None = None,
+        limit: OwnPortfolios | None = None,
     ) -> AsyncIterator[QueryEvent]:
+        """`limit` is set for a portfolio manager who has logged in (auth.limit_of): the
+        run reads their own portfolios only, and refuses a question that names another."""
         seq = count(1)
         # File the trace: who asked (the user once logged in, else the role) and in
         # which conversation. The graph adds the route and the outcome as it runs.
@@ -83,7 +91,7 @@ class QueryService:
 
         response: QueryResponse | None = None
         if self._graph is not None:
-            async for item in self._run(self._graph, request, role, request_id, seq):
+            async for item in self._run(self._graph, request, role, request_id, seq, limit):
                 if isinstance(item, QueryResponse):
                     response = item  # the graph's answer: sent last, after memory
                 else:
@@ -122,6 +130,7 @@ class QueryService:
         role: Role,
         request_id: str,
         seq: "count[int]",
+        limit: OwnPortfolios | None = None,
     ) -> AsyncIterator[QueryEvent | QueryResponse]:
         """The graph's events in order, then its answer; no answer if the run stopped."""
         budget = load_budgets().graph
@@ -130,7 +139,7 @@ class QueryService:
         deadline = loop.time() + budget.timeout_s.hard_stop
         # The graph knows the deadline too: a summary is not started without time for it.
         state = initial_state(
-            request.question, role.value, request_id, request.thread_id, usage, deadline
+            request.question, role.value, request_id, request.thread_id, usage, deadline, limit
         )
         stream = graph.astream(
             state, config={"recursion_limit": budget.recursion_limit}, stream_mode="updates"
@@ -204,12 +213,17 @@ class QueryService:
         self._metrics.question_cost.observe(usage.cost_usd)
 
     async def answer(
-        self, request: QueryRequest, role: Role, request_id: str, owner_id: str | None = None
+        self,
+        request: QueryRequest,
+        role: Role,
+        request_id: str,
+        owner_id: str | None = None,
+        limit: OwnPortfolios | None = None,
     ) -> QueryResponse:
         """The whole stream reduced to its final answer, for REST."""
         last: QueryEvent | None = None
         answers = 0
-        async for event in self.events(request, role, request_id, owner_id):
+        async for event in self.events(request, role, request_id, owner_id, limit):
             last = event
             answers += isinstance(event, Answered)
         if answers != 1 or not isinstance(last, Answered):

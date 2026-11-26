@@ -115,6 +115,7 @@ For a reviewer, in the web client at `/operations/`. It is the quick look; Langf
 | To see | Where |
 | --- | --- |
 | Whether latency and cost are inside their targets | The six figures at the top (`GET /api/v1/ops/summary`) |
+| Whether a request failed | "Server errors": answers of 500 and above. A readiness probe that answered 503 is not one: it is counted beside it as "Not ready" (the owner's decision D16), because the service said it was not ready and no request failed. `/metrics` counts every status |
 | Where one question's time went | Requests, then "Steps": a timeline of the request's steps |
 | What was asked and answered | "Langfuse" on a question's or a decision's row. Other rows have no trace to link to, and the dashboard itself never shows text |
 | Warnings and errors | The Log tab, filtered by level; a line's request ID opens that request |

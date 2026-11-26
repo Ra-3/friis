@@ -107,7 +107,7 @@ export interface paths {
         };
         /**
          * Who the service takes the caller to be
-         * @description The role and user the service read from the caller's token: what every other operation will act on. A web client calls it after login to show the right views. In header mode (development) it is the role the caller wrote, and there is no user.
+         * @description The role and user the service read from the caller's token: what every other operation will act on. A web client calls it after login to show the right views. In header mode (development) it is the role the caller wrote, and there is no user. `manages` is the portfolio manager a login is, by the name the data gives their portfolios: a portfolio manager who has logged in reads the rows of those portfolios and no others.
          */
         get: operations["getCaller"];
         put?: never;
@@ -637,6 +637,11 @@ export interface components {
             user_id?: string | null;
             /** Email */
             email?: string | null;
+            /**
+             * Manages
+             * @description The portfolio manager this login is, as the data names them. A portfolio manager who has logged in reads those portfolios' rows only; None manages none
+             */
+            manages?: string | null;
         };
         /** Citation */
         Citation: {
@@ -1104,8 +1109,16 @@ export interface components {
              * @description HTTP requests answered since this process started
              */
             requests: number;
-            /** Server Errors */
+            /**
+             * Server Errors
+             * @description Requests that failed: answers of 500 and above, a not-ready probe excepted
+             */
             server_errors: number;
+            /**
+             * Not Ready
+             * @description Times GET /ready answered 503: not ready yet, and no request failed
+             */
+            not_ready: number;
             /** In Flight */
             in_flight: number;
             /**
@@ -1282,6 +1295,11 @@ export interface components {
             escalation: components["schemas"]["Escalation"];
             /** @description Written only for an answer from the documents that is released as it stands: never for a lookup, a refusal or a question passed to a person. */
             summary?: components["schemas"]["Summary"] | null;
+            /**
+             * Scope
+             * @description Set when the rows behind the answer were limited to the portfolios the caller manages (a portfolio manager who has logged in): it names them. None when nothing was limited.
+             */
+            scope?: string | null;
         };
         /** ReadinessStatus */
         ReadinessStatus: {
@@ -1533,7 +1551,7 @@ export interface components {
              * Decided By
              * @enum {string}
              */
-            decided_by: "rule" | "model" | "fail_closed" | "guardrail";
+            decided_by: "rule" | "model" | "stand_in" | "fail_closed" | "guardrail" | "access";
         };
         /** ServiceFacts */
         ServiceFacts: {
@@ -1609,9 +1627,21 @@ export interface components {
             window_s: number;
             /** Requests */
             requests: number;
-            /** Server Errors */
+            /**
+             * Server Errors
+             * @description Answers of 500 and above, a not-ready probe excepted
+             */
             server_errors: number;
-            /** Error Rate */
+            /**
+             * Not Ready
+             * @description Times GET /ready answered 503: not ready yet, and no request failed
+             * @default 0
+             */
+            not_ready: number;
+            /**
+             * Error Rate
+             * @description server_errors over requests
+             */
             error_rate: number;
             /**
              * P95 Ms

@@ -84,6 +84,7 @@ GRAPH = "LangGraph"  # what LangChain's own handler calls a run of a graph in a 
 # has a typed step. A graph step not listed here is an agent's.
 KINDS = {
     "graph.guard": "guardrail",  # refuses a prompt injection or an advice request
+    "graph.access": "guardrail",  # refuses a question about someone else's portfolio
     "graph.verify": "evaluator",  # A8 checks the draft
     "graph.critique": "evaluator",  # A8 checks the summary
     "graph.escalate": "tool",  # one action: the ticket is written

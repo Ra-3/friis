@@ -1,4 +1,4 @@
-"""The users table (migration 0005): one statement per operation (ADR-006, F9)."""
+"""The users table (migrations 0005 and 0007): one statement per operation (ADR-006, F9)."""
 
 from dataclasses import dataclass
 
@@ -14,13 +14,19 @@ class User:
     email: str
     role: Role
     password_hash: str
+    # The portfolio manager the user is, by the name in the data; None for everyone else.
+    portfolio_manager: str | None = None
 
 
-_BY_EMAIL = "SELECT user_id::text, email, role, password_hash FROM users WHERE email = %s"
+_BY_EMAIL = (
+    "SELECT user_id::text, email, role, password_hash, portfolio_manager"
+    " FROM users WHERE email = %s"
+)
 _TOUCH = "UPDATE users SET last_login_at = now() WHERE user_id = %s::uuid"
 _CREATE = (
-    "INSERT INTO users (email, password_hash, role) VALUES (%s, %s, %s)"
-    " RETURNING user_id::text, email, role, password_hash"
+    "INSERT INTO users (email, password_hash, role, portfolio_manager)"
+    " VALUES (%s, %s, %s, %s)"
+    " RETURNING user_id::text, email, role, password_hash, portfolio_manager"
 )
 
 
@@ -42,10 +48,12 @@ class UserRepository:
         async with self._pool.connection() as conn:
             await conn.execute(_TOUCH, (user_id,))
 
-    async def create(self, email: str, role: Role, password_hash: str) -> User:
+    async def create(
+        self, email: str, role: Role, password_hash: str, manages: str | None = None
+    ) -> User:
         async with self._pool.connection() as conn:
             cur = await conn.cursor(row_factory=dict_row).execute(
-                _CREATE, (normalise(email), password_hash, role.value)
+                _CREATE, (normalise(email), password_hash, role.value, manages)
             )
             row = await cur.fetchone()
         if row is None:  # INSERT … RETURNING always returns the row it wrote

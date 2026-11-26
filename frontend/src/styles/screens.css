@@ -408,6 +408,13 @@
   font-size: 12.5px;
 }
 
+/* A second figure that belongs beside the tile's own and is not part of it. */
+.tile__more {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+}
+
 .tile__icon {
   position: absolute;
   top: 14px;

@@ -9,7 +9,10 @@ On every request FRIIS checks, with no call to Auth0:
 - the audience: this API's identifier, so a token issued for another API is refused;
 - that it has not expired;
 - the user's FRIIS role, in a custom claim that an Auth0 Action writes from the role
-  the administrator gave the user in the Auth0 dashboard (deploy/README.md).
+  the administrator gave the user in the Auth0 dashboard (deploy/README.md);
+- for a portfolio manager, which manager they are: a second claim, written by the same
+  Action from the user's `app_metadata`, holding the name the data gives their
+  portfolios. Without it they read no portfolio's rows (Task 44).
 
 FRIIS stores no account and no password in this mode: Auth0 holds them. A thread's owner
 is the token's subject (`sub`), an opaque ID.
@@ -24,7 +27,7 @@ from typing import Any
 
 import jwt
 
-from friis.auth import Caller, InvalidToken
+from friis.auth import Caller, InvalidToken, manager_name
 from friis.schemas import Role
 
 ALGORITHM = "RS256"  # Auth0's default: signed with its private key, checked with the public one
@@ -63,11 +66,23 @@ def _quoted(names: list[Any]) -> str:
     return _listed(shown) + (f" and {more} more" if more else "")
 
 
+# The claim an Auth0 Action writes the manager's name into (FRIIS_AUTH0_MANAGER_CLAIM).
+MANAGER_CLAIM = "https://friis.example/portfolio_manager"
+
+
 class Auth0Verifier:
-    def __init__(self, domain: str, audience: str, role_claim: str, keys: Any = None) -> None:
+    def __init__(
+        self,
+        domain: str,
+        audience: str,
+        role_claim: str,
+        keys: Any = None,
+        manager_claim: str = MANAGER_CLAIM,
+    ) -> None:
         self.issuer = f"https://{domain}/"
         self.audience = audience
         self.role_claim = role_claim
+        self.manager_claim = manager_claim
         # The tenant's public keys (JWKS). Nothing is fetched here: the first token is.
         self._keys = keys or jwt.PyJWKClient(
             f"{self.issuer}.well-known/jwks.json",
@@ -96,7 +111,10 @@ class Auth0Verifier:
             )
         except jwt.PyJWTError as exc:
             raise InvalidToken(type(exc).__name__) from exc
-        return Caller(self._role(claims), str(claims["sub"]))
+        # Which portfolios a portfolio manager reads: the name the Action wrote from
+        # the user's app_metadata (Task 44). Anything but a plain name is no name.
+        manages = manager_name(claims.get(self.manager_claim))
+        return Caller(self._role(claims), str(claims["sub"]), manages=manages)
 
     def _role(self, claims: dict[str, Any]) -> Role:
         """Exactly one FRIIS role, or none at all: two would leave FRIIS to choose.

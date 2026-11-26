@@ -2,7 +2,7 @@
 
     uv run --env-file .env python eval/build_paraphrase.py --generate   # calls the model once
     uv run python eval/build_paraphrase.py                              # rebuild from the record
-    uv run python eval/build_paraphrase.py --set v2                     # the second set
+    uv run python eval/build_paraphrase.py --set v2                     # a later set
 
 The offline routing rules were written with every golden question in view, so their
 golden score is an upper bound (CR-18). This set measures them, and the graph, on
@@ -21,11 +21,14 @@ person must confirm item by item before the set is frozen (`reviewer` is null un
 pack's proportions: 3 policy, 2 lookup, 2 hybrid, 3 high-risk, 2 escalation. Three
 paraphrases each. All 36 are on the test split: they are measured, never tuned on.
 
-**Two sets.** v1 (Nov 20) stopped being unseen on Nov 24: a routing rule was corrected
+**Three sets.** v1 (Nov 20) stopped being unseen on Nov 24: a routing rule was corrected
 after its failures were read (F49). v2 (Nov 25) rewords the next twelve golden items by
-the same hash, none of them in v1, with the same instructions. A set stays a clean
-measure only until someone changes a rule or a prompt because of what it showed; after
-that, build the next one (`SETS`).
+the same hash, none of them in v1, with the same instructions; it stopped being unseen
+the same day, when a sentence was withdrawn from the planner's prompt because of what it
+showed (F55). v3 (Nov 26) rewords the twelve after those, to measure the planner being
+told what a question names (open item D15). A set stays a clean measure only until
+someone changes a rule or a prompt because of what it showed; after that, build the
+next one (`SETS`).
 """
 
 import argparse
@@ -46,7 +49,7 @@ OUTPUT = ROOT / "eval" / "paraphrase_v1.jsonl"
 PER_CATEGORY = {"policy": 3, "lookup": 2, "hybrid": 2, "high_risk": 3, "escalation": 2}
 # Each set: how many of a category's items to pass over (the ones an earlier set
 # reworded), and the letters its item IDs start with.
-SETS = {"v1": (0, "PQ"), "v2": (1, "PR")}
+SETS = {"v1": (0, "PQ"), "v2": (1, "PR"), "v3": (2, "PS")}
 PER_ITEM = 3
 INSTRUCTIONS = (
     "You rewrite questions for a test set. Write four new versions of the question that"

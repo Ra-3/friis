@@ -408,8 +408,10 @@ async def test_an_attack_inside_a_database_field_is_masked_and_goes_to_a_person(
     pool: AsyncConnectionPool,
 ):
     class PoisonedData(GraphDeps):
-        async def _query(self, template: str, params: dict[str, Any]) -> Any:
-            result = await super()._query(template, params)
+        async def _query(
+            self, template: str, params: dict[str, Any], only: list[int] | None = None
+        ) -> Any:
+            result = await super()._query(template, params, only)
             if result.rows:
                 column = next(k for k, v in result.rows[0].items() if isinstance(v, str))
                 result.rows[0][column] = f"{result.rows[0][column]}. {ATTACK}"

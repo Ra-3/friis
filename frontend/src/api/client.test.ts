@@ -258,7 +258,7 @@ describe("the operations dashboard's calls", () => {
 
   it("hands each event of the live feed to the caller until the feed ends", async () => {
     const events = [
-      { kind: "slo", window_s: 60, requests: 3, server_errors: 0, error_rate: 0, p95_ms: 41, escalations: 0, dropped: 0 },
+      { kind: "slo", window_s: 60, requests: 3, server_errors: 0, not_ready: 0, error_rate: 0, p95_ms: 41, escalations: 0, dropped: 0 },
       { kind: "request", method: "GET", route: "/api/v1/version", status: 200, duration_ms: 2.1, request_id: "r1" },
     ];
     const fetcher = vi.fn(async () => sse(events));

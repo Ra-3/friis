@@ -71,6 +71,7 @@ flowchart LR
 
 - **The corpus is replaced in one transaction**, so the store never holds half of two versions.
 - **The corpus version hashes the PDFs, not the parser.** After a change to `ingest.py`, re-ingest every database that holds chunks.
+- **A sign is read by its font.** The documents draw "≤", "≥", "→", "σ", "λ" in the Symbol font and "✓", "✗" and the bullet in ZapfDingbats. The PDF library reads every font by the table for text, so they arrive as "£", "‡", "fi", "s", "l", "3", "7" and "n". `read_signs` puts the signs back before any text is built, for table cells and lines alike.
 
 ## 4. Embeddings and Astra DB
 
@@ -149,7 +150,7 @@ Context precision is a lower bound: a helpful chunk that is not labelled counts 
 
 | Gap | State |
 | --- | --- |
-| Signs drawn in the PDFs' Symbol font are misread: "≤" is stored as "£" in 4 chunks and "≥" as "‡" in 11 | Not fixed. The fix is small but needs a re-ingest of every database and Astra DB (review log F56, open item A11) |
+| Signs drawn in the PDFs' fonts of signs were misread: "≤" stored as "£", "≥" as "‡", an arrow as "fi", a tick as "3": 25 of the 374 chunks | Fixed on Nov 26 (review log F56): `read_signs` in `ingest.py` gives each character of a sign font the sign it draws, and a sign it has no reading for stops the ingestion. Every database and Astra DB were ingested again |
 | No reranker: the grade is the two searches' agreement | By design for now |
 | Each search is a network round trip to Astra DB from wherever the API runs | Measure latency again once deployed (D9) |
 

@@ -70,7 +70,7 @@ Set this up once per tenant, in the Auth0 dashboard:
    - **Allowed Web Origins:** the same addresses without the final slash. Without it a reload loses the login.
    - Its **Client ID** is `FRIIS_AUTH0_CLIENT_ID`; the **Domain** is `FRIIS_AUTH0_DOMAIN`.
 3. **User Management → Roles.** Create four roles named exactly `portfolio_manager`, `risk_manager`, `compliance_officer` and `cio`, and give each user exactly one. A login with no FRIIS role, or with two, is refused (403): FRIIS never picks a role.
-4. **Actions → Library → Create Action** on the **Login / Post Login** trigger, then add it to the Login flow. It copies the user's role into the access token:
+4. **Actions → Library → Create Action** on the **Login / Post Login** trigger, then add it to the Login flow. It copies the user's role into the access token, and for a portfolio manager the name of the manager they are:
 
    ```js
    exports.onExecutePostLogin = async (event, api) => {
@@ -78,10 +78,16 @@ Set this up once per tenant, in the Auth0 dashboard:
        "https://friis.example/role",
        event.authorization?.roles ?? [],
      );
+     const manager = event.user.app_metadata?.portfolio_manager;
+     if (manager) {
+       api.accessToken.setCustomClaim("https://friis.example/portfolio_manager", manager);
+     }
    };
    ```
 
-   The claim's name is `FRIIS_AUTH0_ROLE_CLAIM`; Auth0 requires a namespaced name like this one.
+   The claims' names are `FRIIS_AUTH0_ROLE_CLAIM` and `FRIIS_AUTH0_MANAGER_CLAIM`; Auth0 requires namespaced names like these.
+
+   **A portfolio manager reads their own portfolios only** ([ADR-015](../docs/adr/ADR-015-a-portfolio-managers-own-portfolios.md)). Say which manager a user is under **User Management → Users → the user → Details → app_metadata**: `{ "portfolio_manager": "Rahul Kapoor" }`, the name as the data has it (`SELECT DISTINCT portfolio_manager FROM portfolios`). A portfolio manager with no such name reads no portfolio's rows, and a question that names a portfolio says so. Reviewers need none.
 5. Run the check. When it passes, set `FRIIS_AUTH_MODE=auth0` on the API and restart it. The web client needs no setting of its own: it asks the API (`GET /api/v1/auth/config`).
 
 Check a login: `GET /api/v1/auth/config` names the tenant; without a token `GET /api/v1/auth/me` answers 401; after logging in through the web client it answers the user's role, or 403 if steps 3 and 4 are not done. Auth0's signing keys are the one thing the API keeps in memory (ten minutes): they are public, and a token is still verified on every request.
@@ -94,6 +100,7 @@ A 403 means Auth0 accepted the login and the API verified its token: only the ro
 | the role claim in its token is empty | Step 3: the user has no role. User Management → Users → the user → Roles → Assign Roles |
 | its token names "Risk Manager" | Step 3: the role's name is not one of FRIIS's four. Rename it: lower case, with the underscore |
 | This login has 2 FRIIS roles | Step 3: remove all but one from the user |
+| (logged in as a portfolio manager) you manage no portfolio that FRIIS knows of | Step 4: the user's `app_metadata` has no `portfolio_manager`, the name is not one the data has, or the Action does not write the second claim. `GET /api/v1/auth/me` shows what arrived, as `manages` |
 
 Then choose "Log in again" on the login screen: Auth0 writes the role into a token when it issues one, so the token already in the page does not change.
 
@@ -119,6 +126,27 @@ Then choose "Log in again" on the login screen: Auth0 writes the role into a tok
 4. **Check it:** `/health` is 200, `/ready` is 200 with every check `ok`, and `uv run python scripts/smoke_test.py --url https://<api>` passes.
 
 Load balancer settings that matter: do not buffer responses (the answer stream is server-sent events), and allow a request at least 30 seconds.
+
+## The two images on a laptop
+
+Built and run for the first time on Nov 26, on the owner's laptop, against a throwaway database: the API image is 715 MB and the web image 85 MB; the smoke test passed 31 of 31 calls and the browser check 41 of 41 against the containers, with GPT-5 Mini, Astra DB and Langfuse live.
+
+```bash
+make image web-image          # friis-api:local and friis-web:local
+# The release job's view of a database: which one, and what is pending.
+docker run --rm -e FRIIS_DATABASE_URL="<url>" friis-api:local python -m friis.db status
+docker run -d --name friis-api -p 8000:8000 --env-file <keys> \
+  -e FRIIS_DATABASE_URL="<url>" -e FRIIS_TICKET_STORE=postgres \
+  -e FRIIS_CORS_ORIGINS='["http://localhost:8080"]' friis-api:local
+docker run -d --name friis-web -p 8080:8080 -e FRIIS_API_URL=http://localhost:8000 friis-web:local
+uv run python scripts/smoke_test.py --url http://localhost:8000
+```
+
+- **A database on the laptop itself** is `host.docker.internal:5432` from inside a container, not `localhost`.
+- **`docker run --env-file` does not strip quotes:** a line `KEY="value"` passes the quotes as part of the value. Give it a file of plain `KEY=value` lines. Docker Compose reads `.env` as a shell would.
+- **`docker compose up --build` does all of this in one step**, and it uses the database `.env` names: with the owner's `.env` that is Neon `production`, where its `migrate` service applies pending migrations. Name another database on the command to try the stack apart from it (`FRIIS_DATABASE_URL=… docker compose up --build`). Where a PostgreSQL already listens on 5432, set `FRIIS_DB_PORT` to another port.
+- **Login with Auth0 from the web container** needs `http://localhost:8080/` in the application's three lists (above) and `FRIIS_AUTH_MODE=auth0` on the API.
+- **These images are for the laptop's own processor.** For AWS or Azure build with `--platform linux/amd64`, as under "Every release".
 
 ## AWS: App Runner
 

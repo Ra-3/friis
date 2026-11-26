@@ -13,6 +13,11 @@ still there and run on into the next cell. Reading cells by position mixes the t
 characters of one PDF string, in drawing order, belong to the cell the string starts
 in (`_cell_texts`, CR-17). A clipped cell gets its whole text back.
 
+A sign is drawn in a font of signs: "≤" is the Symbol font's character 163, where a
+text font has "£". The PDF library reads every font by the text table, so the signs
+arrive as letters ("Low Target: £ 4%"). `read_signs` gives each character of a sign
+font the sign it draws before any text is put together (F56).
+
 Every chunk carries its document, section number, section title and page, so a
 citation ("FRIIS-DOC-007 §2") always comes from the chunk, never from the model.
 Chunk IDs are stable ("FRIIS-DOC-007:2:row:4"), and the corpus version is a hash
@@ -34,7 +39,22 @@ ChunkKind = Literal["section", "clause", "table_row"]
 
 _HEADING = re.compile(r"^([1-9])\.\s+([A-Z].{2,90})$")
 _NOISE = re.compile(r"Internal Use Only|\| v1\.0 \| 2025|^Page \d+$|Synthetic Data Page")
-_BULLET = re.compile(r"^(\(cid:127\)|•|■|n )\s*")
+_BULLET = re.compile(r"^(\(cid:127\)|•|■)\s*")
+# The fonts whose characters are signs, and what each one draws. Left is the letter
+# the PDF library reads (it reads every font by the table for text), right is the sign
+# on the page. Only the signs the seven documents use are listed: one that is not
+# listed stops the ingestion, because a guess would be stored and quoted as policy.
+SIGN_FONTS: dict[str, dict[str, str]] = {
+    "Symbol": {
+        "£": "≤",
+        "‡": "≥",
+        "ﬁ": "→",
+        "s": "σ",
+        "l": "λ",
+        "-": "-",  # the minus sign, kept as the one on a keyboard: "(Rp-Rf)"
+    },
+    "ZapfDingbats": {"n": "■", "3": "✓", "7": "✗"},
+}
 TOUCHING = 0.1  # pt: characters of one string touch; a new string starts elsewhere
 SAME_LINE = 1.0  # pt: a run continues only on its own baseline
 LINE_SPREAD = 3.0  # pt: runs this close vertically are one line of a cell (signs, symbols)
@@ -87,6 +107,30 @@ def _row_text(header: list[str], row: list[str]) -> str:
 
 Box = tuple[float, float, float, float]
 Char = dict[str, Any]
+
+
+class UnknownSign(Exception):
+    """A sign font draws a character FRIIS has no reading for."""
+
+
+def read_signs(chars: list[Char], where: str) -> None:
+    """Give each character of a sign font the sign it draws, where it stands.
+
+    It runs on a page's characters before any text is made of them, so a table cell
+    and a line of text read the same sign. A font embedded as a subset is named
+    "ABCDEF+Symbol": the name after the plus is the font.
+    """
+    for c in chars:
+        font = c["fontname"].rsplit("+", 1)[-1]
+        signs = SIGN_FONTS.get(font)
+        if signs is None:
+            continue
+        if c["text"] not in signs:
+            raise UnknownSign(
+                f"{where}: the {font} font draws {c['text']!r}, and FRIIS has no reading for "
+                "it. Look at the page and add the sign to SIGN_FONTS in retrieval/ingest.py."
+            )
+        c["text"] = signs[c["text"]]
 
 
 def _runs(chars: list[Char]) -> list[list[Char]]:
@@ -186,6 +230,9 @@ def parse_document(path: Path) -> list[Chunk]:
     sections: list[_Section] = []
     with pdfplumber.open(path) as pdf:
         for page_number, page in enumerate(pdf.pages, start=1):
+            # First, before the page's text is built: the library keeps one list of
+            # characters for a page, and both the lines and the cells are read from it.
+            read_signs(page.chars, f"{doc_id} page {page_number}")
             tables = [t for t in page.find_tables() if len(t.rows) > 1]
             events: list[tuple[float, str, Any]] = []
             for line in page.extract_text_lines():

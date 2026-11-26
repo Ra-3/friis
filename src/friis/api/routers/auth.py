@@ -47,11 +47,15 @@ def login_config(settings: AppSettings) -> LoginConfig:
         "The role and user the service read from the caller's token: what every other "
         "operation will act on. A web client calls it after login to show the right "
         "views. In header mode (development) it is the role the caller wrote, and there "
-        "is no user."
+        "is no user. `manages` is the portfolio manager a login is, by the name the data "
+        "gives their portfolios: a portfolio manager who has logged in reads the rows of "
+        "those portfolios and no others."
     ),
 )
 def who_am_i(caller: CallerDep) -> CallerInfo:
-    return CallerInfo(role=caller.role, user_id=caller.user_id, email=caller.email)
+    return CallerInfo(
+        role=caller.role, user_id=caller.user_id, email=caller.email, manages=caller.manages
+    )
 
 
 @router.post(
@@ -88,5 +92,6 @@ async def issue_token_for_user(
         user.role,
         settings.jwt_secret.get_secret_value(),
         settings.token_minutes,
+        manages=user.portfolio_manager,
     )
     return TokenResponse(access_token=token, expires_in=seconds, role=user.role)

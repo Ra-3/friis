@@ -48,7 +48,7 @@ def test_each_paraphrase_rewords_its_question_and_keeps_its_labels():
 
 
 def test_the_rewording_model_was_never_shown_the_rules():
-    for version in ("v1", "v2"):
+    for version in ("v1", "v2", "v3"):
         path = REPO_ROOT / f"eval/paraphrase_{version}.generated.json"
         shown = json.loads(path.read_text())["instructions"].lower()
         assert not any(word in shown for word in ("route", "rule", "escalat", "trigger", "label"))
@@ -81,4 +81,34 @@ def test_the_second_set_rewords_twelve_golden_items_the_first_did_not():
         assert source.metadata.id in second
         assert item.expected_output == source.expected_output  # labels copied, not re-made
         assert item.input.question.lower() != source.input.question.lower()  # reworded
+        assert item.metadata.split == "test" and item.metadata.reviewer is None
+
+
+# ---- The third set (Nov 26): the second stopped being unseen with F55 --------------------
+
+
+def test_the_third_set_is_built_as_the_others_and_rewords_twelve_items_of_its_own():
+    """v2 showed that a sentence in the planner's prompt lost three rewordings (F55), and
+    the sentence was withdrawn: v2 was used to change something. v3 measures the next
+    change to the planner (open item D15) on wording nothing has been tuned on."""
+    builder = _builder()
+    golden = [json.loads(line) for line in (REPO_ROOT / "eval/golden_v1.jsonl").open()]
+    generated = json.loads((REPO_ROOT / "eval/paraphrase_v3.generated.json").read_text())
+    rows = builder.build(golden, generated, "v3")
+    expected = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows)
+    assert (REPO_ROOT / "eval/paraphrase_v3.jsonl").read_text() == expected
+
+    earlier = {item["metadata"]["id"] for v in ("v1", "v2") for item in builder.chosen(golden, v)}
+    third = {item["metadata"]["id"] for item in builder.chosen(golden, "v3")}
+    assert len(third) == 12 and not third & earlier
+
+    items = load_items(REPO_ROOT / "eval" / "paraphrase_v3.jsonl")
+    by_id = {i.metadata.id: i for i in load_items(REPO_ROOT / "eval" / "golden_v1.jsonl")}
+    assert len(items) == 36 and all(i.metadata.id.startswith("PS-") for i in items)
+    for item in items:
+        source = by_id[item.metadata.author.split("shown only ")[1].split("'")[0]]
+        assert source.metadata.id in third
+        assert item.expected_output == source.expected_output  # labels copied, not re-made
+        assert item.input.question.lower() != source.input.question.lower()  # reworded
+        assert "json" not in item.input.question.lower()  # no instruction text leaked
         assert item.metadata.split == "test" and item.metadata.reviewer is None

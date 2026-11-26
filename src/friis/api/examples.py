@@ -64,6 +64,7 @@ FAIL_CLOSED_RESPONSE: Example = {
         "ticket_id": TICKET_ID,
     },
     "summary": None,  # never written for a question a person decides
+    "scope": None,  # nothing was limited: set for a portfolio manager who has logged in
 }
 
 CITED_ANSWER_TARGET: Example = {
@@ -101,6 +102,7 @@ CITED_ANSWER_TARGET: Example = {
         "ticket_id": TICKET_ID,
     },
     "summary": None,
+    "scope": None,
 }
 
 # The hybrid answer (ADR-013): the evidence, rendered by code, and above it the summary
@@ -141,6 +143,7 @@ SUMMARISED_ANSWER: Example = {
         ],
         "writer": "gpt-5-mini-2025-08-07",
     },
+    "scope": None,
 }
 
 QUERY_RESPONSES = returns(
@@ -442,6 +445,7 @@ OPS_TRACE: Example = OPS_REQUEST | {
 OPS_SUMMARY: Example = {
     "requests": 61,
     "server_errors": 0,
+    "not_ready": 1,
     "in_flight": 1,
     "questions": 4,
     "escalated": 1,
@@ -471,6 +475,7 @@ OPS_SUMMARY: Example = {
         "window_s": 60.0,
         "requests": 9,
         "server_errors": 0,
+        "not_ready": 0,
         "error_rate": 0.0,
         "p95_ms": 2412.6,
         "escalations": 1,

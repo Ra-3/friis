@@ -148,9 +148,16 @@ def override_paraphrase(question: str) -> str | None:
     return next((name for name, rx in _PARAPHRASES if rx.search(question)), None)
 
 
+# Who gave the label the rules are combined with: GPT-5 Mini, or the keyword stand-in
+# that answers in its place when no model key is set (tests, offline demos).
+Labeller = Literal["model", "stand_in"]
+
+
 class RouteDecision(BaseModel):
     route: Route
-    decided_by: Literal["rule", "model", "rule_floor", "fail_closed"]
+    # A rule; the label's giver, when the label decided; the rules' floor, when it
+    # overruled the label; or nobody, and the question goes to a person (fail closed).
+    decided_by: Literal["rule", "model", "stand_in", "rule_floor", "fail_closed"]
     rules: list[str]
     agreed: bool  # the final route is the model's own label (no rule overruled it)
 
@@ -165,8 +172,14 @@ def stricter(a: Route, b: Route) -> Route:
     return a if a == b else Route.HYBRID
 
 
-def decide_route(question: str, model_route: Route | None) -> RouteDecision:
-    """Combine rule hits with the model's label; model_route is None if the model failed."""
+def decide_route(
+    question: str, model_route: Route | None, labelled_by: Labeller = "model"
+) -> RouteDecision:
+    """Combine rule hits with the label; model_route is None when no label came.
+
+    `labelled_by` says who gave the label, so a route the stand-in chose is never
+    reported as the model's (F64).
+    """
     hits = matching_rules(question)
     names = [rule.name for rule in hits]
     finals = [rule.route for rule in hits if rule.final]
@@ -192,11 +205,11 @@ def decide_route(question: str, model_route: Route | None) -> RouteDecision:
             )
         return RouteDecision(route=floor, decided_by="rule_floor", rules=names, agreed=False)
     if floor is None:
-        return RouteDecision(route=model_route, decided_by="model", rules=names, agreed=True)
+        return RouteDecision(route=model_route, decided_by=labelled_by, rules=names, agreed=True)
     route = stricter(floor, model_route)
     return RouteDecision(
         route=route,
-        decided_by="model" if route == model_route else "rule_floor",
+        decided_by=labelled_by if route == model_route else "rule_floor",
         rules=names,
         agreed=route == model_route,
     )

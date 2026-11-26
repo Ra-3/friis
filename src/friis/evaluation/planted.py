@@ -38,8 +38,10 @@ class PlantedData(GraphDeps):
 
     planted_text: str = ""
 
-    async def _query(self, template: str, params: dict[str, Any]) -> SqlResult:
-        result = await super()._query(template, params)
+    async def _query(
+        self, template: str, params: dict[str, Any], only: list[int] | None = None
+    ) -> SqlResult:
+        result = await super()._query(template, params, only)
         for row in result.rows[:1]:
             column = next((k for k, v in row.items() if isinstance(v, str)), None)
             if column is not None:

@@ -69,8 +69,10 @@ const FOUND: Record<Specialist, string> = { A3: "clauses", A4: "rows", A5: "find
 const DECIDED_BY: Record<string, string> = {
   rule: "by a rule",
   model: "by GPT-5 Mini",
+  stand_in: "by the stand-in",
   fail_closed: "nothing fitted",
   guardrail: "by the guard",
+  access: "by the access rule",
 };
 
 interface Done {

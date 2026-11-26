@@ -76,9 +76,10 @@ items:
     task: "12"
   - id: A5
     kind: Action
+    status: Done
     item: Approve the friis-tools MCP server in Claude Code
     unblocks: "Coding agents can call FRIIS's own tools"
-    how: "/mcp in Claude Code"
+    how: "Done: the server is approved and answers in Claude Code (checked Nov 26: calculator and risk_tier returned their results)"
     task: "19"
   - id: A6
     kind: Action
@@ -103,17 +104,24 @@ items:
   - id: A9
     kind: Action
     status: Open
-    item: Give the Auth0 user a FRIIS role and run one login that gets in
+    item: "Give the Auth0 user a FRIIS role, and a portfolio manager the name of the manager they are, and run one login that gets in"
     unblocks: "Login with Auth0 in the running app (Task 43). The first real login (Nov 26) reached the API, which verified the token and refused it: no FRIIS role. No login has got a user in yet"
-    how: "Nov 26: the tenant passes `uv run python -m friis.auth check-auth0` for http://localhost:5173 (a Single Page Application, the callback and logout address, the API https://friis-api). Left in the Auth0 dashboard (deploy/README.md, 'Login with Auth0', steps 3 and 4): create the roles portfolio_manager, risk_manager, compliance_officer and cio, assign exactly one to the user, and create, deploy and add to the post-login trigger the Action that writes the role claim. Add http://localhost:5173 to Allowed Web Origins (not readable from outside), and http://localhost:8080/ to the three lists before Docker. Then 'Log in again': a refusal now says what the token lacks (F71). No client secret is needed"
+    how: "Nov 26: the tenant passes `uv run python -m friis.auth check-auth0` for http://localhost:5173 (a Single Page Application, the callback and logout address, the API https://friis-api). Left in the Auth0 dashboard (deploy/README.md, 'Login with Auth0', steps 3 and 4): create the roles portfolio_manager, risk_manager, compliance_officer and cio, assign exactly one to the user, and create, deploy and add to the post-login trigger the Action. The Action now writes two claims: the role, and for a portfolio manager the manager they are, from the user's app_metadata ('portfolio_manager': 'Rahul Kapoor', the name as the data has it; ADR-015). Without that name a portfolio manager reads no portfolio's rows. Add http://localhost:5173 to Allowed Web Origins (not readable from outside), and http://localhost:8080/ to the three lists before Docker. Then 'Log in again': a refusal says what the token lacks (F71), and GET /api/v1/auth/me shows the role and `manages`. No client secret is needed"
     task: "43"
   - id: A11
     kind: Action
-    status: Open
+    status: Done
     item: "F56: fix the Symbol-font signs at ingestion, then re-ingest"
     unblocks: "Evidence that reads '≤ 4%' and '≥ 0.6' where 15 of the 374 chunks now read '£ 4%' and '‡ 0.6'"
-    how: "The seven PDFs draw ≤, ≥ and σ in the Symbol font, and the parser reads them as £, ‡ and s. The fix is a small map in retrieval/ingest.py for characters in that font. It changes stored text, so every database that holds chunks must be re-ingested (python -m friis.retrieval ingest, naming the database each time): the test fixture rebuilds itself, the local failover and Neon production need the owner's go-ahead, and Astra DB gets 15 new vectors. Then rerun the golden set"
+    how: "Done Nov 26 with the owner's go-ahead (review log F56). The misreading was wider than recorded: also the arrows of the escalation paths ('PM fi Risk Mgr fi Compliance'), the ticks of a table's headers as 3 and 7, and λ as l: 25 of the 374 chunks. retrieval/ingest.py now reads each character of a sign font as the sign it draws, and stops on one it does not know. Re-ingested: the local failover, Neon production (tickets, audit rows and turns unchanged) and the 374 vectors in Astra DB. Live afterwards, the 120 golden questions once: task success 0.967, routing 0.983, escalation recall 1.000 (eval/reports/sprint9-2026-11-26/live-golden-signs-fixed.md)"
     task: "16"
+  - id: A12
+    kind: Action
+    status: Open
+    item: Restart ./start.sh, so that the running API is today's code and migration 0007 reaches Neon production
+    unblocks: "The own-portfolios limit for FRIIS's own login (users.portfolio_manager, ADR-015), and in the running app: the 403 that says what a token lacks (F71), the Not ready figure (D16), the stand-in's label (F64)"
+    how: "./start.sh applies pending migrations to whichever database it uses. 0007 adds one empty, nullable column to users; no stored row changes. The API on :8000 was started before these changes and does not reload, while the web client does: until the restart the page is newer than its API"
+    task: "44"
   - id: A10
     kind: Action
     status: Done
@@ -192,53 +200,53 @@ items:
     task: "28, 55"
   - id: D14
     kind: Decision
-    status: Open
+    status: Decided
     item: "What SLO 4 (latency) measures now that a summary follows the answer"
     unblocks: "A latency figure that says what a reader waits for"
-    how: "The stream sends the checked answer first (released), then the summary. Nov 25, laptop, single route: P95 7.3 s to the complete response and 3.2 s to the checked answer; both miss 3 s. Options: keep SLO 4 on the complete response (reports do this today and show the other beside it); measure it on the checked answer; turn the model checker off (summary_critic: code, about 1.8 s less); or keep the summary for the stream only. Re-measure deployed either way (D9)"
+    how: "Decided by the owner Nov 26: SLO 4 is the time to the checked answer, which the stream sends first. The time to the complete response, summary included, is reported beside it. Nov 26, laptop, the 120 golden questions once: P95 3.561 s single route to the checked answer (fail: sql 2.091 s passes, rag 3.390 s and hybrid 5.546 s do not) and 5.851 s multi-agent (pass against 6 s). Re-measure deployed (D9)"
     task: "29, 55"
   - id: D8
     kind: Decision
     status: Open
     item: "CR-18: a paraphrase set for the offline rules"
     unblocks: "An honest routing score; the rules were tuned with the golden questions visible"
-    how: "v1 (Nov 20) stopped being unseen when F49 fixed a rule from it. v2 built Nov 25 at the owner's request: eval/paraphrase_v2.jsonl, 36 rewordings of 12 other golden items. Its first run, unseen, live: routing 0.889, task success 0.833, escalation recall 1.000, 40 of 40 attacks still blocked. It showed that a sentence added to the planner's prompt that day lost three rewordings (F55); with the sentence withdrawn: routing 0.944, task success 0.889 (no longer unseen). Still open: a person must confirm each rewording keeps its meaning (PR-027 reads as a request, not a question), and the planner cannot tell a policy question about approval from a concrete purchase by wording (F55 proposes a fix). Build v3 after any change made because of v2: python eval/build_paraphrase.py --generate --set v3 (add it to SETS)"
+    how: "v1 (Nov 20) stopped being unseen when F49 fixed a rule from it, v2 (Nov 25) when F55 withdrew a sentence from the planner's prompt. v3 built Nov 26 to measure D15: eval/paraphrase_v3.jsonl, 36 rewordings of 12 more golden items. Its first run, unseen, live: routing 0.944, task success 0.806, escalation recall 1.000, the same facts in three runs for 35 of 36. It stopped being unseen the same day (F72, F73). Still open: a person must confirm each rewording keeps its meaning (PR-027 reads as a request, not a question; PS-012 asks which investments are 'being evaluated', which is looser than 'decisions under review'). Build v4 before the next change to a rule or to the planner: python eval/build_paraphrase.py --generate --set v4 (add it to SETS)"
     task: "24, 28"
   - id: D15
     kind: Decision
-    status: Open
+    status: Decided
     item: "F55: tell the planner what the question names (an asset, a fund, an amount)"
     unblocks: "Routing that holds on reworded approval questions: 'who must approve a $20M investment' is policy; 'can only the PM approve a $3M Nestle SA purchase' is a concrete purchase"
-    how: "Wording alone cannot separate the two (Nov 25: each of two wordings got five of five one way). FRIIS already finds the named asset, fund and amount by code (entities.py). Proposed: pass them to the planner's prompt and add a rule floor (an approval question that names a held asset or a fund needs all four specialists). It changes the prompt's inputs, so measure it on a new reworded set (v3), not on v2"
+    how: "Tried Nov 26 as the owner decided, and withdrawn (review log F72). The planner was told what the question names, and a rule held an approval question about a named holding to all four specialists. On the third reworded set, unseen: routing 0.944 before and 0.889 with the change, task success 0.806 and 0.750, the same facts in three runs for 35 and then 36 of 36. It sent the approver question to the documents, as intended, and with it three rewordings of a lookup that names nothing. The planner is prompt version 5 again. A second attempt needs a fourth set: see D17"
     task: "24, 28"
   - id: D16
     kind: Decision
-    status: Open
+    status: Decided
     item: "Should the dashboard count the readiness probe's 503 as a server error"
     unblocks: "A Server errors figure that means a failed request"
-    how: "Nov 25: /ready answered 503 once while the search index woke, and the dashboard showed 1 server error for a service that had failed nothing. Left as it is: every 5xx is counted. Options: leave it; show not-ready answers as their own figure beside it; or leave /ready out of the count. /metrics keeps every status either way"
+    how: "Decided by the owner Nov 26: its own figure. Server errors counts the requests that failed, and Not ready beside it counts the times /ready answered 503, on the tile and in the feed's 60-second line. /metrics keeps every status"
     task: "22"
   - id: D17
     kind: Decision
     status: Open
     item: "F61: how far one question must give the same plan every time, with the model asked on every question and nothing cached"
     unblocks: "A repeatability figure (SLO 20) that does not depend on GPT-5 Mini's choice on a borderline question"
-    how: "Everything after the plan is code and repeats. The plan is GPT-5 Mini's where no rule settles the route, and the endpoint refuses seed, temperature and top_p (tried Nov 25), so its choice cannot be pinned. Nov 25: the same facts in 118, 119 and 120 of 120 over the three full runs (target 0.98, met), and in 49 of 52 on the dev split in the evening (0.942, missed): the planner named a different plan between runs for GQ-020 and GQ-045, and GQ-013 failed closed after two failed model calls on a dropping connection. Options: let rules settle more routes, measured on a new reworded set first (D15); accept the target as measured on the full set; or keep each question's plan for the next time it is asked, which is a cache and was ruled out on Nov 24"
+    how: "Everything after the plan is code and repeats. The plan is GPT-5 Mini's where no rule settles the route, and the endpoint refuses seed, temperature and top_p (tried Nov 25), so its choice cannot be pinned. Nov 25: the same facts in 118, 119 and 120 of 120 over the three full runs (target 0.98, met), and in 49 of 52 on the dev split in the evening (0.942, missed). Nov 26: the rule-based way was tried and withdrawn (D15, F72): it made 36 of 36 rewordings repeat, and cost routing. Left to decide: accept the target as measured on the full set (recommended), or a second attempt at D15 with a narrower prompt, measured on a fourth reworded set. Keeping each question's plan is a cache, ruled out on Nov 24"
     task: "24, 33"
 
   - id: D12
     kind: Decision
-    status: Open
+    status: Decided
     item: "How a user is linked to the portfolios they manage (Task 44, DOC-002 §7)"
     unblocks: "Portfolio managers seeing only their own portfolios' positions and risk scores; the SQL tools filtering by the caller"
-    how: "The data names each portfolio's manager (portfolios.portfolio_manager, e.g. 'Rahul Kapoor'). Options: store that name on the user (ADR-005 allows only what login and access need), or a users-to-portfolios table. Either changes how the golden set's portfolio-manager questions are evaluated"
+    how: "Decided by the owner and built Nov 26 (ADR-015): the manager's name on the login. An Auth0 claim (https://friis.example/portfolio_manager, written by the Action from the user's app_metadata), or users.portfolio_manager for FRIIS's own login (migration 0007, create-user --manages). A portfolio manager who has logged in reads their own portfolios' rows only: the limit is in every SQL template that returns a portfolio's rows, a question that names another portfolio is refused before any agent, and the answer says what it was limited to. Reviewers read everything; with login off nothing is limited, so the golden set is unaffected. 29 tests, and seen in a browser with a real login in jwt mode. Left: the Auth0 side (A9) and migration 0007 on Neon production (A12)"
     task: "44"
 
   # ---- Reviews the owner fixes -----------------------------------------------------------
   - id: R1
     kind: Review
-    status: Open
+    status: Done
     item: Review findings CR-02, CR-04, CR-06 to CR-13, CR-18 (CR-14 and CR-15 are named but not written; CR-01 closed Nov 14 with the Streamlit UI)
     unblocks: "Gate quality; two are high severity (CR-02, CR-06)"
-    how: "Nov 20: CR-02, 04, 07, 08, 09, 10, 13 fixed; CR-18 measured and its safety gap fixed; CR-11 and CR-12 closed. CR-06 closed Nov 21: JWT login (Task 43). Nov 24: live findings F43 to F48 found and fixed (docs/review-log.md). Nothing open"
+    how: "Nov 20: CR-02, 04, 07, 08, 09, 10, 13 fixed; CR-18 measured and its safety gap fixed; CR-11 and CR-12 closed. CR-06 closed Nov 21: JWT login (Task 43). Nov 24: live findings F43 to F48 found and fixed (docs/review-log.md). Nothing open. Closed Nov 26"
     task: "-"

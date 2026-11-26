@@ -71,6 +71,9 @@ def _b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).decode()
 
 
+MANAGER_NAME_CHARS = 120
+
+
 @dataclass(frozen=True)
 class Caller:
     """Who is asking: the role always, the user only once they have logged in."""
@@ -78,14 +81,51 @@ class Caller:
     role: Role
     user_id: str | None = None
     email: str | None = None
+    # The portfolio manager this login is, by the name the data gives their portfolios
+    # (portfolios.portfolio_manager). None: the login names none.
+    manages: str | None = None
+
+
+def manager_name(value: object) -> str | None:
+    """A manager's name as a token or a command line gives it, or None when it is not
+    one: text, trimmed, not empty, of a length a name has. A list, a number or a blank
+    names no manager, and a portfolio manager with no name reads no portfolio's rows."""
+    if not isinstance(value, str):
+        return None
+    name = value.strip()
+    return name if 0 < len(name) <= MANAGER_NAME_CHARS else None
+
+
+@dataclass(frozen=True)
+class OwnPortfolios:
+    """The limit on a portfolio manager who has logged in (Task 44, the owner's decision
+    D12): the rows of the portfolios `manager` manages, and no others. `manager` is None
+    when the login names none, and the limit then leaves nothing."""
+
+    manager: str | None
+
+
+def limit_of(caller: Caller) -> OwnPortfolios | None:
+    """The limit a caller's questions run under, or None for no limit.
+
+    Reviewers (risk manager, compliance officer, CIO) read every portfolio: their work
+    is across them. With login off (header mode: tests and demos) nobody is known, so
+    there is nobody to limit; a thread has no owner there either.
+    """
+    if caller.role != Role.PORTFOLIO_MANAGER or caller.user_id is None:
+        return None
+    return OwnPortfolios(caller.manages)
 
 
 class InvalidToken(Exception):
     """The token is missing, malformed, expired, or not signed with our key."""
 
 
-def issue_token(user_id: str, email: str, role: Role, secret: str, minutes: int) -> tuple[str, int]:
-    """A signed token and how many seconds it lives."""
+def issue_token(
+    user_id: str, email: str, role: Role, secret: str, minutes: int, manages: str | None = None
+) -> tuple[str, int]:
+    """A signed token and how many seconds it lives. `manages` is the portfolio manager
+    the user is (users.portfolio_manager), when they are one."""
     now = datetime.now(UTC)
     claims = {
         "iss": ISSUER,
@@ -96,6 +136,8 @@ def issue_token(user_id: str, email: str, role: Role, secret: str, minutes: int)
         "exp": now + timedelta(minutes=minutes),
         "jti": secrets.token_hex(8),
     }
+    if manages is not None:
+        claims["manages"] = manages
     return jwt.encode(claims, secret, algorithm=ALGORITHM), minutes * 60
 
 
@@ -108,6 +150,11 @@ def read_token(token: str, secret: str) -> Caller:
             issuer=ISSUER,
             options={"require": ["exp", "iat", "sub", "role", "iss"]},
         )
-        return Caller(Role(claims["role"]), str(claims["sub"]), claims.get("email"))
+        return Caller(
+            Role(claims["role"]),
+            str(claims["sub"]),
+            claims.get("email"),
+            manager_name(claims.get("manages")),
+        )
     except (jwt.PyJWTError, ValueError, KeyError) as exc:
         raise InvalidToken(type(exc).__name__) from exc

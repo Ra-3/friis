@@ -66,6 +66,8 @@ One function decides, [`get_caller`](../src/friis/api/deps.py), and `FRIIS_AUTH_
 - a valid login with no FRIIS role, or two: **403**, an administrator must assign one (FRIIS never picks). The answer says what the token carried: no role claim (the Auth0 Action did not write it), an empty one (no role assigned), names FRIIS does not know, or two FRIIS roles;
 - Auth0's keys cannot be read: **503**, nothing is trusted meanwhile.
 
+**A portfolio manager's own portfolios** ([ADR-015](adr/ADR-015-a-portfolio-managers-own-portfolios.md), Task 44). The data names each portfolio's manager. A portfolio manager's login carries that name: with Auth0 a second claim, which the Action writes from the user's `app_metadata`; with FRIIS's own login the user's `portfolio_manager`, set by `create-user --manages`. `auth.limit_of` turns the caller into a limit, and only for a portfolio manager who has logged in: reviewers read every portfolio, and with login off nobody is known. The limit travels with the question into the graph. A login that names nobody manages nothing.
+
 `get_caller` is a plain function, not `async`, so FastAPI runs it in a worker thread and reading Auth0's keys never blocks other requests. The keys are the one thing the API keeps in memory, for ten minutes: they are public and change only when the tenant rotates them. The token itself is verified on every request.
 
 A conversation belongs to the user who started it: `conversation_turns.owner_id` holds the token's subject (migration 0006). Another user reading it gets 404, as if it did not exist; a reviewer may read it. Tests: [test_auth0.py](../tests/test_auth0.py), [test_auth.py](../tests/test_auth.py), [test_access_matrix.py](../tests/test_access_matrix.py) (every operation must declare who may call it).
@@ -101,7 +103,7 @@ guard ─► A2 classify ─► A1 supervise ◄──────────�
                                                      └► A1 summarise ⇄ A8 critique
 ```
 
-**Guard** (code, before any agent). A prompt injection or a request for buy/sell advice is refused here: no agent runs and no model is called.
+**Guard** (code, before any agent). A prompt injection or a request for buy/sell advice is refused here: no agent runs and no model is called. For a portfolio manager who has logged in the guard then applies the access rule: it reads which portfolios are theirs (one query), and a question that names another one is refused with a fixed line and no ticket. The stream says who stopped it: `guardrail` or `access`.
 
 **A2 classify: the model proposes.** Routing rules run first ([routing.py](../src/friis/orchestration/routing.py)); an override request is escalated by rule alone. For every other question GPT-5 Mini is asked once, on every request (D11), for two things in strict JSON: the intent, and the specialists the question needs, each from a closed list. That list of specialists is the model's proposed plan.
 
@@ -135,7 +137,7 @@ A reply that names no specialist is no plan: the rules' floor runs, or, with no 
 
 **A3 retrieve.** See section 7. If the first search of a policy question finds nothing strong, the model rewrites the query once and A3 searches again.
 
-**A4 query.** Only allow-listed SQL templates with parameters ([sql_query.py](../src/friis/tools/sql_query.py)). The model may choose a template; it never writes SQL.
+**A4 query.** Only allow-listed SQL templates with parameters ([sql_query.py](../src/friis/tools/sql_query.py)). The model may choose a template; it never writes SQL. Nine of the seventeen templates return a portfolio's rows, and each takes one more parameter, `only`: the caller's own portfolios, or no limit. Code sets it from the login; it is not among the parameters the model may fill, and the answer says what it was limited to (`QueryResponse.scope`).
 
 **A5 assess and A6 comply.** Code. Risk tiers, limit checks, approval routes and compliance flags are computed, never generated.
 

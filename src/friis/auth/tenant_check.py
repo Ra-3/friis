@@ -225,6 +225,14 @@ def check_tenant(
             "deploy/README.md, 'Login with Auth0', steps 3 and 4: the four roles, and the "
             "Action that writes the role claim",
         ),
+        Check(
+            "A portfolio manager's access token names the manager they are",
+            None,
+            "not readable from outside: GET /api/v1/auth/me answers `manages`, and without "
+            "it a portfolio manager reads no portfolio's rows",
+            "deploy/README.md, 'Login with Auth0', step 4: the user's app_metadata holds "
+            '"portfolio_manager", their name as the data has it, and the Action writes it',
+        ),
     ]
 
 

@@ -25,6 +25,9 @@ slos:
   # Performance and cost. Latency was 2 s in the original tracker; 3 s / 6 s
   # are proposed (docs/requirements.md, section 7). Cost is an assumption until the
   # Sprint 4 baseline.
+  # Latency is the time to the checked answer (the owner's decision D14, Nov 26): what
+  # a reader waits before the answer can be read. A summary may follow it (the hybrid
+  # answer, ADR-013); the time to the complete response is reported beside the SLO.
   - name: P95 latency
     group: performance
     op: "<="

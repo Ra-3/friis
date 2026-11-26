@@ -109,7 +109,7 @@ Each tool is registered in `friis.tools.TOOLS` and called through `call_tool`, w
 | `risk_tier` | A 0–100 score → its tier and position cap | `config/policy_limits.yaml` (DOC-007 §2) |
 | `limit_check` | Holdings and sectors against every limit, strictest first; flags sources that disagree | `config/policy_limits.yaml` |
 | `approval_route` | The approver a decision needs: the higher of the level by size and by score | `config/policy_limits.yaml` |
-| `sql_query` | A named, parameterised, read-only template with a timeout. No free-form SQL exists | The finance tables |
+| `sql_query` | A named, parameterised, read-only template with a timeout. No free-form SQL exists. A template that returns a portfolio's rows is limited, inside the statement, to the portfolios of a portfolio manager who has logged in ([ADR-015](adr/ADR-015-a-portfolio-managers-own-portfolios.md)) | The finance tables |
 | `hybrid_search` | Policy clauses and table rows with citations | [RAG pipeline](rag-pipeline.md) |
 | `calculator` | Arithmetic on numbers already in evidence | |
 | `benchmark_returns` | A public index's return, as dated context | Yahoo Finance ([ADR-008](adr/ADR-008-external-tools.md)) |
@@ -247,7 +247,6 @@ Python 3.12, `uv`, Docker, GitLab CI and GitHub Actions. No RAG framework is use
 | A gRPC agent service, and a payment webhook ([ADR-005](adr/ADR-005-protocols-and-cloud.md)) | Not built; the webhook answers 501 |
 | A reranker after fusion | Not built: one hit per section replaced it (review log F44) |
 | An answer cache | Dropped by decision ([ADR-012](adr/ADR-012-model-on-every-question-nothing-cached.md)) |
-| Limiting a portfolio manager to their own portfolios | Open (D12) |
 | Deployment | The image, the workflows and the guide are written ([deploy/README.md](../deploy/README.md)); nothing is deployed |
 
 ## 14. Questions reviewers ask about the structure

@@ -88,6 +88,26 @@
   color: var(--ink-2);
 }
 
+/* What a portfolio manager's answer was limited to: their own portfolios. */
+.answer__scope {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 8px;
+  align-items: baseline;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.answer__scope svg {
+  flex: none;
+  align-self: center;
+  color: var(--ink-3);
+}
+
 .answer__ticket {
   display: inline-flex;
   align-items: center;

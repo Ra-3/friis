@@ -1,6 +1,6 @@
 # ADR-009: Deployment and vendor neutrality
 
-Status: Accepted · Nov 14, 2026 · decided by the owner (hosting, web client), recorded here
+Status: Accepted · Nov 14, 2026 · decided by the owner (hosting, web client), recorded here. The API image and the web image were built and run for the first time on Nov 26, on the owner's laptop; nothing is deployed
 
 ## Context
 

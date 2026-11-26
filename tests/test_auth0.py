@@ -26,6 +26,7 @@ ISSUER = f"https://{DOMAIN}/"
 AUDIENCE = "https://friis-api"
 CLIENT_ID = "spa-client-id-123"
 ROLE_CLAIM = "https://friis.example/role"
+MANAGER_CLAIM = "https://friis.example/portfolio_manager"
 V1 = "/api/v1"
 
 TENANT_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -142,6 +143,25 @@ def test_a_refusal_quotes_a_few_short_names_however_many_the_token_carries():
     assert "team-4" not in said and len(said) < 500
 
 
+def test_an_auth0_token_names_the_manager_in_a_claim_of_its_own():
+    """Task 44 (D12): the Auth0 Action writes the manager's name from the user's
+    app_metadata into a second claim. A reviewer's token carries none."""
+    as_manager = token(**{ROLE_CLAIM: "portfolio_manager", MANAGER_CLAIM: " Rahul Kapoor "})
+    caller = verifier().read(as_manager)
+    assert (caller.role, caller.manages) == (Role.PORTFOLIO_MANAGER, "Rahul Kapoor")
+    assert verifier().read(token()).manages is None
+    # Not a plain name: no manager, so this portfolio manager reads no portfolio's rows.
+    unclear = token(**{ROLE_CLAIM: "portfolio_manager", MANAGER_CLAIM: ["A", "B"]})
+    assert verifier().read(unclear).manages is None
+    # The claim's name is a setting, like the role's.
+    renamed = Auth0Verifier(
+        DOMAIN, AUDIENCE, ROLE_CLAIM, TenantKeys(), manager_claim="https://x.example/pm"
+    )
+    assert renamed.read(as_manager).manages is None
+    moved = token(**{ROLE_CLAIM: "portfolio_manager", "https://x.example/pm": "Neha Iyer"})
+    assert renamed.read(moved).manages == "Neha Iyer"
+
+
 def test_when_the_tenants_keys_cannot_be_read_no_token_is_trusted():
     with pytest.raises(AuthUnavailable):
         verifier(TenantKeys(down=True)).read(token())
@@ -213,7 +233,15 @@ def test_without_a_token_nothing_secured_answers_and_the_role_header_is_ignored(
 
 def test_the_role_comes_from_the_token_and_the_service_says_who_it_sees(client):
     me = client.get(f"{V1}/auth/me", headers=bearer())
-    assert me.json() == {"role": "risk_manager", "user_id": "auth0|6650a1b2c3", "email": None}
+    assert me.json() == {
+        "role": "risk_manager",
+        "user_id": "auth0|6650a1b2c3",
+        "email": None,
+        "manages": None,
+    }
+    # A portfolio manager's token names the manager they are (Task 44).
+    pm = bearer(**{ROLE_CLAIM: "portfolio_manager", MANAGER_CLAIM: "Rahul Kapoor"})
+    assert client.get(f"{V1}/auth/me", headers=pm).json()["manages"] == "Rahul Kapoor"
     assert client.get(f"{V1}/escalations", headers=bearer()).status_code == 200
     as_pm = bearer(**{ROLE_CLAIM: "portfolio_manager"})
     # A portfolio manager's token, with a header claiming more: the token decides.

@@ -113,7 +113,8 @@ def test_every_step_of_the_graph_names_an_agent_that_has_a_budget():
     from friis.orchestration import graph
 
     traced = set(re.findall(r'step\("(\w+)"', Path(graph.__file__).read_text(encoding="utf-8")))
-    assert traced == set(STEP_AGENT) | {"guard"}  # the guard is code, not an agent
+    # The guard and its access rule (a portfolio manager's own portfolios) are code.
+    assert traced == set(STEP_AGENT) | {"guard", "access"}
     assert set(STEP_AGENT.values()) <= set(load_budgets().agents)
     # The specialists' agents are the ones the plan sends out.
     for node, agent in SPECIALISTS.values():

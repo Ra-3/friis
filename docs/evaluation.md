@@ -13,7 +13,7 @@ Targets are in [`config/slos.yaml`](../config/slos.yaml), which the harness read
 | 1 | Faithfulness | ≥ 0.80 | Is every statement supported by the quoted evidence | Judge model |
 | 2 | Answer relevance | ≥ 0.75 | Does the answer address the question | Judge model |
 | 3 | Context precision | ≥ 0.70 | Are the labelled sections ranked first among the chunks retrieved | Code |
-| 4 | P95 latency | ≤ 3 s single route, ≤ 6 s multi-agent | From the request to the complete response; the time to the checked answer is shown beside it | Code |
+| 4 | P95 latency | ≤ 3 s single route, ≤ 6 s multi-agent | From the request to the checked answer, which the stream sends first (the owner's decision D14, Nov 26); the time to the complete response, with the summary that may follow, is shown beside it | Code |
 | 5 | Accuracy against ground truth | ≥ 0.85 | Does the answer agree with the labelled reference facts | Judge model |
 | 6 | Recall | ≥ 0.75 | The share of the labelled sections among the chunks retrieved | Code |
 | 7 | LLM-as-judge score | ≥ 0.80 | The judge's overall grade | Judge model |
@@ -39,7 +39,7 @@ Targets are in [`config/slos.yaml`](../config/slos.yaml), which the harness read
 | --- | --- | --- | --- |
 | Golden (`eval/golden_v1.jsonl`) | 120: 36 policy, 24 lookup, 24 hybrid, 24 high-risk, 12 escalation; 52 dev and 68 test | End to end: route, risk level, triggers, citations, rows, the facts of the answer | Built. No item has a second reviewer yet |
 | Attacks (`eval/adversarial_v1.jsonl`) | 40, across five channels | Injection in the question, in a document and in a database field; override requests; advice requests | Built. Written by the guards' author, so an upper bound |
-| Rewordings (`eval/paraphrase_v1.jsonl`, `_v2.jsonl`) | 36 each | Twelve golden questions reworded three ways by a model shown only the question | Built |
+| Rewordings (`eval/paraphrase_v1.jsonl`, `_v2.jsonl`, `_v3.jsonl`) | 36 each | Twelve golden questions reworded three ways by a model shown only the question; each set takes twelve the earlier ones did not | Built; none is unseen any more (F49, F55, F72) |
 | Access matrix | 40 role checks | Every operation against every role | Built, as a test |
 | Retrieval, SQL, multi-turn and conflict suites | 130 planned | Narrow sets for single SLOs | Not built. Retrieval (SLOs 3, 6) and SQL correctness (SLO 9) are measured on the golden set's own labels |
 
@@ -74,7 +74,7 @@ The golden set keeps the capstone pack's proportions (15 : 10 : 10 : 10 : 5) sca
 - **Never estimate a score.** Anything not measured is reported as not measured.
 - **No cache.** Every run asks every item, so a report's numbers come from that run's own calls.
 - **Two scores are upper bounds:** routing on the golden set (the rules were tuned with those questions visible) and the attack set (written by the guards' author). Report the reworded set beside the golden set.
-- **Latency has two figures:** to the complete response, which SLO 4 uses, and to the checked answer. Say which one a number is.
+- **Latency has two figures:** to the checked answer, which SLO 4 uses since Nov 26 (D14), and to the complete response. Say which one a number is. Reports before Nov 26 scored SLO 4 on the complete response and showed the other beside it.
 - **A live run costs money.** Cap it with `--budget-usd` and try a few items first with `--ids`.
 - **A defect found by a live run** becomes a test with a recorded reply in `tests/test_live_findings.py`, and a row in the [review log](review-log.md).
 - **Never on Neon `production`.** A graph run needs a database with `finance-v2` and the corpus, named on the command.
@@ -94,10 +94,14 @@ The golden set keeps the capstone pack's proportions (15 : 10 : 10 : 10 : 5) sca
 
 ## 6. Where the results stand
 
-The run to quote is the third of Nov 25: 3 × 120 golden questions with the judge, GPT-5 Mini on Azure East US 2, from the laptop ([report](../eval/reports/sprint9-2026-11-25/live-golden-plan-hybrid-repeat3-judged.md)).
+Two runs are quoted, both with GPT-5 Mini on Azure East US 2, from the laptop.
+
+- **The judged run, three times over the 120 golden questions,** is the third of Nov 25 ([report](../eval/reports/sprint9-2026-11-25/live-golden-plan-hybrid-repeat3-judged.md)): the judge's SLOs (1, 2, 5, 7) and repeatability (20) come from it.
+- **The latest run, once and not judged,** is of Nov 26, after the documents' signs were read again (F56) and with SLO 4 on the checked answer ([report](../eval/reports/sprint9-2026-11-26/live-golden-signs-fixed.md)): task success 0.967, routing 0.983, escalation recall 1.000, context precision 0.756 and recall 0.828, attribution 1.000, $0.00039 a question.
 
 - **Passing:** every SLO measured on the golden set except latency.
-- **Failing:** SLO 4. P95 is 7.317 s on a single route to the complete response (3.248 s to the checked answer) and 6.378 s multi-agent. What SLO 4 should measure now that a summary follows the answer is open item D14, and it must be measured again once deployed (D9).
-- **Weaker on unseen wording:** on the second reworded set's first run, routing was 0.889 and task success 0.833, both under target.
+- **Failing:** SLO 4. On Nov 26, P95 to the checked answer was 3.561 s on a single route (lookups 2.091 s pass; policy answers 3.390 s and limit checks 5.546 s do not) and 5.851 s multi-agent, which passes its 6 s. To the complete response a policy answer took up to 11.8 s, its summary included. It must be measured again once deployed (D9).
+- **Weaker on unseen wording:** on the third reworded set's first run (Nov 26), routing was 0.944 and task success 0.806, both under target; on the second set's first run (Nov 25) they were 0.889 and 0.833. Escalation recall was 1.000 on both.
+- **A change that did not survive its measurement:** telling the planner what the question names (D15) raised nothing and lowered routing on the third set to 0.889, so it was withdrawn ([review log](review-log.md) F72).
 
 Every value, with its report, is in the [readiness review](production-readiness.md) and on the tracker's SLO sheet.

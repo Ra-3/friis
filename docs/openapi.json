@@ -465,7 +465,7 @@
           "login"
         ],
         "summary": "Who the service takes the caller to be",
-        "description": "The role and user the service read from the caller's token: what every other operation will act on. A web client calls it after login to show the right views. In header mode (development) it is the role the caller wrote, and there is no user.",
+        "description": "The role and user the service read from the caller's token: what every other operation will act on. A web client calls it after login to show the right views. In header mode (development) it is the role the caller wrote, and there is no user. `manages` is the portfolio manager a login is, by the name the data gives their portfolios: a portfolio manager who has logged in reads the rows of those portfolios and no others.",
         "operationId": "getCaller",
         "responses": {
           "200": {
@@ -3936,6 +3936,7 @@
                     "value": {
                       "requests": 61,
                       "server_errors": 0,
+                      "not_ready": 1,
                       "in_flight": 1,
                       "questions": 4,
                       "escalated": 1,
@@ -3992,6 +3993,7 @@
                         "window_s": 60.0,
                         "requests": 9,
                         "server_errors": 0,
+                        "not_ready": 0,
                         "error_rate": 0.0,
                         "p95_ms": 2412.6,
                         "escalations": 1,
@@ -6136,6 +6138,18 @@
               }
             ],
             "title": "Email"
+          },
+          "manages": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manages",
+            "description": "The portfolio manager this login is, as the data names them. A portfolio manager who has logged in reads those portfolios' rows only; None manages none"
           }
         },
         "type": "object",
@@ -7233,7 +7247,13 @@
           },
           "server_errors": {
             "type": "integer",
-            "title": "Server Errors"
+            "title": "Server Errors",
+            "description": "Requests that failed: answers of 500 and above, a not-ready probe excepted"
+          },
+          "not_ready": {
+            "type": "integer",
+            "title": "Not Ready",
+            "description": "Times GET /ready answered 503: not ready yet, and no request failed"
           },
           "in_flight": {
             "type": "integer",
@@ -7357,6 +7377,7 @@
         "required": [
           "requests",
           "server_errors",
+          "not_ready",
           "in_flight",
           "questions",
           "escalated",
@@ -7675,6 +7696,18 @@
               }
             ],
             "description": "Written only for an answer from the documents that is released as it stands: never for a lookup, a refusal or a question passed to a person."
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope",
+            "description": "Set when the rows behind the answer were limited to the portfolios the caller manages (a portfolio manager who has logged in): it names them. None when nothing was limited."
           }
         },
         "type": "object",
@@ -8242,8 +8275,10 @@
             "enum": [
               "rule",
               "model",
+              "stand_in",
               "fail_closed",
-              "guardrail"
+              "guardrail",
+              "access"
             ],
             "title": "Decided By"
           }
@@ -8389,11 +8424,19 @@
           },
           "server_errors": {
             "type": "integer",
-            "title": "Server Errors"
+            "title": "Server Errors",
+            "description": "Answers of 500 and above, a not-ready probe excepted"
+          },
+          "not_ready": {
+            "type": "integer",
+            "title": "Not Ready",
+            "description": "Times GET /ready answered 503: not ready yet, and no request failed",
+            "default": 0
           },
           "error_rate": {
             "type": "number",
-            "title": "Error Rate"
+            "title": "Error Rate",
+            "description": "server_errors over requests"
           },
           "p95_ms": {
             "anyOf": [

@@ -1,7 +1,7 @@
 # ADR-011: Log in with Auth0
 
 - Date: Nov 24, 2026
-- Status: Implemented at the owner's request; tested against a stand-in tenant. The owner's tenant exists since Nov 26 and is not yet set up for a browser login (`python -m friis.auth check-auth0` names four changes); no real login has been made (open item A9)
+- Status: Implemented at the owner's request; tested against a stand-in tenant. The owner's tenant passes `python -m friis.auth check-auth0` since Nov 26, and its first login reached the API and was refused for want of a role in the token. No login has got a user in yet (open item A9)
 - Related: ADR-005 (step 6, login), ADR-009 (one image for every host), ADR-014 (the web client is static files), review findings CR-06, F42, F48, F68 to F70
 
 ## Context
@@ -38,7 +38,7 @@ Add a third value of `FRIIS_AUTH_MODE`, `auth0`, and keep the other two.
 - A user removed at Auth0 keeps working until their token expires. Keep the access token's lifetime short in the tenant.
 - A thread started by a user who no longer exists is readable by reviewers only.
 - The Auth0 subject goes to Langfuse as the trace's user (no email does). Turn that off by not passing `user_id` in `QueryService.events` if a deployment must not share it.
-- Setting up the tenant is the owner's: an API, a single-page application, four roles and one Action ([deploy/README.md](../../deploy/README.md)). Until then only the stand-in tenant in `tests/test_auth0.py` has exercised this path.
+- Setting up the tenant is the owner's: an API, a single-page application, four roles and one Action ([deploy/README.md](../../deploy/README.md)). Since Nov 26 the Action writes a second claim for a portfolio manager, the manager they are, from the user's `app_metadata` ([ADR-015](ADR-015-a-portfolio-managers-own-portfolios.md)). Until then only the stand-in tenant in `tests/test_auth0.py` has exercised this path.
 - **The tenant can be checked without a login.** `python -m friis.auth check-auth0` asks it what a browser would ask and says what to change (`friis.auth.tenant_check`). On Nov 26 the owner's tenant held an application made from Auth0's Next.js quickstart: a Regular Web Application that asks for its secret, with the quickstart's `/auth/callback`, and no API (F68).
 - **No setting names the site's address.** The page asks Auth0 to return to its own root, wherever it is served from. A new address is added at Auth0 (callback, logout, web origin) and to `FRIIS_CORS_ORIGINS`.
 - **A public address must be HTTPS:** a browser makes the PKCE code only over HTTPS or on localhost.

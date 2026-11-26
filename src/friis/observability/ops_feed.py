@@ -57,13 +57,31 @@ class TicketDecided(BaseModel):
     decided_by: str = Field(description="The reviewer's role; never a name or the note")
 
 
+READINESS_ROUTE = "/ready"
+
+
+def not_ready(route: str, status: int) -> bool:
+    """The readiness probe answering "not yet" (503).
+
+    That answer is about the service: it is not ready to take requests, which is what a
+    load balancer asks. No request has failed. So it is counted on its own, beside the
+    server errors and never among them (the owner's decision D16). /metrics counts it
+    like every other answer.
+    """
+    return route == READINESS_ROUTE and status == 503
+
+
 class SloSnapshot(BaseModel):
     kind: Literal["slo"] = "slo"
     at: datetime = Field(default_factory=_now)
     window_s: float
     requests: int
-    server_errors: int
-    error_rate: float
+    server_errors: int = Field(description="Answers of 500 and above, a not-ready probe excepted")
+    not_ready: int = Field(
+        default=0,
+        description="Times GET /ready answered 503: not ready yet, and no request failed",
+    )
+    error_rate: float = Field(description="server_errors over requests")
     p95_ms: float | None = Field(description="Nearest-rank P95 over the window; null if idle")
     escalations: int
     dropped: int = Field(description="Events this subscriber missed by reading too slowly")
@@ -92,7 +110,8 @@ class OpsFeed:
         self._queue_size = queue_size
         self._clock = clock
         self._subscribers: set[_Subscriber] = set()
-        self._requests: deque[tuple[float, float, int]] = deque()  # (time, ms, status)
+        # (time, ms, status, whether it was a not-ready probe)
+        self._requests: deque[tuple[float, float, int, bool]] = deque()
         self._escalations: deque[float] = deque()
         self._lock = threading.Lock()
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -109,7 +128,9 @@ class OpsFeed:
         now = self._clock()
         with self._lock:
             if isinstance(event, RequestDone):
-                self._requests.append((now, event.duration_ms, event.status))
+                self._requests.append(
+                    (now, event.duration_ms, event.status, not_ready(event.route, event.status))
+                )
             elif isinstance(event, TicketOpened):
                 self._escalations.append(now)
             self._trim(now)
@@ -132,14 +153,16 @@ class OpsFeed:
         now = self._clock()
         with self._lock:
             self._trim(now)
-            durations = sorted(ms for _, ms, _ in self._requests)
-            errors = sum(1 for _, _, status in self._requests if status >= 500)
+            durations = sorted(ms for _, ms, _, _ in self._requests)
+            unready = sum(1 for *_, probe in self._requests if probe)
+            errors = sum(1 for _, _, status, probe in self._requests if status >= 500 and not probe)
             escalations = len(self._escalations)
         n = len(durations)
         return SloSnapshot(
             window_s=self.window_s,
             requests=n,
             server_errors=errors,
+            not_ready=unready,
             error_rate=round(errors / n, 4) if n else 0.0,
             p95_ms=durations[math.ceil(0.95 * n) - 1] if n else None,
             escalations=escalations,

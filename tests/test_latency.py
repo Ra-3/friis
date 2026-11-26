@@ -19,7 +19,7 @@ from friis.agents.budgets import Budgets, load_budgets
 from friis.escalation.repository import InMemoryEscalationRepository
 from friis.evaluation.harness import GraphSystem, ItemResult, Observation, score
 from friis.evaluation.items import load_items
-from friis.evaluation.report import render_markdown
+from friis.evaluation.report import render_markdown, slo_lines
 from friis.llm.client import OFFLINE, LLMReply, LLMUnavailable
 from friis.llm.usage import Usage
 from friis.observability.tracing import Tracer
@@ -278,3 +278,61 @@ def test_the_report_shows_latency_by_route_and_by_step(tmp_path: Path):
     assert "| draft | 1 | 2000.0 | 2000.0 |" in text
     assert "| Time waiting for the model, share of the total | 0.854 | 2 |" in text
     assert "| Mean model calls per question | 1.00 | 2 |" in text
+
+
+def test_slo_4_times_the_checked_answer_and_shows_the_whole_response_beside_it():
+    """D14 (the owner, Nov 26): the stream sends the checked answer before its summary is
+    written, so SLO 4 is the time to the checked answer. The time to the complete response
+    stays in the report, beside it."""
+    items = load_items(REPO_ROOT / "eval" / "golden_v1.jsonl")
+    rag = next(i for i in items if i.expected_output.route == Route.RAG)
+    sql = next(i for i in items if i.expected_output.route == Route.SQL)
+    multi = next(i for i in items if i.expected_output.route == Route.MULTI_AGENT)
+
+    def result(item: Any, **observed: Any) -> ItemResult:
+        obs = Observation(route=item.expected_output.route, escalation_required=False, **observed)
+        return ItemResult(item, obs, score(item, obs))
+
+    results = [
+        result(
+            rag,
+            latency_ms=6600.0,
+            released_ms=2600.0,
+            steps_ms={
+                "classify": 1500.0,
+                "retrieve": 1000.0,
+                "summarise": 2200.0,
+                "critique": 1800.0,
+            },
+            summary="A summary.",
+            summary_verdict="pass",
+            summary_attempts=1,
+        ),
+        # A run that does not record the release (the API system): its whole response counts.
+        result(sql, latency_ms=120.0, steps_ms={"classify": 5.0}),
+        result(multi, latency_ms=5200.0, released_ms=5200.0),
+    ]
+    slo_4 = next(line for line in slo_lines(results) if line.number == 4)
+    assert (slo_4.name, slo_4.target) == (
+        "P95 latency to the checked answer (s)",
+        "<= 3.0 single route",
+    )
+    assert (slo_4.value, slo_4.measured, slo_4.status) == (2.6, 2, "pass")
+
+    text = render_markdown(results, {"run": "t"})
+    assert (
+        "| Route (SLO 4: to the checked answer) | Items | P50 (s) | P95 (s) | Target (s) | Status"
+        " | P95 to the complete response (s) |"
+    ) in text
+    assert "| rag | 1 | 2.600 | 2.600 | 3.0 | pass | 6.600 |" in text
+    assert "| sql | 1 | 0.120 | 0.120 | 3.0 | pass | 0.120 |" in text
+    assert "| multi_agent | 1 | 5.200 | 5.200 | 6.0 | pass | 5.200 |" in text
+    assert (
+        "| P95 latency to the checked answer, multi-agent (s; target <= 6.0) | 5.200 | 1 |" in text
+    )
+    assert "| Mean time the summary added (s) | 4.000 |" in text
+    # The slowest items are the slowest to their checked answer, with the steps that led
+    # to it: the summary's two steps come after the answer and are not among them.
+    assert (f"| {rag.metadata.id} | rag | 2.600 | 6.600 | classify 1.5 s, retrieve 1.0 s |") in text
+    slowest = text[text.index("| Slowest items") :]
+    assert slowest.index(multi.metadata.id) < slowest.index(rag.metadata.id)

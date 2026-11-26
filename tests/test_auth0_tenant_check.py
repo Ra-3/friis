@@ -101,6 +101,7 @@ LOGOUT = f"Logout may return to {LOCAL}/"
 API = f"An API with the identifier {AUDIENCE} exists"
 ORIGINS = "Each address is among the Allowed Web Origins"
 ROLE = "A logged-in user has one FRIIS role in the access token"
+MANAGER = "A portfolio manager's access token names the manager they are"
 
 
 def test_a_tenant_that_is_ready_passes_what_can_be_read_from_outside():
@@ -109,6 +110,9 @@ def test_a_tenant_that_is_ready_passes_what_can_be_read_from_outside():
     # Two things only a real login shows: they are named, never passed unseen.
     assert found[ORIGINS].ok is None and LOCAL in found[ORIGINS].fix
     assert found[ROLE].ok is None and "/api/v1/auth/me" in found[ROLE].seen
+    # Task 44: which portfolios a portfolio manager reads is a claim too, and no more
+    # readable from outside than the role.
+    assert found[MANAGER].ok is None and "app_metadata" in found[MANAGER].fix
     assert "FAIL" not in report(list(found.values()))
 
 

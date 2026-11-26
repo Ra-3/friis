@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 
 from friis.agents.budgets import load_budgets
 from friis.observability.metrics import Metrics
-from friis.observability.ops_feed import SloSnapshot
+from friis.observability.ops_feed import SloSnapshot, not_ready
 from friis.observability.tracing import Span, Tracer, current_request_id
 from friis.policy import load_policy
 from friis.settings import get_settings
@@ -148,7 +148,12 @@ class Spend(BaseModel):
 
 class OpsSummary(BaseModel):
     requests: int = Field(description="HTTP requests answered since this process started")
-    server_errors: int
+    server_errors: int = Field(
+        description="Requests that failed: answers of 500 and above, a not-ready probe excepted"
+    )
+    not_ready: int = Field(
+        description="Times GET /ready answered 503: not ready yet, and no request failed"
+    )
     in_flight: int
     questions: int = Field(description="Questions among the recent requests held in memory")
     escalated: int
@@ -283,9 +288,14 @@ class OpsView:
         def total(name: str) -> float:
             return sum(value for _, value in read(name))
 
+        # The readiness probe saying "not yet" is its own figure, never a server error.
+        probes = sum(v for at, v in http if not_ready(at["route"], int(at["status"])))
+        failed = sum(v for at, v in http if at["status"].startswith("5")) - probes
+
         return OpsSummary(
             requests=int(sum(value for _, value in http)),
-            server_errors=int(sum(v for labels, v in http if labels["status"].startswith("5"))),
+            server_errors=int(failed),
+            not_ready=int(probes),
             in_flight=int(total("friis_http_requests_in_flight")),
             questions=len(questions),
             escalated=sum(r.scores.get("escalated") == 1.0 for r in questions),

@@ -23,7 +23,9 @@ const CRITIQUES: Record<string, string> = {
 const DECIDED_BY: Record<string, string> = {
   rule: "a routing rule decided",
   model: "the language model decided",
+  stand_in: "the offline stand-in decided, with no model asked",
   guardrail: "the input guardrail decided",
+  access: "the access rule decided: not the caller's portfolio",
   fail_closed: "nothing could route it",
 };
 

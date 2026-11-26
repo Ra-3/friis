@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from friis.api.app import create_app
 from friis.api.deps import get_query_service
+from friis.auth import OwnPortfolios
 from friis.escalation.repository import InMemoryEscalationRepository
 from friis.observability.ops_feed import OpsFeed, RequestDone, SloSnapshot, TicketOpened
 from friis.schemas import QueryRequest, Role
@@ -84,7 +85,12 @@ class Breaks(QueryService):
         self.how = how
 
     async def events(
-        self, request: QueryRequest, role: Role, request_id: str, owner_id: str | None = None
+        self,
+        request: QueryRequest,
+        role: Role,
+        request_id: str,
+        owner_id: str | None = None,
+        limit: OwnPortfolios | None = None,
     ) -> AsyncIterator[QueryEvent]:
         yield Received(seq=1, thread_id=None)
         if self.how == "raises":
@@ -117,8 +123,8 @@ def test_the_answer_stream_validates_like_the_json_answer():
 # ---- The operations feed, in process -----------------------------------------------
 
 
-def request_done(ms: float = 5.0, status: int = 200) -> RequestDone:
-    return RequestDone(method="GET", route="/x", status=status, duration_ms=ms, request_id="r")
+def request_done(ms: float = 5.0, status: int = 200, route: str = "/x") -> RequestDone:
+    return RequestDone(method="GET", route=route, status=status, duration_ms=ms, request_id="r")
 
 
 @pytest.mark.anyio
@@ -161,6 +167,18 @@ def test_the_slo_window_reports_nearest_rank_p95_and_forgets_old_traffic():
     assert snapshot.error_rate == 0.05 and snapshot.escalations == 1
     now[0] += 61
     assert feed.snapshot().requests == 0 and feed.snapshot().p95_ms is None
+
+
+def test_a_not_ready_answer_is_its_own_figure_and_no_server_error():
+    # D16 (the owner, Nov 26): /ready answering 503 says the service is not ready yet, and
+    # no request has failed. A 503 from any other route is still a server error.
+    feed = OpsFeed()
+    feed.publish(request_done(route="/ready", status=503))
+    feed.publish(request_done(route="/ready", status=200))
+    feed.publish(request_done(route="/api/v1/queries", status=503))
+    snapshot = feed.snapshot()
+    assert (snapshot.requests, snapshot.server_errors, snapshot.not_ready) == (3, 1, 1)
+    assert snapshot.error_rate == round(1 / 3, 4)
 
 
 @pytest.mark.load

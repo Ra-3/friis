@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from friis.api import app as app_module
 from friis.api.app import create_app
+from friis.api.routers import health
 from friis.observability.langfuse_trace import LangfuseObserver, observer_from_environment
 from friis.observability.metrics import Metrics
 from friis.observability.ops_view import RECENT_LOGS, OpsView, RecentLogs
@@ -81,6 +82,26 @@ def test_one_requests_steps_are_a_timeline_and_an_unknown_id_is_a_404(client):
     missing = client.get(f"{V1}/ops/requests/never-asked", headers=REVIEWER)
     assert missing.status_code == 404 and "never-asked" in missing.json()["detail"]
     assert client.get(f"{V1}/ops/requests/bad id!", headers=REVIEWER).status_code == 422
+
+
+def test_a_not_ready_answer_is_counted_beside_the_server_errors_not_among_them(client, monkeypatch):
+    """D16 (the owner, Nov 26): the dashboard showed "1 server error" when /ready had
+    answered 503 once while the service woke, and no request had failed. A not-ready
+    answer is its own figure; every other 5xx is a server error; /metrics keeps both."""
+
+    def unreadable() -> None:
+        raise ValueError("a configuration file that no longer parses")
+
+    monkeypatch.setitem(health.READINESS_CHECKS, "glossary", unreadable)
+    assert client.get("/ready").status_code == 503
+    client.app.state.metrics.requests.labels(
+        method="POST", route=f"{V1}/queries", status="500"
+    ).inc()
+    summary = client.get(f"{V1}/ops/summary", headers=REVIEWER).json()
+    assert (summary["server_errors"], summary["not_ready"]) == (1, 1)
+    assert (summary["window"]["server_errors"], summary["window"]["not_ready"]) == (0, 1)
+    counted = client.get("/metrics").text
+    assert 'friis_http_requests_total{method="GET",route="/ready",status="503"} 1.0' in counted
 
 
 def test_the_summary_counts_what_metrics_counts_and_names_its_targets(client):

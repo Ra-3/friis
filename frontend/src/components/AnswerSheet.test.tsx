@@ -192,6 +192,54 @@ describe("AnswerSheet, the run behind the answer", () => {
     { seq: 7, type: "answered", response: answered },
   ];
 
+  it("says what a portfolio manager's answer was limited to, and nothing when nothing was", () => {
+    // Task 44: a portfolio manager who has logged in reads their own portfolios only.
+    const scope = "Limited to the 1 portfolio you manage: Global Growth Fund.";
+    const { unmount } = render(
+      <AnswerSheet question={QUESTION} response={{ ...answered, scope }} events={EVENTS} />,
+    );
+    expect(screen.getByRole("note", { name: "What this answer was limited to" })).toHaveTextContent(scope);
+    unmount();
+    render(<AnswerSheet question={QUESTION} response={answered} events={EVENTS} />);
+    expect(screen.queryByRole("note", { name: "What this answer was limited to" })).not.toBeInTheDocument();
+  });
+
+  it("says an access rule stopped a question about someone else's portfolio", () => {
+    const refused: QueryResponse = {
+      answer: "This question names the Balanced Income Fund, which you do not manage.",
+      route: "refused",
+      confidence: 1,
+      citations: [],
+      data_provenance: [],
+      escalation: { required: false, triggers: [], assigned_to: null, ticket_id: null },
+    };
+    const stopped: QueryEvent[] = [
+      { seq: 1, type: "received", thread_id: null },
+      { seq: 2, type: "routed", route: "refused", risk_level: null, decided_by: "access" },
+      { seq: 3, type: "answered", response: refused },
+    ];
+    render(<AnswerSheet question="Show the holdings of the Balanced Income Fund." response={refused} events={stopped} />);
+    expect(screen.getByRole("article", { name: "Answer: Refused" })).toBeInTheDocument();
+    const chip = screen.getByText("Stopped by the access rule");
+    expect(chip).toHaveClass("chip--code");
+    expect(screen.getByText(/which you do not manage/)).toBeInTheDocument();
+  });
+
+  it("says the offline stand-in chose the route when no model was asked, and marks it as code", () => {
+    // F64: with no model key the keyword stand-in gives the label. The card used to say
+    // "Route chosen by GPT-5 Mini", in the model's violet.
+    const offline = EVENTS.map((event) =>
+      event.type === "routed" ? { ...event, decided_by: "stand_in" as const } : event,
+    );
+    render(<AnswerSheet question={QUESTION} response={answered} events={offline} times={[1, 1700, 1701, 2400, 2401, 2402, 2403]} />);
+    const chip = screen.getByText("Route chosen by the offline stand-in");
+    expect(chip).toHaveClass("chip--code");
+    expect(chip).not.toHaveClass("chip--model");
+    expect(screen.queryByText("Route chosen by GPT-5 Mini")).not.toBeInTheDocument();
+    const steps = within(screen.getByRole("group", { name: "Agent pipeline" }));
+    expect(steps.getByLabelText("A2 Classify: done")).toHaveTextContent("by the stand-in, 1.7 s");
+  });
+
   it("shows the agents that ran, the ones the plan left out, and who chose the route", () => {
     render(<AnswerSheet question={QUESTION} response={answered} events={EVENTS} times={[1, 1700, 1701, 2400, 2401, 2402, 2403]} />);
     expect(screen.getByText("Route chosen by GPT-5 Mini")).toBeInTheDocument();

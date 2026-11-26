@@ -38,9 +38,9 @@ Business endpoints sit under `/api/v1`. Probes sit at the root so a host can cal
 | Policy | `GET /api/v1/policy/limits` | The limits, each with its source clause | Any role |
 | | `GET /api/v1/policy/escalation-triggers` | Triggers E1–E9 and who they go to | Any role |
 | Login | `GET /api/v1/auth/config` | How to log in: `auth0`, `jwt` or `header` | Anyone |
-| | `GET /api/v1/auth/me` | Who the service takes the caller to be | Any role |
+| | `GET /api/v1/auth/me` | Who the service takes the caller to be: the role, the user, and `manages`, the portfolio manager a login is | Any role |
 | | `POST /api/v1/auth/token` | FRIIS's own login, in `jwt` mode only (501 otherwise) | Anyone |
-| Operations | `GET /api/v1/ops/summary` | The dashboard's figures against their targets | Reviewers |
+| Operations | `GET /api/v1/ops/summary` | The dashboard's figures against their targets. `server_errors` counts requests that failed; `not_ready` counts the times `/ready` answered 503 | Reviewers |
 | | `GET /api/v1/ops/requests` | Recent requests, each with its Langfuse link | Reviewers |
 | | `GET /api/v1/ops/requests/{request_id}` | One request's steps as a timeline | Reviewers |
 | | `GET /api/v1/ops/logs` | Recent log lines (`?level=`) | Reviewers |
@@ -77,7 +77,7 @@ Two endpoints send `text/event-stream`: one JSON object per `data:` line, and a 
 | Event | Carries | Sent |
 | --- | --- | --- |
 | `received` | `thread_id` | Always |
-| `routed` | `route`, `risk_level`, `decided_by` | Always |
+| `routed` | `route`, `risk_level`, `decided_by`: `rule`, `model` (GPT-5 Mini's plan), `stand_in` (the offline classifier, when no model key is set), `fail_closed`, `guardrail` or `access` (the question names a portfolio the caller does not manage) | Always |
 | `planned` | `stages` (the specialists of each stage), `proposed` (what GPT-5 Mini named) | When an agent runs |
 | `evidence` | `agent`, `items` | Once for each specialist; two of one stage may arrive in either order |
 | `drafted`, `verified` | `attempt`; `verdict`, `confidence` | For each draft |
@@ -124,6 +124,7 @@ Browsers' `EventSource` can only `GET` without custom headers, so the web client
 | `citations` | `{doc, section, page}[]` | Policy sources |
 | `data_provenance` | `{tool, table, params}[]` | Data sources |
 | `escalation` | `{required, triggers, assigned_to, ticket_id}` | `ticket_id` links to the ticket |
+| `scope` | string or null | Set when the rows behind the answer were limited to the portfolios the caller manages; it names them ([ADR-015](adr/ADR-015-a-portfolio-managers-own-portfolios.md)). Null when nothing was limited |
 
 **`EscalationTicket`**: `ticket_id`, `created_at`, `status` (`pending` · `approved` · `rejected`), `triggers`, `assigned_to`, `context` (the packet), `decision` (`{outcome, note, decided_by, decided_at}` or null).
 

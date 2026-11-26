@@ -54,6 +54,17 @@ def test_a_token_names_the_user_and_role_and_nothing_else_is_trusted():
         read_token(token, "another-signing-key-" + "y" * 32)  # not our key
 
 
+def test_a_token_carries_the_manager_its_user_is_and_none_when_they_are_not_one():
+    # Task 44 (D12): a portfolio manager reads their own portfolios, named in the data
+    # by their manager. The token says which manager the user is.
+    token, _ = issue_token(
+        "u-1", "pm@example.com", Role.PORTFOLIO_MANAGER, SECRET, 30, manages="Rahul Kapoor"
+    )
+    assert read_token(token, SECRET).manages == "Rahul Kapoor"
+    token, _ = issue_token("u-2", "risk@example.com", Role.RISK_MANAGER, SECRET, 30)
+    assert read_token(token, SECRET).manages is None
+
+
 @pytest.mark.parametrize(
     "forged",
     [
@@ -217,6 +228,53 @@ def test_a_thread_is_read_and_continued_only_by_its_owner_or_a_reviewer(client):
     assert len(turns) == 2  # the owner's question and its answer; nothing from the other
 
 
+def test_a_portfolio_manager_reads_their_own_portfolios_and_no_others(client, database_url):
+    """Task 44, FR-27 (the owner's decision D12). In the starter data Arjun Mehta manages
+    the Global Growth Fund and Priya Nair the Balanced Income Fund. One portfolio
+    manager's login is Arjun Mehta; the other's names nobody."""
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE users SET portfolio_manager = 'Arjun Mehta' WHERE email = 'pm.one@example.com'"
+        )
+    arjun, nobody = login(client, "pm.one@example.com"), login(client, "pm.two@example.com")
+    risk = login(client, "risk@example.com")
+    assert client.get(f"{V1}/auth/me", headers=arjun).json()["manages"] == "Arjun Mehta"
+    assert client.get(f"{V1}/auth/me", headers=nobody).json()["manages"] is None
+
+    def ask(question: str, headers: dict[str, str]) -> dict[str, object]:
+        response = client.post(f"{V1}/queries", json={"question": question}, headers=headers)
+        assert response.status_code == 200, response.text
+        return dict(response.json())
+
+    theirs, another = (
+        "Show the holdings of the Global Growth Fund.",
+        "Show the holdings of the Balanced Income Fund.",
+    )
+    # Their own portfolio: answered, and the answer says what it was limited to.
+    own = ask(theirs, arjun)
+    assert own["route"] == "sql" and own["data_provenance"]
+    assert own["scope"] == "Limited to the 1 portfolio you manage: Global Growth Fund."
+    # Someone else's: refused before any agent, with nothing of it in the answer.
+    refused = ask(another, arjun)
+    assert refused["route"] == "refused" and refused["data_provenance"] == []
+    assert "names the Balanced Income Fund, which you do not manage" in str(refused["answer"])
+    # A login that names no manager reads no portfolio at all.
+    unlinked = ask(theirs, nobody)
+    assert unlinked["route"] == "refused"
+    assert "you manage no portfolio that FRIIS knows of" in str(unlinked["answer"])
+    # A reviewer reads every portfolio, with nothing to state about scope.
+    for question in (theirs, another):
+        reviewed = ask(question, risk)
+        assert reviewed["route"] == "sql" and reviewed["scope"] is None
+    # The stream runs the same question under the same limit.
+    with client.stream(
+        "POST", f"{V1}/queries/stream", json={"question": another}, headers=arjun
+    ) as stream:
+        sent = stream.read().decode()
+    assert '"decided_by":"access"' in sent.replace(" ", "")
+    assert "which you do not manage" in sent
+
+
 def test_an_administrator_creates_a_user_from_the_command_line(database_url, monkeypatch, capsys):
     from friis.auth.__main__ import main
     from friis.settings import get_settings
@@ -233,12 +291,29 @@ def test_an_administrator_creates_a_user_from_the_command_line(database_url, mon
         assert main(args) == 1  # the same email twice
         monkeypatch.setenv("FRIIS_NEW_USER_PASSWORD", "short")
         assert main(["create-user", "--email", "x@example.com", "--role", "cio"]) == 2
+        # Task 44 (D12): a portfolio manager is created with the name the data gives
+        # their portfolios. Nobody else manages a portfolio.
+        monkeypatch.setenv("FRIIS_NEW_USER_PASSWORD", PASSWORD)
+        manager = ["create-user", "--email", "pm@example.com", "--role", "portfolio_manager"]
+        assert main([*manager, "--manages", " Rahul Kapoor "]) == 0
+        assert (
+            main(["create-user", "--email", "c@example.com", "--role", "cio", "--manages", "X"])
+            == 2
+        )
     finally:
         get_settings.cache_clear()
     out = capsys.readouterr()
     assert "created cio cio@example.com" in out.out and "already exists" in out.err
+    assert "created portfolio_manager pm@example.com" in out.out
+    assert "manages the portfolios of Rahul Kapoor" in out.out
+    assert "--manages is for a portfolio manager" in out.err
     with psycopg.connect(database_url) as conn:
-        row = conn.execute("SELECT role, password_hash FROM users").fetchone()
+        named = conn.execute("SELECT email, portfolio_manager FROM users ORDER BY email").fetchall()
+    assert named == [("cio@example.com", None), ("pm@example.com", "Rahul Kapoor")]
+    with psycopg.connect(database_url) as conn:
+        row = conn.execute(
+            "SELECT role, password_hash FROM users WHERE email = 'cio@example.com'"
+        ).fetchone()
     assert row is not None and row[0] == "cio" and verify_password(PASSWORD, row[1])
 
 

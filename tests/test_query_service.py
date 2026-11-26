@@ -10,6 +10,7 @@ import pytest
 
 from friis.api.app import create_app
 from friis.api.deps import get_query_service
+from friis.auth import OwnPortfolios
 from friis.escalation.repository import InMemoryEscalationRepository
 from friis.schemas import Escalation, QueryRequest, QueryResponse, Role, Route
 from friis.services.events import (
@@ -98,7 +99,12 @@ class StreamWithout(QueryService):
         self.ending = ending
 
     async def events(
-        self, request: QueryRequest, role: Role, request_id: str, owner_id: str | None = None
+        self,
+        request: QueryRequest,
+        role: Role,
+        request_id: str,
+        owner_id: str | None = None,
+        limit: OwnPortfolios | None = None,
     ):
         yield Received(seq=1, thread_id=None)
         final = QueryResponse(

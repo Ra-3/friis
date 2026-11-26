@@ -65,6 +65,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from friis.agents.budgets import Budgets, load_budgets
 from friis.agents.confidence import ConfidenceInputs, confidence
+from friis.auth import OwnPortfolios
 from friis.escalation.packet import NOT_ASSESSED, build_packet
 from friis.escalation.repository import EscalationRepository
 from friis.escalation.triggers import EscalationFacts, TriggerHit, evaluate
@@ -110,7 +111,7 @@ from friis.orchestration.summary import evidence_lines, rewrite_request, summary
 from friis.policy import load_policy
 from friis.prompts import load_prompts
 from friis.retrieval.embeddings import embedder_from_environment
-from friis.retrieval.query import understand_query
+from friis.retrieval.query import load_glossary, understand_query
 from friis.retrieval.ranking import grade_retrieval
 from friis.retrieval.search import HybridRetriever, Retrieved, attach_rows, build_index
 from friis.retrieval.vector_store import (
@@ -130,14 +131,26 @@ from friis.schemas import (
 )
 from friis.tools import TOOLS
 from friis.tools.guarded import call_tool
-from friis.tools.sql_query import TEMPLATES, SqlResult, sql_query
+from friis.tools.sql_query import (
+    TEMPLATES,
+    SqlResult,
+    limited,
+    parameters,
+    portfolios_of,
+    sql_query,
+)
 from friis.tools.web_search import web_search
 
 log = logging.getLogger("friis.graph")
 
 _CITATION = re.compile(r"^(FRIIS-DOC-\d{3}) §(\S+)$")
 _ESCALATION_FLAG = re.compile(r"\bescalation[_ ]flag\b", re.I)
-_RESTRICTED = re.compile(r"\b(restricted jurisdiction|sanction\w*|aml|kyc|investigation)\b", re.I)
+# "restricted jurisdiction" and "restricted-jurisdiction" are one phrase, as the routing
+# rule and the keyword classifier already read it (F73: a hyphen dropped E5, and E5
+# decides that the ticket goes to Compliance and Legal).
+_RESTRICTED = re.compile(
+    r"\b(restricted[- ]jurisdiction|sanction\w*|aml|kyc|investigation)\b", re.I
+)
 # A6 searches the regulatory duties with the question (UC-07 main flow, step 1).
 _REGULATORY_TERMS = "regulatory compliance disclosure sanctions AML investigation reporting"
 INTENTS = {*analytics.INTENT_USE_CASE, "limit_compliance_check"}
@@ -176,6 +189,29 @@ REGULATORY_CASES = {"UC-05", "UC-07", "UC-09"}
 # What the caller gets when A8 rejects the draft for good: never the draft itself.
 WITHHELD_ANSWER = "FRIIS could not verify its draft, so no answer is released."
 POSSIBLE_INJECTION = "possible prompt injection"
+# A portfolio manager who has logged in reads their own portfolios only (Task 44, the
+# owner's decision D12). What they are told when a question names another one; when
+# their login is linked to no portfolio manager in the data; and when the portfolios
+# they manage could not be read, so that nothing can be said to be theirs.
+NOT_YOURS = (
+    "This question names {names}, which you do not manage. A portfolio manager reads the"
+    " positions and risk scores of their own portfolios only. A risk manager, a compliance"
+    " officer or the CIO can answer it."
+)
+MANAGES_NONE = (
+    "This question names {names}, and you manage no portfolio that FRIIS knows of: your"
+    " login is not linked to a portfolio manager in the data. Ask an administrator to"
+    " link it."
+)
+PORTFOLIOS_UNREAD = (
+    "FRIIS could not read which portfolios you manage, so it answered nothing. Ask again;"
+    " if this repeats, tell an administrator."
+)
+SCOPE_NONE = (
+    "Limited to the portfolios you manage, and your login is linked to none: no"
+    " portfolio's rows were read."
+)
+SCOPE_NAMED = 6  # portfolios named in an answer's scope; the rest are counted
 SPECIALIST_NODES = [node for node, _ in SPECIALISTS.values()]
 # The summary is written after the answer is settled, so it gives way to the run's hard
 # stop: it is not started without time for one model call, and it leaves time to answer.
@@ -192,6 +228,11 @@ class GraphState(TypedDict, total=False):
     thread_id: str | None
     usage: Usage
     deadline: float | None  # the event loop's time at the run's hard stop; None: no limit
+    # A portfolio manager who has logged in reads their own portfolios only (Task 44).
+    # `limit` comes with the question, and the guard reads which portfolios it leaves:
+    # `own`, ID to name. Both None: no limit (a reviewer, or login is off).
+    limit: OwnPortfolios | None
+    own: dict[int, str] | None
     summary_by: float  # the event loop's time by which a summary must be done
     decision: RouteDecision
     model_route: Route | None  # GPT-5 Mini's own label; None when it was not asked or failed
@@ -368,11 +409,33 @@ class GraphDeps:
                 self._asset_names = [r["asset_name"] for r in outcome.value.rows]
         return self._asset_names or []
 
-    async def _query(self, template: str, params: dict[str, Any]) -> SqlResult:
+    async def own_portfolios(self, manager: str | None) -> dict[int, str] | None:
+        """The portfolios a manager manages, ID to name: none for a login that names no
+        manager. None when they could not be read; the question is then refused, because
+        without the limit FRIIS cannot say what this caller may read (fail closed)."""
+        if manager is None:
+            return {}
+        outcome = await call_tool(
+            "own_portfolios",  # its own label: a lookup code makes, not a tool an agent chose
+            lambda: self._own(manager),
+            timeout_s=self.tool_timeout_s,
+            inputs={"lookup": "the portfolios the caller manages"},
+        )
+        return outcome.value if outcome.ok else None
+
+    async def _own(self, manager: str) -> dict[int, str]:
         if self.pool is None:
             raise RuntimeError("no database")
         async with self.pool.connection() as conn:
-            return await sql_query(template, params, conn)
+            return await portfolios_of(manager, conn)
+
+    async def _query(
+        self, template: str, params: dict[str, Any], only: list[int] | None = None
+    ) -> SqlResult:
+        if self.pool is None:
+            raise RuntimeError("no database")
+        async with self.pool.connection() as conn:
+            return await sql_query(template, params, conn, only)
 
     def timeout(self, agent: str) -> float:
         return self.budgets.agents[agent].timeout_s
@@ -394,6 +457,28 @@ def _grade(evidence: list[Retrieved]) -> str:
     return grade_retrieval(
         [1.0 if len(r.found_by) == 2 else 0.0 for r in evidence], threshold=1.0, min_hits=2
     )
+
+
+def _listed(names: list[str]) -> str:
+    """`a`, `a and b`, `a, b and c`."""
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+
+
+def _scope(state: "GraphState") -> str | None:
+    """What an answer's rows were limited to, in words: the portfolios the caller
+    manages. None when no limit applied, or no query that takes one was run (a policy
+    question reads no portfolio's rows, so there is nothing to say about it)."""
+    own = state.get("own")
+    if own is None or not any("only" in p.params for p in state.get("provenance", [])):
+        return None
+    if not own:
+        return SCOPE_NONE
+    names = list(own.values())
+    shown = names[:SCOPE_NAMED]
+    if len(names) > SCOPE_NAMED:
+        shown.append(f"{len(names) - SCOPE_NAMED} more")
+    many = "s" if len(names) != 1 else ""
+    return f"Limited to the {len(names)} portfolio{many} you manage: {_listed(shown)}."
 
 
 def _jsonable(value: Any) -> Any:
@@ -536,14 +621,48 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 if blocked
                 else {"passed": True}
             )
-        if blocked is None:
+        if blocked is not None:
+            log.warning("input guardrail refused a question: %s (%s)", blocked.reason, blocked.rule)
+            answer, cited = REFUSALS[blocked.reason]
+            return _refused(answer, cited, blocked.reason, f"guardrail:{blocked.reason}")
+        limit = state.get("limit")
+        if limit is None:
             return {"trace": ["guard"]}
+        # The access rule: a portfolio manager's question may name their own portfolios.
+        # The glossary names every portfolio, so no query is needed to see which the
+        # question names; one reads which of them are the caller's.
+        with step("access") as span:
+            own = await deps.own_portfolios(limit.manager)
+            named = extract(state["question"], []).portfolio_ids
+            names = {p.id: p.name for p in load_glossary().portfolios}
+            others = [f"the {names[i]}" for i in named if own is not None and i not in own]
+            refusal = (
+                "portfolios_unread" if own is None else "not_your_portfolio" if others else None
+            )
+            span.attributes |= {
+                "limited_to": None if own is None else len(own),
+                "named": len(named),
+                "blocked": refusal,
+            }
+        if own is None:
+            log.warning("the caller's portfolios could not be read: the question is refused")
+            return _refused(PORTFOLIOS_UNREAD, [], "portfolios_unread", "access:own_portfolios")
+        if others:
+            words = MANAGES_NONE if not own else NOT_YOURS
+            return _refused(
+                words.format(names=_listed(others)),
+                [],
+                "not_your_portfolio",
+                "access:own_portfolios",
+            )
+        return {"trace": ["guard"], "own": own}
+
+    def _refused(answer: str, cited: list[str], reason: str, tag: str) -> dict[str, Any]:
+        """A question stopped before any agent ran: a fixed line, no model, no ticket."""
         if deps.metrics is not None:
-            deps.metrics.guardrail_blocks.labels(blocked.reason).inc()
-        log.warning("input guardrail refused a question: %s (%s)", blocked.reason, blocked.rule)
-        trace_labels(tags=["route:refused", f"guardrail:{blocked.reason}"])
+            deps.metrics.guardrail_blocks.labels(reason).inc()
+        trace_labels(tags=["route:refused", tag])
         trace_scores(escalated=0.0)
-        answer, cited = REFUSALS[blocked.reason]
         response = QueryResponse(
             answer=answer,
             route=Route.REFUSED,
@@ -561,7 +680,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     "type": "routed",
                     "route": Route.REFUSED,
                     "risk_level": None,
-                    "decided_by": "guardrail",
+                    "decided_by": "guardrail" if tag.startswith("guardrail:") else "access",
                 }
             ],
         }
@@ -621,7 +740,12 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     ValueError,
                 ):
                     model_route, proposed = None, None
-            decision = decide_route(question, model_route)
+            decision = decide_route(
+                question,
+                model_route,
+                # With no model key the keyword stand-in gave the label, not GPT-5 Mini.
+                labelled_by="stand_in" if deps.llm.model == OFFLINE else "model",
+            )
             if settled:
                 intent = str(keywords["intent"])
                 decision = RouteDecision(
@@ -867,10 +991,8 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
 
     async def _select_with_model(question: str, usage: Usage) -> list[TemplateCall]:
         """A4 when no rule fits: prompt a4_template_selector, checked against the allow-list."""
-        listing = "\n".join(
-            f"- {name}: {sorted(set(re.findall(r'%\((\w+)\)s', query)))}"
-            for name, (_, query) in TEMPLATES.items()
-        )
+        # What the model may fill in: never the portfolio limit, which code sets.
+        listing = "\n".join(f"- {name}: {sorted(parameters(name))}" for name in TEMPLATES)
         try:
             reply = await _ask(
                 "a4_template_selector",
@@ -883,8 +1005,8 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         calls = []
         for call in reply.data.get("calls", [])[:3]:
             name, params = call.get("template"), call.get("params") or {}
-            wanted = set(re.findall(r"%\((\w+)\)s", TEMPLATES.get(name, ("", ""))[1]))
-            if name in TEMPLATES and set(params) == wanted:  # never a made-up template
+            # Never a made-up template, and exactly the parameters it takes.
+            if name in TEMPLATES and set(params) == parameters(name):
                 calls.append(TemplateCall(name, params))
         return calls
 
@@ -893,6 +1015,9 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         missing: list[str] = []
         rows: dict[str, list[dict[str, Any]]] = {}
         provenance: list[DataProvenance] = []
+        # The caller's own portfolios, when they are limited to them (None: no limit).
+        own = state.get("own")
+        only = None if own is None else sorted(own)
         with step("query_data") as span:
             span.content["output"] = {}  # replaced by the rows each query returned
             calls = analytics.plan(case, question, state["entities"])
@@ -912,7 +1037,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             for call in calls:
                 outcome = await call_tool(
                     "sql_query",
-                    lambda call=call: deps._query(call.template, call.params),  # type: ignore[misc]
+                    lambda call=call: deps._query(call.template, call.params, only),  # type: ignore[misc]
                     timeout_s=deps.tool_timeout_s,
                     metrics=deps.metrics,
                     inputs={"template": call.template, "params": _jsonable(call.params)},
@@ -921,6 +1046,8 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 if outcome.ok and outcome.value is not None:
                     rows.setdefault(call.template, []).extend(outcome.value.rows)
                     params = {"template": call.template} | _jsonable(call.params)
+                    if only is not None and limited(call.template):
+                        params["only"] = only  # the limit this query ran under
                     provenance.append(
                         DataProvenance(tool="sql_query", table=outcome.value.table, params=params)
                     )
@@ -934,6 +1061,8 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     f" ({', '.join(masked)}): {POSSIBLE_INJECTION}"
                 )
             span.attributes |= {"templates": [c.template for c in calls], "masked": masked}
+            if only is not None:
+                span.attributes["limited_to"] = len(only)
             span.content["input"] = {
                 "use_case": case,
                 "queries": [{"template": c.template, "params": _jsonable(c.params)} for c in calls],
@@ -1500,6 +1629,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             confidence=state["confidence"],
             citations=citations,
             data_provenance=provenance,
+            scope=_scope(state),
             escalation=Escalation(
                 required=bool(hits),
                 triggers=[h.id for h in hits],
@@ -1578,9 +1708,11 @@ def initial_state(
     thread_id: str | None,
     usage: Usage,
     deadline: float | None = None,
+    limit: OwnPortfolios | None = None,
 ) -> GraphState:
     """`deadline` is the event loop's time at the run's hard stop: a step that is not
-    needed for the answer (the summary) gives way to it."""
+    needed for the answer (the summary) gives way to it. `limit` is set for a portfolio
+    manager who has logged in: their questions read their own portfolios only."""
     return GraphState(
         question=question,
         role=role,
@@ -1588,6 +1720,7 @@ def initial_state(
         thread_id=thread_id,
         usage=usage,
         deadline=deadline,
+        limit=limit,
         gaps={},
         missing=[],
         empty_because={},

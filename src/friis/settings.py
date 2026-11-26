@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     auth0_audience: str | None = None  # e.g. https://friis-api
     auth0_client_id: str | None = None
     auth0_role_claim: str = "https://friis.example/role"
+    # The claim holding the portfolio manager a user is, by the name in the data
+    # (portfolios.portfolio_manager): which portfolios they may read (Task 44).
+    auth0_manager_claim: str = "https://friis.example/portfolio_manager"
 
     # API
     api_prefix: str = "/api/v1"

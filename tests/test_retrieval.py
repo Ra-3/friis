@@ -20,7 +20,14 @@ from friis.db.migrate import migrate
 from friis.db.pool import make_pool
 from friis.retrieval.__main__ import main as cli
 from friis.retrieval.embeddings import HashingEmbedder, cosine, embedder_from_environment
-from friis.retrieval.ingest import DOCUMENTS_DIR, doc_id_for, parse_corpus, parse_document
+from friis.retrieval.ingest import (
+    DOCUMENTS_DIR,
+    UnknownSign,
+    doc_id_for,
+    parse_corpus,
+    parse_document,
+    read_signs,
+)
 from friis.retrieval.search import HybridRetriever, build_index, write_chunks
 from friis.retrieval.vector_store import InMemoryVectorStore, VectorRecord, store_from_environment
 from friis.settings import REPO_ROOT, Settings, get_settings
@@ -255,6 +262,54 @@ def test_a_clipped_table_cell_keeps_its_own_text_and_spills_nothing(corpus):
     )  # two strings that happen to touch are still two cells
     mixed = [c.chunk_id for c in chunks if re.search(r"[a-z][A-Z][a-z]{2,}[A-Z]", c.text)]
     assert mixed == []
+
+
+def test_a_sign_drawn_in_a_sign_font_is_read_as_the_sign_it_is(corpus):
+    # F56: the PDFs draw ≤, ≥, →, σ and λ in the Symbol font, and ✓, ✗ and the bullet in
+    # ZapfDingbats. Read as if they were letters they were stored as "£", "‡", "fi", "s",
+    # "l", "3", "7" and "n": "Low Target: £ 4%" for "at most 4%".
+    _, chunks = corpus
+    by_id = {c.chunk_id: c for c in chunks}
+    assert by_id["FRIIS-DOC-001:4:row:5"].text == (
+        "Metric: Max Drawdown; Formula: Peak-to-trough loss; Low Target: ≤ 4%;"
+        " Medium Target: ≤ 8%; High Target: ≤ 15%"
+    )
+    assert by_id["FRIIS-DOC-001:4:row:2"].text == (
+        "Metric: Sharpe Ratio; Formula: (Rp-Rf) / σp; Low Target: ≥ 0.6;"
+        " Medium Target: ≥ 0.8; High Target: ≥ 1.0"
+    )
+    assert "Formula: (Rp-Rf) / σ_down;" in by_id["FRIIS-DOC-001:4:row:3"].text
+    assert "Low Risk Portfolio: ≤ 35; Medium Risk Portfolio: ≤ 55" in (
+        by_id["FRIIS-DOC-002:4:row:1"].text
+    )
+    assert "Escalation Path: PM → Risk Mgr → Compliance;" in by_id["FRIIS-DOC-003:5:row:1"].text
+    assert "Parameters: λ = 0.94 (RiskMetrics standard)" in by_id["FRIIS-DOC-005:3:row:2"].text
+    assert by_id["FRIIS-DOC-001:2:row:1"].text == (
+        "✓ Recommended Practices: • Rebalance when allocation drifts >5%;"
+        " ✗ Prohibited Practices: • Concentrate >25% in single sector"
+    )
+    # The bullet is ZapfDingbats' too, and a clause still starts after it.
+    assert by_id["FRIIS-DOC-002:7:clause:1"].text.startswith("Data Security: All risk reports")
+    # No letter that stood for a sign is left anywhere in the corpus.
+    wrong = re.compile(r"[£‡ﬁ■]|(?<![A-Za-z])fi(?![A-Za-z])|\b[37] (Recommended|Prohibited)")
+    assert [c.chunk_id for c in chunks if wrong.search(c.text)] == []
+    assert sum("≤" in c.text or "≥" in c.text for c in chunks) == 15
+    assert sum("→" in c.text for c in chunks) == 6
+
+
+def test_a_sign_with_no_known_reading_stops_the_ingestion():
+    # A guess would be stored and quoted as policy, so an unknown sign is an error that
+    # names the page and the character, and a known one is rewritten where it stands.
+    chars = [
+        {"fontname": "Helvetica", "text": "£"},  # a pound sign in a text font stays one
+        {"fontname": "Symbol", "text": "£"},
+        {"fontname": "ABCDEF+Symbol", "text": "‡"},  # an embedded subset of the font
+        {"fontname": "ZapfDingbats", "text": "3"},
+    ]
+    read_signs(chars, "FRIIS-DOC-001 page 3")
+    assert [c["text"] for c in chars] == ["£", "≤", "≥", "✓"]
+    with pytest.raises(UnknownSign, match=r"FRIIS-DOC-009 page 2: the Symbol font draws 'q'"):
+        read_signs([{"fontname": "Symbol", "text": "q"}], "FRIIS-DOC-009 page 2")
 
 
 def _builder():  # type: ignore[no-untyped-def]

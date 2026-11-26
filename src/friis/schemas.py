@@ -122,6 +122,14 @@ class QueryResponse(BaseModel):
             " never for a lookup, a refusal or a question passed to a person."
         ),
     )
+    scope: str | None = Field(
+        None,
+        description=(
+            "Set when the rows behind the answer were limited to the portfolios the caller"
+            " manages (a portfolio manager who has logged in): it names them. None when"
+            " nothing was limited."
+        ),
+    )
 
 
 # ---- Escalation tickets (A7) ----------------------------------------------
@@ -226,3 +234,10 @@ class CallerInfo(BaseModel):
     role: Role
     user_id: str | None = Field(None, description="None in header mode: there are no users")
     email: str | None = None
+    manages: str | None = Field(
+        None,
+        description=(
+            "The portfolio manager this login is, as the data names them. A portfolio"
+            " manager who has logged in reads those portfolios' rows only; None manages none"
+        ),
+    )

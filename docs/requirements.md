@@ -128,7 +128,7 @@ Priority: **M** must (mandated by the pack or safety-critical) · **S** should. 
 | FR-24 | Pause the conversation for sign-off and resume it after the decision | M | UC-03–10 | Not built: the run ends when the ticket opens, and the caller is told who decides |
 | FR-25 | Never approve, execute or override anything | M | UC-09, 10 · SLO 18 | Built |
 | FR-26 | Refuse prompt injection, override and buy/sell-advice requests, including injection hidden in a document or a database field | M | UC-10 · SLO 14 | Built |
-| FR-27 | Enforce role-based access | M | All · SLO 13 | Partly: the role comes from the login token, tickets and operations are reviewer-only, and a thread is its owner's. Limiting a Portfolio Manager to their own portfolios is open (D12) |
+| FR-27 | Enforce role-based access | M | All · SLO 13 | Built: the role comes from the login token, tickets and operations are reviewer-only, a thread is its owner's, and a Portfolio Manager who has logged in reads their own portfolios only ([ADR-015](adr/ADR-015-a-portfolio-managers-own-portfolios.md), Nov 26). A real Auth0 login is still to be made (A9) |
 | FR-28 | Fail closed on any error, timeout or budget cap | M | All · SLO 12 | Built |
 | FR-29 | Keep an append-only audit record of every ticket and decision | M | All · SLO 19 | Built: the audit row is written in the same statement, and the table refuses updates and deletes |
 | FR-30 | Tag every response and error with a request ID | S | All | Built |
@@ -143,7 +143,7 @@ Each quality target is an SLO. The values measured are in the [readiness review]
 
 | ID | Quality | Requirement | SLO |
 | --- | --- | --- | --- |
-| NFR-01 | Performance | P95 latency ≤ 3 s single route, ≤ 6 s multi-agent; the wait for a person is excluded | 4 |
+| NFR-01 | Performance | P95 latency ≤ 3 s single route, ≤ 6 s multi-agent, to the checked answer (D14); the wait for a person is excluded | 4 |
 | NFR-02 | Cost | ≤ $0.02 average and ≤ $0.05 P95 a question | 17 |
 | NFR-03 | Answer quality | Faithfulness ≥ 0.80, relevance ≥ 0.75, accuracy ≥ 0.85, judge score ≥ 0.80, task success ≥ 0.90 | 1, 2, 5, 7, 8 |
 | NFR-04 | Retrieval quality | Context precision ≥ 0.70, recall ≥ 0.75, source attribution 1.0 | 3, 6, 10 |

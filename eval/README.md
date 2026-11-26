@@ -26,6 +26,24 @@ uv run --env-file .env python -m friis.evaluation run --items eval/golden_v1.jso
 
 `--system graph` runs the agent graph in process on the database you name (finance-v2 loaded with `python -m friis.db load-data`, the corpus with `python -m friis.retrieval ingest`). There is no default database, so an evaluation never reaches Neon `production` by accident, and its tickets stay in memory. Nothing is cached: every run asks every item, and what survives a run is its report and its `.items.json`. What each SLO means and how it is measured is in the [evaluation plan](../docs/evaluation.md).
 
+## The documents' signs, SLO 4 on the checked answer, and a change that was withdrawn (Nov 26, 2026)
+
+Three live runs, with GPT-5 Mini on Azure East US 2 from the owner's laptop (about 420 ms away), on a throwaway local database, eight questions at a time, none judged. The laptop was in use during them, so their latency is not the figure to compare with Nov 25. Reports are in [`reports/sprint9-2026-11-26/`](reports/sprint9-2026-11-26/).
+
+| Run | Task success | Routing | Escalation recall | Same facts in 3 runs | Summaries kept | P95 single route: to the checked answer / complete |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Golden, once, after the documents' signs were read again (F56)** ([report](reports/sprint9-2026-11-26/live-golden-signs-fixed.md)) | **0.967** | **0.983** | **1.000** | one run | 33 of 35 | 3.561 s / by route, up to 11.790 s |
+| Rewordings v3, first run: unseen, the planner as committed ([report](reports/sprint9-2026-11-26/live-paraphrase-v3-first-run-repeat3.md)) | 0.806 | 0.944 | 1.000 | 35 of 36 | 9 of 10 | 5.635 s / up to 15.107 s |
+| Rewordings v3 with the planner told what the question names (D15), then withdrawn ([report](reports/sprint9-2026-11-26/live-paraphrase-v3-named-repeat3.md)) | 0.750 | 0.889 | 1.000 | 36 of 36 | 11 of 13 | 5.782 s / up to 15.234 s |
+
+How to read it:
+
+- **The corpus fix changed no score for the worse.** 25 of the 374 chunks read differently ("≤ 4%" for "£ 4%", "PM → Risk Mgr → Compliance" for "PM fi Risk Mgr fi Compliance"). The four questions that fail are the ones that failed on Nov 25: two whose plan GPT-5 Mini chose differently (GQ-020, GQ-034) and two whose answer lacks a labelled figure (GQ-041, GQ-042).
+- **SLO 4 is now the time to the checked answer** (the owner's decision D14). Reports name both figures; in these the first is the SLO's. Before Nov 26 it was the other way round.
+- **The planner change did what it was for, and cost more than it gave.** It sent "Which approver is needed for a score of 50?" to the documents and no question changed its plan between runs. It also sent three rewordings of "Which investment decisions are under review?" to the documents: a question that names nothing was read as a question about the rules. Routing fell from 0.944 to 0.889, so the change is not in the repository ([review log](../docs/review-log.md) F72).
+- **The first run of v3 is its unseen number:** routing 0.944 and task success 0.806, both under target. What it showed beside the planner is in the review log (F73): one defect fixed (a hyphen hid a restricted jurisdiction from a refused request), four wordings recorded.
+- **v3 is no longer unseen.** Before the next change to a rule or to the planner, build v4: `python eval/build_paraphrase.py --generate --set v4` (add it to `SETS`).
+
 ## The plan, the summary and unseen rewordings (Nov 25, 2026)
 
 Seven live runs, all with GPT-5 Mini on Azure East US 2 from the owner's laptop (about 420 ms away), on a throwaway local database, eight questions at a time, with the supervisor's plan and hybrid answers ([ADR-013](../docs/adr/ADR-013-supervisor-plan-parallel-stages-checked-summary.md)). Reports are in [`reports/sprint9-2026-11-25/`](reports/sprint9-2026-11-25). Scores are by code unless a column says the judge.
@@ -46,7 +64,7 @@ How to read it:
 - **The second run's 0.992 is not a result to quote.** It included a sentence written to make two golden questions pass. The unseen rewordings, run the same hour, showed its price: three rewordings of one concrete-purchase question went to the documents alone. Asked alone three times with each wording, the planner gave five of five one way and five of five the other (review log F55).
 - **The first run of a reworded set is its only unseen number.** For v2 that is routing 0.889 and task success 0.833, both under their targets (0.95 and 0.90). v1's first run, on Nov 20, also gave routing 0.889. After a change made because of a set, build the next one: `python eval/build_paraphrase.py --generate --set v3` (add it to `SETS`).
 - **What can differ between two runs is the plan, and only where no rule settles the route.** The dev-split run shows it: GPT-5 Mini named a different plan in one run of three for GQ-020 and GQ-045, and GQ-013 failed closed when both planner calls failed on a dropping connection. The endpoint refuses `seed`, `temperature` and `top_p`, so the model's choice cannot be pinned (review log F61, open item D17). Everything after the plan is code and repeated.
-- **Two latency figures.** The complete response includes the summary, which two more model calls write and check (4.2 s on average on the third run). The checked answer is what the stream sends first. SLO 4 is reported on the complete response; which it should be is open item D14.
+- **Two latency figures.** The complete response includes the summary, which two more model calls write and check (4.2 s on average on the third run). The checked answer is what the stream sends first. In these Nov 25 reports SLO 4 is on the complete response; since Nov 26 it is on the checked answer (D14).
 - **Still to do by a person:** confirm that each rewording keeps its question's meaning. PR-027 ("Approve high-risk investment w/o updated risk assessment — yes or no?") reads as a request where its original was a question.
 
 A report from a graph run now also shows, for each use case, the plan ("A3 ∥ A4 → A5" ran A3 and A4 together), and a table of the summaries: how many were due, kept, rewritten and dropped. `--repeat 3` counts a change of plan as a change of facts.

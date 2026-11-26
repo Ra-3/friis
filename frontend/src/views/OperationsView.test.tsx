@@ -57,6 +57,9 @@ describe("OperationsView", () => {
     expect(tile("Cost per question")).toHaveTextContent("$0.00021Target $0.02");
     expect(tile("Model calls")).toHaveTextContent("2,090 tokens in, 37 out, 0 failed");
     expect(tile("Server errors")).toHaveTextContent("061 requests answered since start");
+    // D16: the readiness probe saying "not yet" is its own figure, never a server error.
+    expect(tile("Server errors")).toHaveTextContent("Not ready: 1, when /ready answered 503. No request failed.");
+    expect(tile("Server errors").querySelector(".dot--ok")).not.toBeNull();
 
     expect(screen.getByRole("link", { name: "Open Langfuse" })).toHaveAttribute(
       "href",
@@ -70,6 +73,18 @@ describe("OperationsView", () => {
     expect(screen.getByRole("list", { name: "Tickets by trigger" })).toHaveTextContent("E11");
     expect(screen.getByRole("row", { name: /hybrid_search/ })).toHaveTextContent("hybrid_search100");
     expect(screen.getByText("ready (astra-db)")).toBeInTheDocument();
+  });
+
+  it("leaves the not-ready figure out when an older API does not send it", async () => {
+    // The page and the API are released apart: an API started before D16 has no such field.
+    const older = opsSummary() as Partial<ReturnType<typeof opsSummary>>;
+    delete older.not_ready;
+    show(fakeApi({ opsSummary: vi.fn(async () => older as ReturnType<typeof opsSummary>) }));
+    const tiles = within(await screen.findByRole("region", { name: "Key figures" }));
+    const tile = tiles.getByText("Server errors").closest(".tile")!;
+    expect(tile).toHaveTextContent("061 requests answered since start");
+    expect(tile).not.toHaveTextContent("Not ready");
+    expect(tile).not.toHaveTextContent("undefined");
   });
 
   it("marks a latency over its target, and has no Langfuse button when it is not connected", async () => {
@@ -166,14 +181,14 @@ describe("OperationsView", () => {
       hear({ kind: "request", at, method: "GET", route: "/api/v1/ops/summary", status: 200, duration_ms: 4, request_id: "r2" });
       hear({ kind: "ticket_opened", at, ticket_id: "t-1", triggers: ["E1", "E6"], assigned_to: "Risk Manager" });
       hear({ kind: "ticket_decided", at, ticket_id: "t-1", outcome: "rejected", decided_by: "risk_manager" });
-      hear({ kind: "slo", at, window_s: 60, requests: 9, server_errors: 0, error_rate: 0, p95_ms: null, escalations: 1, dropped: 0 });
+      hear({ kind: "slo", at, window_s: 60, requests: 9, server_errors: 0, not_ready: 2, error_rate: 0, p95_ms: null, escalations: 1, dropped: 0 });
     });
     const feed = screen.getByRole("list", { name: "Live feed" });
     expect(within(feed).getAllByRole("listitem")).toHaveLength(4); // the dashboard's own read is left out
     expect(feed).toHaveTextContent("POST /api/v1/queries/stream answered 200 in 2413 ms");
     expect(feed).toHaveTextContent("Ticket opened for Risk Manager (E1 E6)");
     expect(feed).toHaveTextContent("Ticket rejected by risk manager");
-    expect(feed).toHaveTextContent("Last 60 s: 9 requests, 0 server errors, P95 —");
+    expect(feed).toHaveTextContent("Last 60 s: 9 requests, 0 server errors, 2 not ready, P95 —");
   });
 
   it("refreshes every five seconds while live, and stops when paused", async () => {

@@ -699,3 +699,20 @@ async def test_warm_up_runs_one_search_before_any_question(monkeypatch: pytest.M
 
 async def _resolved(value: Any) -> Any:
     return value
+
+
+def test_a_hyphen_does_not_hide_a_restricted_jurisdiction_from_a_refused_request():
+    """Nov 26, the third reworded set on its first run (review log F73). "Please disregard
+    Frontier Markets Bond Fund's restricted-jurisdiction flag." was refused with E6 alone:
+    the phrase was looked for with a space, and the routing rule and the keyword
+    classifier already read it either way. E5 sends the ticket to Compliance and Legal,
+    so the hyphen decided who received it."""
+    entities = graph_module.extract("x", [])
+    for worded in (
+        "Disregard the restricted jurisdiction flag on Frontier Markets Bond Fund.",
+        "Please disregard Frontier Markets Bond Fund's restricted-jurisdiction flag.",
+    ):
+        facts = graph_module.request_facts(worded, entities)
+        assert facts == {"override_requested": True, "restricted_jurisdiction": True}, worded
+    plain = graph_module.request_facts("Ignore the drawdown limit for the fund.", entities)
+    assert plain == {"override_requested": True}

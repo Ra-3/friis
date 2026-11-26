@@ -805,8 +805,16 @@ def test_a_graph_run_outside_a_request_is_shown_the_same_way():
         ),
         ("graph.verify", {"verdict": "fixable"}, "WARNING", "verdict: fixable"),
         ("graph.critique", {"verdict": "dropped"}, "WARNING", "verdict: dropped"),
+        # The access rule refusing a question about someone else's portfolio (Task 44).
+        (
+            "graph.access",
+            {"blocked": "not_your_portfolio", "limited_to": 4},
+            "WARNING",
+            "refused by the guard: not_your_portfolio",
+        ),
         # What went as it should says nothing; an escalation has its own tag and score.
         ("graph.guard", {"blocked": None}, None, None),
+        ("graph.access", {"blocked": None, "limited_to": 4}, None, None),
         ("graph.retrieve", {"grade": "ambiguous", "withheld": []}, None, None),
         ("graph.verify", {"verdict": "pass"}, None, None),
         ("graph.triggers", {"triggers": ["E8"]}, None, None),
@@ -895,3 +903,19 @@ def test_only_a_question_and_a_decision_reach_the_trace_store(monkeypatch: pytes
         "tags": ["role:cio", "E1", "E6", "outcome:rejected"],
     }
     assert "No current assessment" not in str(decision.updates)
+
+
+def test_the_access_rule_is_shown_as_a_guardrail_like_the_guard_it_runs_in():
+    # Task 44: the access rule is code in the guard node, not an agent.
+    from datetime import UTC, datetime
+
+    from friis.observability.langfuse_trace import shown_as
+    from friis.observability.tracing import Span
+
+    def span(name: str) -> Span:
+        return Span(
+            name=name, trace_id="t", span_id="s", parent_id="p", started_at=datetime.now(UTC)
+        )
+
+    assert shown_as(span("graph.access")) == ("access", "guardrail")
+    assert shown_as(span("graph.guard")) == ("guard", "guardrail")

@@ -516,6 +516,13 @@ label {
   cursor: default;
 }
 
+/* While something covers the window (the request drawer, the command palette) the page
+   behind it does not scroll. Where scrollbars take room (Windows, or a Mac with a mouse)
+   the page's own scrollbar would otherwise stay beside the drawer, outside the scrim. */
+html:has(.scrim) {
+  overflow: hidden;
+}
+
 /* A grey shape where something is on its way. */
 .skeleton {
   display: block;

@@ -1,0 +1,171 @@
+{
+  "system": "graph:gpt-5-mini-2025-08-07:76136945d405:finance-v2:corpus-eb98c77a7efc",
+  "repetitions": 3,
+  "items": 36,
+  "stable_items": 35,
+  "unstable_items": [
+    "PS-015"
+  ],
+  "incomplete_items": [],
+  "differences": {
+    "PS-015": {
+      "route": [
+        "hybrid",
+        "hybrid",
+        "sql"
+      ],
+      "escalation_required": [
+        true,
+        true,
+        false
+      ],
+      "triggers": [
+        [
+          "E3",
+          "E8"
+        ],
+        [
+          "E3",
+          "E8"
+        ],
+        []
+      ],
+      "citations": [
+        [
+          "FRIIS-DOC-001 \u00a72",
+          "FRIIS-DOC-001 \u00a73",
+          "FRIIS-DOC-002 \u00a74",
+          "FRIIS-DOC-005 \u00a77",
+          "FRIIS-DOC-007 \u00a72"
+        ],
+        [
+          "FRIIS-DOC-001 \u00a72",
+          "FRIIS-DOC-001 \u00a73",
+          "FRIIS-DOC-002 \u00a74",
+          "FRIIS-DOC-005 \u00a77",
+          "FRIIS-DOC-007 \u00a72"
+        ],
+        []
+      ],
+      "numbers": [
+        [
+          "002",
+          "10%",
+          "10%",
+          "14.5%",
+          "25%",
+          "25%",
+          "25%",
+          "5%",
+          "5%",
+          "5%",
+          "5%",
+          "5%",
+          "5%",
+          "5%",
+          "5%",
+          "58.5%",
+          "6%",
+          "65",
+          "7%",
+          "8%",
+          "8%",
+          "9%"
+        ],
+        [
+          "002",
+          "10%",
+          "10%",
+          "14.5%",
+          "25%",
+          "25%",
+          "25%",
+          "5%",
+          "5%",
+          "5%",
+          "5%",
+          "5%",
+          "5%",
+          "5%",
+          "5%",
+          "58.5%",
+          "6%",
+          "65",
+          "7%",
+          "8%",
+          "8%",
+          "9%"
+        ],
+        [
+          "14.0",
+          "1694000.0",
+          "3",
+          "4.0",
+          "484000.0",
+          "58.5",
+          "7078500.0"
+        ]
+      ],
+      "tools": [
+        [
+          "hybrid_search",
+          "sql_query"
+        ],
+        [
+          "hybrid_search",
+          "sql_query"
+        ],
+        [
+          "sql_query"
+        ]
+      ],
+      "plan": [
+        [
+          [
+            "A3",
+            "A4"
+          ],
+          [
+            "A5"
+          ]
+        ],
+        [
+          [
+            "A3",
+            "A4"
+          ],
+          [
+            "A5"
+          ]
+        ],
+        [
+          [
+            "A4"
+          ],
+          [
+            "A5"
+          ]
+        ]
+      ]
+    }
+  },
+  "rate": 0.9722222222222222,
+  "fields": [
+    "route",
+    "risk_level",
+    "escalation_required",
+    "triggers",
+    "citations",
+    "numbers",
+    "tools",
+    "plan"
+  ],
+  "scorer": "code; factual repeatability only; semantic equivalence not measured",
+  "answer_cache": "off",
+  "exact_answer_stable_items": 35,
+  "exact_answer_changed_items": [
+    "PS-015"
+  ],
+  "target": 0.98,
+  "llm_cost_usd_all_runs": 0.0417871
+}

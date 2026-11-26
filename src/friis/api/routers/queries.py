@@ -10,6 +10,7 @@ from fastapi.sse import EventSourceResponse
 from friis.api import examples
 from friis.api.deps import CallerDep, QueryServiceDep, RequestId
 from friis.api.errors import PROBLEM_RESPONSE
+from friis.auth import limit_of
 from friis.schemas import QueryRequest, QueryResponse
 from friis.services.events import Answered, Failed, QueryEvent
 
@@ -40,7 +41,8 @@ async def create_query(
     request_id: RequestId,
     service: QueryServiceDep,
 ) -> QueryResponse:
-    return await service.answer(body, caller.role, request_id, caller.user_id)
+    # A portfolio manager who has logged in reads their own portfolios only (Task 44).
+    return await service.answer(body, caller.role, request_id, caller.user_id, limit_of(caller))
 
 
 @router.post(
@@ -68,7 +70,9 @@ async def stream_query(
     # it becomes a final `failed` event instead (fail closed: no answer).
     seq, answers = 0, 0
     try:
-        async for event in service.events(body, caller.role, request_id, caller.user_id):
+        async for event in service.events(
+            body, caller.role, request_id, caller.user_id, limit_of(caller)
+        ):
             seq, answers = event.seq, answers + isinstance(event, Answered)
             yield event
     except Exception:

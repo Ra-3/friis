@@ -45,13 +45,15 @@ function outcome(row: RequestRow): { label: string; tone: "ok" | "warn" | "bad" 
 }
 
 /** One figure, counted up to. With `against`, a bar shows how far it is from its
-    target: the tick in the middle is the target, so a bar past the tick has missed it. */
+    target: the tick in the middle is the target, so a bar past the tick has missed it.
+    `more` is a second figure that belongs beside this one and is not part of it. */
 function Tile({
   label,
   icon,
   value,
   format,
   detail,
+  more,
   tone,
   against,
   order,
@@ -61,6 +63,7 @@ function Tile({
   value: number | null | undefined;
   format: (value: number) => string;
   detail: string;
+  more?: string;
   tone?: "ok" | "bad";
   against?: number;
   order: number;
@@ -80,11 +83,24 @@ function Tile({
         {tone && <span className={`dot dot--${tone}`} aria-hidden="true" />}
         {detail}
       </p>
+      {more && <p className="tile__detail tile__more">{more}</p>}
       <span className="tile__icon" aria-hidden="true">
         <Icon name={icon} size={16} />
       </span>
     </div>
   );
+}
+
+/** The readiness probe answering "not yet" (503): the service was starting or a
+    dependency was waking, and no request failed. Shown beside the server errors and
+    never counted among them (the owner's decision D16). An API started before that
+    decision does not send the figure, and the page then says nothing about it: the
+    page and the API are released apart. */
+function notReady(times: number | undefined): string | undefined {
+  if (times === undefined) return undefined;
+  return times === 0
+    ? "Not ready: 0"
+    : `Not ready: ${times}, when /ready answered 503. No request failed.`;
 }
 
 function describe(event: OpsEvent): string {
@@ -96,7 +112,9 @@ function describe(event: OpsEvent): string {
     case "ticket_decided":
       return `Ticket ${event.outcome} by ${event.decided_by.replaceAll("_", " ")}`;
     case "slo":
-      return `Last ${event.window_s} s: ${event.requests} requests, ${event.server_errors} server errors, P95 ${
+      return `Last ${event.window_s} s: ${event.requests} requests, ${event.server_errors} server errors, ${
+        event.not_ready ? `${event.not_ready} not ready, ` : ""
+      }P95 ${
         event.p95_ms == null ? "—" : `${Math.round(event.p95_ms)} ms`
       }`;
   }
@@ -383,6 +401,7 @@ export function OperationsView({
               format={whole}
               tone={summary.server_errors === 0 ? "ok" : "bad"}
               detail={`${summary.requests.toLocaleString()} requests answered since start`}
+              more={notReady(summary.not_ready as number | undefined)}
             />
           </section>
 

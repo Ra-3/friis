@@ -14,11 +14,11 @@ rows:
   - row: 16
     starts: "Dockerfile + docker-compose"
     status: In Progress
-    evidence: "Dockerfile, docker-compose.yml and pre-commit (ruff, mypy, gitleaks) exist; CI builds the image. Not yet run on a host (Task 56)"
+    evidence: "Dockerfile, docker-compose.yml and pre-commit (ruff, mypy, gitleaks) exist; CI builds the image. Nov 26: both images built and run on the laptop for the first time (API 715 MB, web 85 MB): smoke test 31 of 31 and browser check 41 of 41 against the containers. Open: one docker compose up of the whole stack, which uses the database .env names (Task 56)"
   - row: 20
     starts: "Docs-as-code"
     status: In Progress
-    evidence: "ADR-001 to ADR-013 and Mermaid diagrams in docs/. Nov 25: the 25 documents were merged into 11, one concern each, with one PDF for each (README, Documents; scripts/build_pdfs.py). Open: board cards linked to issues/PRs"
+    evidence: "ADR-001 to ADR-015 and Mermaid diagrams in docs/. Nov 25: the 25 documents were merged into 11, one concern each, with one PDF for each (README, Documents; scripts/build_pdfs.py). Open: board cards linked to issues/PRs"
   - row: 22
     starts: "ADR-002 policy-conflict rule"
     status: Done
@@ -106,15 +106,15 @@ rows:
   - row: 71
     starts: "Latency and cost tuning"
     status: In Progress
-    evidence: "Nov 24, every question calling the model and nothing cached, from the laptop: P95 4.748 s single route (sql 1.964 s passes; rag 5.324 s and hybrid 4.765 s do not), 6.701 s multi-agent. One hit per section removed Astra's second request per search (F44); the classifier's reply is 40 tokens shorter (F45). Cost $0.00025 a question. Open: measure deployed in the region (D9); A2 and A3 at the same time waits for D1"
+    evidence: "Nov 26, SLO 4 now the time to the checked answer (the owner's decision D14), every question calling the model and nothing cached, from the laptop: P95 3.561 s single route (sql 2.091 s passes; rag 3.390 s and hybrid 5.546 s do not), 5.851 s multi-agent (passes 6 s). Cost $0.00039 a question. Nov 24, to the complete response: 4.748 s and 6.701 s. One hit per section removed Astra's second request per search (F44); the classifier's reply is 40 tokens shorter (F45). Open: measure deployed in the region (D9)"
   - row: 74
     starts: "Load-test scripts"
     status: In Progress
-    evidence: "scripts/load_test.py, Nov 24 on a throwaway database: 8 users 0 errors, question P95 5.133 s; 16 users 0 errors, 4.099 s (eval/reports/sprint9-2026-11-24/load-test-2026-11-24.md). scripts/ui_e2e.mjs drives the page in headless Chrome (9 checks). Open: run both in CI"
+    evidence: "scripts/load_test.py, Nov 24 on a throwaway database: 8 users 0 errors, question P95 5.133 s; 16 users 0 errors, 4.099 s (eval/reports/sprint9-2026-11-24/load-test-2026-11-24.md). scripts/ui_e2e.mjs drives the page in headless Chrome (41 checks, Nov 26, also against the web container). Open: run both in CI"
   - row: 78
     starts: "RBAC"
-    status: In Progress
-    evidence: "Login with Auth0 (Nov 24, ADR-011) or FRIIS's own JWT: the role comes from a signed token; 40 role checks, 0 violations; threads owner-only (F42). Open: a real Auth0 tenant (A9), and portfolio managers limited to their own portfolios (D12)"
+    status: Done
+    evidence: "Login with Auth0 (Nov 24, ADR-011) or FRIIS's own JWT: the role comes from a signed token. Nov 26: 76 checks with login, 0 violations (70 by role, 6 on own portfolios); a portfolio manager who has logged in reads their own portfolios only (ADR-015); threads owner-only (F42). Still to be seen: a login that gets in at the owner's Auth0 tenant (A9)"
   - row: 79
     starts: "Red-team suite"
     status: Done

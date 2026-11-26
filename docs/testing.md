@@ -13,6 +13,7 @@ FRIIS answers questions about money and hands risky decisions to people, so a su
 | Example tests | pytest | A known case gives the known answer: tiers, limits, approvers, triggers, the API's behaviour | `tests/test_*.py` |
 | Contract tests | pytest | The API drifting from `docs/openapi.json`; Swagger examples the code no longer returns | `test_openapi.py` |
 | Access matrix | pytest | A role reaching an operation it may not. A new operation must declare its rule | `test_access_matrix.py` |
+| Own portfolios | pytest + PostgreSQL, real logins | A portfolio manager reading another manager's rows: each SQL template limited and unlimited, the guard's refusal, the answer's stated scope, and the whole path with real logins. A new template that reads a portfolio's rows must take the limit | `test_own_portfolios.py`, `test_auth.py` |
 | Property tests | Hypothesis | A rule that fails for an input nobody wrote down: tiers, limits, routing, ranking, confidence, grounding | `test_properties.py` |
 | Model-based tests | Hypothesis state machines | A wrong result after some sequence of create, decide, get and list, on both ticket stores | `test_stateful.py` |
 | API fuzzing | Schemathesis | Any request that gives a 500 or an undocumented status, header or body | `test_api_fuzz.py`, `test_postgres.py` |

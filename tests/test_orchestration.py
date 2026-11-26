@@ -116,6 +116,22 @@ async def test_the_supervisor_runs_the_specialists_the_model_proposed(pool):
     assert final["plan"].added == [] and final["plan"].dropped == []
 
 
+async def test_with_no_model_key_the_run_says_the_stand_in_chose_the_route(pool):
+    """F64: the offline stand-in labels a question by keyword. The stream used to report
+    its choice as the model's, so the page said "Route chosen by GPT-5 Mini" with no
+    model asked."""
+    graph, _ = make(pool, answer_writer="evidence")  # no llm: the offline stand-in
+    final = await ask(graph, POLICY)
+    assert final["route"] == Route.RAG and final["decision"].decided_by == "stand_in"
+    [routed] = [event for event in final["events"] if event["type"] == "routed"]
+    assert routed["decided_by"] == "stand_in"
+    # With GPT-5 Mini's recorded reply, the same question is the model's choice.
+    llm = Recorded(a2_intent_classifier=[plan("policy_interpretation", DOCUMENTS)])
+    graph, _ = make(pool, llm, answer_writer="evidence")
+    [routed] = [e for e in (await ask(graph, POLICY))["events"] if e["type"] == "routed"]
+    assert routed["decided_by"] == "model"
+
+
 async def test_a_proposal_is_completed_with_what_its_specialists_depend_on(pool):
     """The model named A4 alone. Rows are never released unassessed: A5 is added."""
     llm = Recorded(a2_intent_classifier=[plan("structured_lookup", ["portfolio_analytics"])])
@@ -210,8 +226,8 @@ class Timed:
                 return await inner.sections(citations, question)
 
         deps.retriever = Search()
-        deps._query = lambda template, params: timed.held(  # type: ignore[method-assign]
-            template, timed.query_s, lambda: query(template, params)
+        deps._query = lambda template, params, only=None: timed.held(  # type: ignore[method-assign]
+            template, timed.query_s, lambda: query(template, params, only)
         )
 
 
@@ -339,7 +355,7 @@ async def test_gaps_are_listed_in_the_plans_order_not_the_order_they_were_found(
 
         sections = search
 
-    async def no_rows(template: str, params: dict[str, Any]) -> Any:
+    async def no_rows(template: str, params: dict[str, Any], only: list[int] | None = None) -> Any:
         await asyncio.sleep(query_s)
         raise psycopg.errors.UndefinedTable("relation does not exist")
 

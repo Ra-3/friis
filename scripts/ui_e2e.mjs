@@ -216,6 +216,9 @@ await until(`document.querySelectorAll(".tile").length >= 6 && document.querySel
 await sleep(1300); // the figures count up to their values
 const tiles = await js(`[...document.querySelectorAll(".tile")].map(t => t.querySelector(".tile__label").textContent + " = " + t.querySelector(".tile__value").textContent).join(" | ")`);
 check("the dashboard shows the figures against their targets", /Questions = [1-9]/.test(tiles), tiles);
+// D16: the readiness probe saying "not yet" is its own figure, never a server error.
+const failed = await js(`[...document.querySelectorAll(".tile")].find(t => t.querySelector(".tile__label").textContent === "Server errors")?.textContent ?? ""`);
+check("a not-ready probe is counted beside the server errors, not among them", /Not ready: \d+/.test(failed), failed);
 check("the chart plots the single-route questions", (await js(`document.querySelectorAll(".chart__dot").length`)) >= 2);
 const listed = await js(`[...document.querySelectorAll(".rows--pick tbody tr td:nth-child(2)")].map(td => td.textContent).join(" | ")`);
 check("the requests list opens on the questions alone", !/GET|POST/.test(listed), listed);

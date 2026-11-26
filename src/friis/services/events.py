@@ -32,7 +32,10 @@ class Routed(_Event):
     type: Literal["routed"] = "routed"
     route: Route
     risk_level: RiskLevel | None
-    decided_by: Literal["rule", "model", "fail_closed", "guardrail"]
+    # "stand_in": the offline keyword classifier, in the model's place when no model key
+    # is set. A page must not say GPT-5 Mini chose a route that it was never asked for.
+    # "access": the question names a portfolio the caller may not read (Task 44).
+    decided_by: Literal["rule", "model", "stand_in", "fail_closed", "guardrail", "access"]
 
 
 Specialist = Literal["A3", "A4", "A5", "A6"]

@@ -106,6 +106,22 @@ def p95_seconds(latencies_ms: list[float]) -> float | None:
     return ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)] / 1000
 
 
+# The steps that run after the checked answer has gone out: the summary and its check.
+AFTER_THE_ANSWER = ("summarise", "critique")
+
+
+def answer_ms(obs: Observation) -> float | None:
+    """What SLO 4 times (the owner's decision D14): until the checked answer is released.
+
+    With the hybrid answer (ADR-013) the stream sends the checked answer, then a summary
+    that two more model calls write and check. A reader has the answer before the
+    summary, so the wait for the answer is the latency; the complete response is
+    reported beside it. An answer with no summary, and a run that does not record the
+    release (the API system), count the whole response.
+    """
+    return obs.released_ms or obs.latency_ms
+
+
 @dataclass(frozen=True)
 class SloLine:
     number: int
@@ -151,12 +167,12 @@ def slo_lines(
         value = sum(v for v in values if v is not None) / len(values)
         status = "pass" if _meets(value, slo["op"], float(slo["target"])) else "fail"
         lines.append(SloLine(number, shown, target_text, value, len(values), len(scored), status))
-    # SLO 4's single-route target; multi-agent answers have their own (6 s), reported
-    # with the code checks.
+    # SLO 4's single-route target, on the time to the checked answer (D14); multi-agent
+    # answers have their own (6 s), reported with the code checks.
     latencies = [
-        r.observation.latency_ms
+        waited
         for r in scored
-        if r.observation.latency_ms and r.observation.route != Route.MULTI_AGENT
+        if (waited := answer_ms(r.observation)) and r.observation.route != Route.MULTI_AGENT
     ]
     p95 = p95_seconds(latencies)
     if p95 is not None:
@@ -164,7 +180,7 @@ def slo_lines(
         lines.append(
             SloLine(
                 4,
-                "P95 latency (s)",
+                "P95 latency to the checked answer (s)",
                 f"<= {target} single route",
                 p95,
                 len(latencies),
@@ -255,13 +271,16 @@ def render_markdown(
         mean, n = checks[scorer]
         out.append(f"| {title} | {'—' if mean is None else f'{mean:.3f}'} | {n} |")
     multi = [
-        r.observation.latency_ms
+        waited
         for r in results
-        if r.item.scored and r.observation.latency_ms and r.observation.route == Route.MULTI_AGENT
+        if r.item.scored
+        and r.observation.route == Route.MULTI_AGENT
+        and (waited := answer_ms(r.observation))
     ]
     if (p95_multi := p95_seconds(multi)) is not None:
         out.append(
-            f"| P95 latency, multi-agent (s; target <= 6.0) | {p95_multi:.3f} | {len(multi)} |"
+            "| P95 latency to the checked answer, multi-agent (s; target <= 6.0) | "
+            f"{p95_multi:.3f} | {len(multi)} |"
         )
     costs = [r.observation.cost_usd for r in results if r.observation.cost_usd is not None]
     if costs:
@@ -330,23 +349,29 @@ def _to_look_at(results: list[ItemResult]) -> list[str]:
         lines.append(f"| {r.item.metadata.id} | {r.item.metadata.use_case} | {checks} |")
     if not failed:
         lines.append("| none | | |")
+    # The slowest to their checked answer, which is what SLO 4 times, and the steps that
+    # led to it. The summary's steps come after the answer: they are in the complete
+    # response's time, not among the reasons the answer was slow.
     timed = sorted(
         (r for r in results if r.observation.latency_ms),
-        key=lambda r: -(r.observation.latency_ms or 0.0),
+        key=lambda r: -(answer_ms(r.observation) or 0.0),
     )[:SLOWEST]
     if timed:
         lines += [
             "",
-            "| Slowest items | Route | Seconds | Where the time went |",
-            "| --- | --- | --- | --- |",
+            "| Slowest items | Route | To the checked answer (s) | Complete response (s)"
+            " | Where the time to the answer went |",
+            "| --- | --- | --- | --- | --- |",
         ]
     for r in timed:
         obs = r.observation
-        steps = sorted((obs.steps_ms or {}).items(), key=lambda step: -step[1])[:3]
+        before = [step for step in (obs.steps_ms or {}).items() if step[0] not in AFTER_THE_ANSWER]
+        steps = sorted(before, key=lambda step: -step[1])[:3]
         where = ", ".join(f"{name} {ms / 1000:.1f} s" for name, ms in steps) or "—"
         route = obs.route.value if obs.route else "—"
         lines.append(
-            f"| {r.item.metadata.id} | {route} | {(obs.latency_ms or 0.0) / 1000:.3f} | {where} |"
+            f"| {r.item.metadata.id} | {route} | {(answer_ms(obs) or 0.0) / 1000:.3f} | "
+            f"{(obs.latency_ms or 0.0) / 1000:.3f} | {where} |"
         )
     return lines
 
@@ -456,27 +481,27 @@ def _latency(results: list[ItemResult]) -> list[str]:
     if not timed:
         return out
     targets = _targets()["P95 latency"]["target"]
-    # SLO 4 is measured on the whole response. With the hybrid answer the checked answer
-    # is sent first (the stream's `released` event) and its summary afterwards, so the
-    # time to the checked answer is shown beside it: what a reader of the stream waits.
+    # SLO 4 is the time to the checked answer (D14): with the hybrid answer the stream
+    # sends it first (the `released` event) and its summary afterwards. The time to the
+    # complete response, summary included, is shown beside it.
     out += [
         "",
-        "| Route (SLO 4) | Items | P50 (s) | P95 (s) | Target (s) | Status"
-        " | P95 to the checked answer (s) |",
+        "| Route (SLO 4: to the checked answer) | Items | P50 (s) | P95 (s) | Target (s) | Status"
+        " | P95 to the complete response (s) |",
         "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for route in Route:
         of_route = [o for o in timed if o.route == route and o.latency_ms]
-        latencies = [o.latency_ms or 0.0 for o in of_route]
+        latencies = [answer_ms(o) or 0.0 for o in of_route]
         if not latencies:
             continue
         target = targets["multi_agent" if route == Route.MULTI_AGENT else "single_route"]
         p50, p95 = statistics.median(latencies) / 1000, p95_seconds(latencies) or 0.0
         status = "pass" if p95 <= target else "fail"
-        released = p95_seconds([o.released_ms or o.latency_ms or 0.0 for o in of_route]) or 0.0
+        complete = p95_seconds([o.latency_ms or 0.0 for o in of_route]) or 0.0
         out.append(
             f"| {route.value} | {len(latencies)} | {p50:.3f} | {p95:.3f} | {target} | {status}"
-            f" | {released:.3f} |"
+            f" | {complete:.3f} |"
         )
     out += _summaries(timed)
     steps: dict[str, list[float]] = {}

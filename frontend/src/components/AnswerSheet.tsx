@@ -28,7 +28,11 @@ const STATE_ICONS: Record<State, IconName> = { answered: "check", person: "perso
 const DECIDED_BY: Record<string, string> = {
   rule: "Route chosen by a rule",
   model: "Route chosen by GPT-5 Mini",
+  // No model key is set: the keyword stand-in gave the label. It is code, not the model.
+  stand_in: "Route chosen by the offline stand-in",
   guardrail: "Stopped by the input guardrail",
+  // The question names a portfolio the caller does not manage (Task 44).
+  access: "Stopped by the access rule",
   fail_closed: "Nothing could route it",
 };
 /** Below this confidence FRIIS hands the question to a person (trigger E9). */
@@ -396,6 +400,14 @@ export function AnswerSheet({
             <span className={`chip risk risk--${response.risk_level}`}>Risk: {response.risk_level}</span>
           )}
         </div>
+        {/* A portfolio manager who has logged in reads their own portfolios only: the
+            answer says which, so fewer rows are never mistaken for all of them. */}
+        {response.scope && (
+          <p className="answer__scope" role="note" aria-label="What this answer was limited to">
+            <Icon name="lock" size={14} />
+            {response.scope}
+          </p>
+        )}
         {/* A refusal is a rule's decision before any agent runs: there is nothing to be sure of. */}
         {state !== "refused" && <Confidence value={response.confidence} />}
         <p className="answer__detail">
