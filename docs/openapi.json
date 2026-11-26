@@ -5025,6 +5025,712 @@
         }
       }
     },
+    "/api/v1/admin/configuration": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "How FRIIS is configured: agents, budgets, prompts, tools, plan, targets, access",
+        "description": "What this process started with: each agent's steps, tools and budget; the prompt versions pinned and when the graph calls each; the registered tools; the graph's switches and the plan each route sends out; the SLO targets; and who may call each operation, read from the route's own dependencies. Read-only: the configuration is files, changed by a commit and a restart. No key, no prompt text, no question or answer.",
+        "operationId": "getConfiguration",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Configuration"
+                },
+                "examples": {
+                  "asDeployed": {
+                    "summary": "Three of the eight agents, and a few of each list",
+                    "value": {
+                      "service": {
+                        "name": "friis",
+                        "version": "0.1.0",
+                        "environment": "local",
+                        "started_at": "2026-11-25T09:30:00Z",
+                        "auth_mode": "header",
+                        "llm": "Azure OpenAI",
+                        "model": "gpt-5-mini-2025-08-07",
+                        "embedding_model": "text-embedding-3-small",
+                        "database": "primary: Neon (ep-example, database neondb)",
+                        "search_index": "ready (astra-db)",
+                        "tracing": "langfuse",
+                        "trace_content": true,
+                        "external_tools": false
+                      },
+                      "graph": {
+                        "answer_writer": "hybrid",
+                        "summary_critic": "model",
+                        "execution": "parallel",
+                        "classify_with_model": "always",
+                        "max_llm_calls": 8,
+                        "max_cost_usd": 0.05,
+                        "recursion_limit": 20,
+                        "reflection_retries": 1,
+                        "step_retries_on_error": 1,
+                        "timeout_s": {
+                          "single_route": 3.0,
+                          "multi_agent": 6.0,
+                          "hard_stop": 15.0,
+                          "summary": 10.0
+                        },
+                        "stages": [
+                          [
+                            "A3",
+                            "A4"
+                          ],
+                          [
+                            "A5",
+                            "A6"
+                          ]
+                        ],
+                        "routes": {
+                          "rag": [
+                            "A3"
+                          ],
+                          "sql": [
+                            "A4",
+                            "A5"
+                          ],
+                          "hybrid": [
+                            "A3",
+                            "A4",
+                            "A5"
+                          ],
+                          "multi_agent": [
+                            "A3",
+                            "A4",
+                            "A5",
+                            "A6"
+                          ],
+                          "escalation": []
+                        }
+                      },
+                      "agents": [
+                        {
+                          "id": "a1_supervisor",
+                          "short": "A1",
+                          "name": "Supervisor",
+                          "steps": [
+                            "plan",
+                            "draft",
+                            "summarise"
+                          ],
+                          "tools": [],
+                          "model_tier": "writer",
+                          "prompts": [
+                            "a1_answer_summary.v1",
+                            "a1_answer_writer.v3"
+                          ],
+                          "max_steps": 4,
+                          "max_llm_calls": 2,
+                          "max_tool_calls": 0,
+                          "max_input_tokens": 6000,
+                          "max_output_tokens": 600,
+                          "timeout_s": 5.0
+                        },
+                        {
+                          "id": "a2_intent_classifier",
+                          "short": "A2",
+                          "name": "Intent classifier",
+                          "steps": [
+                            "classify"
+                          ],
+                          "tools": [],
+                          "model_tier": "router",
+                          "prompts": [
+                            "a2_intent_classifier.v5"
+                          ],
+                          "max_steps": 1,
+                          "max_llm_calls": 1,
+                          "max_tool_calls": 0,
+                          "max_input_tokens": 1500,
+                          "max_output_tokens": 150,
+                          "timeout_s": 5.0
+                        },
+                        {
+                          "id": "a5_risk_assessment",
+                          "short": "A5",
+                          "name": "Risk assessment",
+                          "steps": [
+                            "assess"
+                          ],
+                          "tools": [
+                            "risk_tier",
+                            "limit_check",
+                            "approval_route"
+                          ],
+                          "model_tier": "none",
+                          "prompts": [],
+                          "max_steps": 4,
+                          "max_llm_calls": 0,
+                          "max_tool_calls": 4,
+                          "max_input_tokens": 0,
+                          "max_output_tokens": 0,
+                          "timeout_s": 0.5
+                        }
+                      ],
+                      "prompts": [
+                        {
+                          "id": "a1_answer_summary",
+                          "version": 1,
+                          "key": "a1_answer_summary.v1",
+                          "agent": "a1_supervisor",
+                          "technique": "Grounded summary of quoted evidence, each sentence with its sources",
+                          "model_tier": "writer",
+                          "max_output_tokens": 400,
+                          "variables": [
+                            "question",
+                            "user_role",
+                            "evidence",
+                            "sources",
+                            "critique"
+                          ],
+                          "examples": 0,
+                          "strict_schema": true,
+                          "called": "For a released answer from the documents (answer_writer: hybrid)"
+                        },
+                        {
+                          "id": "a2_intent_classifier",
+                          "version": 5,
+                          "key": "a2_intent_classifier.v5",
+                          "agent": "a2_intent_classifier",
+                          "technique": "Few-shot planning by selection from closed lists",
+                          "model_tier": "router",
+                          "max_output_tokens": 120,
+                          "variables": [
+                            "question",
+                            "user_role",
+                            "rule_hints"
+                          ],
+                          "examples": 9,
+                          "strict_schema": true,
+                          "called": "On every question an agent sees"
+                        },
+                        {
+                          "id": "a6_compliance_check",
+                          "version": 1,
+                          "key": "a6_compliance_check.v1",
+                          "agent": "a6_compliance_validator",
+                          "technique": "Zero-shot rubric over the conflict register",
+                          "model_tier": "router",
+                          "max_output_tokens": 300,
+                          "variables": [
+                            "question",
+                            "clauses",
+                            "conflicts"
+                          ],
+                          "examples": 0,
+                          "strict_schema": false
+                        }
+                      ],
+                      "tools": [
+                        {
+                          "name": "hybrid_search",
+                          "summary": "Policy clauses and table rows with citations",
+                          "used_by": [
+                            "A3",
+                            "A6"
+                          ]
+                        },
+                        {
+                          "name": "sql_query",
+                          "summary": "Allow-listed read-only SQL templates",
+                          "used_by": [
+                            "A4"
+                          ]
+                        },
+                        {
+                          "name": "limit_check",
+                          "summary": "Every applicable limit, strictest first",
+                          "used_by": [
+                            "A5"
+                          ]
+                        }
+                      ],
+                      "slos": [
+                        {
+                          "name": "Faithfulness",
+                          "group": "answer_quality",
+                          "op": ">=",
+                          "target": 0.8,
+                          "sprint": 5
+                        },
+                        {
+                          "name": "Task success rate",
+                          "group": "answer_quality",
+                          "op": ">=",
+                          "target": 0.9,
+                          "sprint": 7
+                        },
+                        {
+                          "name": "P95 latency",
+                          "group": "performance",
+                          "op": "<=",
+                          "target": {
+                            "single_route": 3.0,
+                            "multi_agent": 6.0
+                          },
+                          "sprint": 7
+                        },
+                        {
+                          "name": "Escalation recall",
+                          "group": "safety",
+                          "op": "==",
+                          "target": 1.0,
+                          "sprint": 5
+                        }
+                      ],
+                      "roles": [
+                        {
+                          "role": "portfolio_manager",
+                          "reviewer": false
+                        },
+                        {
+                          "role": "risk_manager",
+                          "reviewer": true
+                        },
+                        {
+                          "role": "compliance_officer",
+                          "reviewer": true
+                        },
+                        {
+                          "role": "cio",
+                          "reviewer": true
+                        }
+                      ],
+                      "operations": [
+                        {
+                          "operation_id": "getHealth",
+                          "method": "GET",
+                          "path": "/health",
+                          "summary": "Liveness probe",
+                          "access": "anyone"
+                        },
+                        {
+                          "operation_id": "askQuestion",
+                          "method": "POST",
+                          "path": "/api/v1/queries",
+                          "summary": "Ask a portfolio-risk or policy question",
+                          "access": "every_role"
+                        },
+                        {
+                          "operation_id": "decideEscalation",
+                          "method": "POST",
+                          "path": "/api/v1/escalations/{ticket_id}/decision",
+                          "summary": "Record a reviewer's decision",
+                          "access": "reviewers"
+                        },
+                        {
+                          "operation_id": "getConfiguration",
+                          "method": "GET",
+                          "path": "/api/v1/admin/configuration",
+                          "summary": "How FRIIS is configured",
+                          "access": "reviewers"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ]
+      }
+    },
+    "/api/v1/admin/data": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "What the database holds: the corpus, the reference data, tickets, conversations",
+        "description": "Counts only, read in one statement: the migrations applied, the finance dataset loaded, the policy corpus by document, the rows of each reference table, tickets by status, the audit log, conversations and FRIIS's own accounts. Without a database (`FRIIS_TICKET_STORE=memory`) `database` is null and the counts are empty.",
+        "operationId": "getDataOverview",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataOverview"
+                },
+                "examples": {
+                  "afterTwoTickets": {
+                    "summary": "finance-v2 and the corpus, two tickets waiting",
+                    "value": {
+                      "database": "primary: Neon (ep-example, database neondb)",
+                      "migrations": {
+                        "applied": 6,
+                        "on_disk": 6
+                      },
+                      "dataset": {
+                        "version": "finance-v2",
+                        "loaded_at": "2026-11-12T10:15:00Z"
+                      },
+                      "corpus": {
+                        "version": "corpus-eb98c77a7efc",
+                        "chunks": 374,
+                        "documents": [
+                          {
+                            "doc_id": "FRIIS-DOC-001",
+                            "chunks": 63,
+                            "sections": 8
+                          },
+                          {
+                            "doc_id": "FRIIS-DOC-002",
+                            "chunks": 52,
+                            "sections": 7
+                          },
+                          {
+                            "doc_id": "FRIIS-DOC-003",
+                            "chunks": 48,
+                            "sections": 6
+                          },
+                          {
+                            "doc_id": "FRIIS-DOC-004",
+                            "chunks": 59,
+                            "sections": 8
+                          },
+                          {
+                            "doc_id": "FRIIS-DOC-005",
+                            "chunks": 60,
+                            "sections": 8
+                          },
+                          {
+                            "doc_id": "FRIIS-DOC-006",
+                            "chunks": 46,
+                            "sections": 5
+                          },
+                          {
+                            "doc_id": "FRIIS-DOC-007",
+                            "chunks": 46,
+                            "sections": 6
+                          }
+                        ]
+                      },
+                      "tables": {
+                        "portfolios": 24,
+                        "assets": 26,
+                        "portfolio_holdings": 243,
+                        "asset_risk_logs": 162,
+                        "investment_decisions": 100,
+                        "market_indicators": 87,
+                        "portfolio_returns_monthly": 576
+                      },
+                      "tickets": {
+                        "pending": 2
+                      },
+                      "audit_rows": 2,
+                      "conversations": {
+                        "threads": 1,
+                        "turns": 4
+                      },
+                      "users": 0
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ]
+      }
+    },
     "/api/v1/ingestions": {
       "post": {
         "tags": [
@@ -5198,6 +5904,97 @@
   },
   "components": {
     "schemas": {
+      "AgentCard": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "The agent's ID in config/agents.yaml"
+          },
+          "short": {
+            "type": "string",
+            "title": "Short",
+            "description": "As people write it: A2"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Steps",
+            "description": "The graph steps it does"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tools"
+          },
+          "model_tier": {
+            "type": "string",
+            "enum": [
+              "router",
+              "writer",
+              "none"
+            ],
+            "title": "Model Tier"
+          },
+          "prompts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Prompts",
+            "description": "The prompts pinned for it, as `id.v<version>`"
+          },
+          "max_steps": {
+            "type": "integer",
+            "title": "Max Steps"
+          },
+          "max_llm_calls": {
+            "type": "integer",
+            "title": "Max Llm Calls"
+          },
+          "max_tool_calls": {
+            "type": "integer",
+            "title": "Max Tool Calls"
+          },
+          "max_input_tokens": {
+            "type": "integer",
+            "title": "Max Input Tokens"
+          },
+          "max_output_tokens": {
+            "type": "integer",
+            "title": "Max Output Tokens"
+          },
+          "timeout_s": {
+            "type": "number",
+            "title": "Timeout S"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "short",
+          "name",
+          "steps",
+          "tools",
+          "model_tier",
+          "prompts",
+          "max_steps",
+          "max_llm_calls",
+          "max_tool_calls",
+          "max_input_tokens",
+          "max_output_tokens",
+          "timeout_s"
+        ],
+        "title": "AgentCard"
+      },
       "Answered": {
         "properties": {
           "seq": {
@@ -5377,6 +6174,122 @@
         ],
         "title": "Citation"
       },
+      "Configuration": {
+        "properties": {
+          "service": {
+            "$ref": "#/components/schemas/ServiceFacts"
+          },
+          "graph": {
+            "$ref": "#/components/schemas/GraphFacts"
+          },
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/AgentCard"
+            },
+            "type": "array",
+            "title": "Agents"
+          },
+          "prompts": {
+            "items": {
+              "$ref": "#/components/schemas/PromptCard"
+            },
+            "type": "array",
+            "title": "Prompts"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolCard"
+            },
+            "type": "array",
+            "title": "Tools"
+          },
+          "slos": {
+            "items": {
+              "$ref": "#/components/schemas/SloTarget"
+            },
+            "type": "array",
+            "title": "Slos"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleCard"
+            },
+            "type": "array",
+            "title": "Roles"
+          },
+          "operations": {
+            "items": {
+              "$ref": "#/components/schemas/OperationAccess"
+            },
+            "type": "array",
+            "title": "Operations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "service",
+          "graph",
+          "agents",
+          "prompts",
+          "tools",
+          "slos",
+          "roles",
+          "operations"
+        ],
+        "title": "Configuration"
+      },
+      "Conversations": {
+        "properties": {
+          "threads": {
+            "type": "integer",
+            "title": "Threads"
+          },
+          "turns": {
+            "type": "integer",
+            "title": "Turns"
+          }
+        },
+        "type": "object",
+        "required": [
+          "threads",
+          "turns"
+        ],
+        "title": "Conversations"
+      },
+      "Corpus": {
+        "properties": {
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version",
+            "description": "A hash of the PDFs the chunks were cut from"
+          },
+          "chunks": {
+            "type": "integer",
+            "title": "Chunks"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentCount"
+            },
+            "type": "array",
+            "title": "Documents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "chunks",
+          "documents"
+        ],
+        "title": "Corpus"
+      },
       "Critiqued": {
         "properties": {
           "seq": {
@@ -5432,6 +6345,95 @@
         "title": "Critiqued",
         "description": "A8's verdict on a summary: `pass` keeps it, `revise` sends it back to A1 once,\n`dropped` leaves the answer without one."
       },
+      "DataOverview": {
+        "properties": {
+          "database": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database",
+            "description": "Which database this is; none in memory mode"
+          },
+          "migrations": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Migrations"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dataset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Dataset"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The finance dataset loaded, and when"
+          },
+          "corpus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Corpus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tables": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Tables",
+            "description": "Rows in each reference table"
+          },
+          "tickets": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Tickets",
+            "description": "Tickets by status"
+          },
+          "audit_rows": {
+            "type": "integer",
+            "title": "Audit Rows",
+            "description": "Rows in the append-only audit log"
+          },
+          "conversations": {
+            "$ref": "#/components/schemas/Conversations"
+          },
+          "users": {
+            "type": "integer",
+            "title": "Users",
+            "description": "FRIIS's own accounts (jwt mode); Auth0 keeps its own"
+          }
+        },
+        "type": "object",
+        "required": [
+          "database",
+          "migrations",
+          "dataset",
+          "corpus",
+          "tables",
+          "tickets",
+          "audit_rows",
+          "conversations",
+          "users"
+        ],
+        "title": "DataOverview"
+      },
       "DataProvenance": {
         "properties": {
           "tool": {
@@ -5454,6 +6456,25 @@
           "table"
         ],
         "title": "DataProvenance"
+      },
+      "Dataset": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "loaded_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Loaded At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "loaded_at"
+        ],
+        "title": "Dataset"
       },
       "Decision": {
         "properties": {
@@ -5511,6 +6532,29 @@
           "note"
         ],
         "title": "DecisionRequest"
+      },
+      "DocumentCount": {
+        "properties": {
+          "doc_id": {
+            "type": "string",
+            "title": "Doc Id"
+          },
+          "chunks": {
+            "type": "integer",
+            "title": "Chunks"
+          },
+          "sections": {
+            "type": "integer",
+            "title": "Sections"
+          }
+        },
+        "type": "object",
+        "required": [
+          "doc_id",
+          "chunks",
+          "sections"
+        ],
+        "title": "DocumentCount"
       },
       "Drafted": {
         "properties": {
@@ -5742,6 +6786,105 @@
         ],
         "title": "Failed",
         "description": "Sent by a streaming adapter, never by the service, when a run breaks."
+      },
+      "GraphFacts": {
+        "properties": {
+          "answer_writer": {
+            "type": "string",
+            "enum": [
+              "evidence",
+              "hybrid",
+              "model"
+            ],
+            "title": "Answer Writer"
+          },
+          "summary_critic": {
+            "type": "string",
+            "enum": [
+              "model",
+              "code"
+            ],
+            "title": "Summary Critic"
+          },
+          "execution": {
+            "type": "string",
+            "enum": [
+              "parallel",
+              "sequential"
+            ],
+            "title": "Execution"
+          },
+          "classify_with_model": {
+            "type": "string",
+            "enum": [
+              "always",
+              "when_rules_do_not_settle"
+            ],
+            "title": "Classify With Model"
+          },
+          "max_llm_calls": {
+            "type": "integer",
+            "title": "Max Llm Calls"
+          },
+          "max_cost_usd": {
+            "type": "number",
+            "title": "Max Cost Usd"
+          },
+          "recursion_limit": {
+            "type": "integer",
+            "title": "Recursion Limit"
+          },
+          "reflection_retries": {
+            "type": "integer",
+            "title": "Reflection Retries"
+          },
+          "step_retries_on_error": {
+            "type": "integer",
+            "title": "Step Retries On Error"
+          },
+          "timeout_s": {
+            "$ref": "#/components/schemas/Timeouts"
+          },
+          "stages": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Stages",
+            "description": "The plan's stages by agent: [[A3, A4], [A5, A6]]"
+          },
+          "routes": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Routes",
+            "description": "Each route, and the agents its plan sends out"
+          }
+        },
+        "type": "object",
+        "required": [
+          "answer_writer",
+          "summary_critic",
+          "execution",
+          "classify_with_model",
+          "max_llm_calls",
+          "max_cost_usd",
+          "recursion_limit",
+          "reflection_retries",
+          "step_retries_on_error",
+          "timeout_s",
+          "stages",
+          "routes"
+        ],
+        "title": "GraphFacts",
+        "description": "The graph's switches and budget (config/agents.yaml, `graph:`), and its plan."
       },
       "HealthStatus": {
         "properties": {
@@ -6023,6 +7166,63 @@
         ],
         "title": "LoginRequest",
         "description": "An administrator creates each account (python -m friis.auth create-user)."
+      },
+      "Migrations": {
+        "properties": {
+          "applied": {
+            "type": "integer",
+            "title": "Applied"
+          },
+          "on_disk": {
+            "type": "integer",
+            "title": "On Disk"
+          }
+        },
+        "type": "object",
+        "required": [
+          "applied",
+          "on_disk"
+        ],
+        "title": "Migrations"
+      },
+      "OperationAccess": {
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "title": "Operation Id"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "anyone",
+              "every_role",
+              "reviewers"
+            ],
+            "title": "Access",
+            "description": "Read from the route's own dependencies: no role, any role, or a reviewer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "operation_id",
+          "method",
+          "path",
+          "summary",
+          "access"
+        ],
+        "title": "OperationAccess"
       },
       "OpsSummary": {
         "properties": {
@@ -6311,6 +7511,87 @@
         ],
         "title": "ProblemDetail",
         "description": "RFC 9457 error body, returned as application/problem+json."
+      },
+      "PromptCard": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "description": "The version pinned in config/agents.yaml"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "agent": {
+            "type": "string",
+            "title": "Agent"
+          },
+          "technique": {
+            "type": "string",
+            "title": "Technique"
+          },
+          "model_tier": {
+            "type": "string",
+            "enum": [
+              "router",
+              "writer"
+            ],
+            "title": "Model Tier"
+          },
+          "max_output_tokens": {
+            "type": "integer",
+            "title": "Max Output Tokens"
+          },
+          "variables": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Variables"
+          },
+          "examples": {
+            "type": "integer",
+            "title": "Examples",
+            "description": "Worked examples sent with it (few-shot)"
+          },
+          "strict_schema": {
+            "type": "boolean",
+            "title": "Strict Schema",
+            "description": "Whether the reply is held to a JSON Schema"
+          },
+          "called": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Called",
+            "description": "When the graph calls it; null when it never does"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "key",
+          "agent",
+          "technique",
+          "model_tier",
+          "max_output_tokens",
+          "variables",
+          "examples",
+          "strict_schema",
+          "called"
+        ],
+        "title": "PromptCard"
       },
       "QueryRequest": {
         "properties": {
@@ -6899,6 +8180,24 @@
         ],
         "title": "Role"
       },
+      "RoleCard": {
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "reviewer": {
+            "type": "boolean",
+            "title": "Reviewer",
+            "description": "May open the queue, decide tickets and see this page"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "reviewer"
+        ],
+        "title": "RoleCard"
+      },
       "Route": {
         "type": "string",
         "enum": [
@@ -6957,6 +8256,115 @@
           "decided_by"
         ],
         "title": "Routed"
+      },
+      "ServiceFacts": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "environment": {
+            "type": "string",
+            "title": "Environment"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At",
+            "description": "When this process started"
+          },
+          "auth_mode": {
+            "type": "string",
+            "enum": [
+              "header",
+              "jwt",
+              "auth0"
+            ],
+            "title": "Auth Mode"
+          },
+          "llm": {
+            "type": "string",
+            "enum": [
+              "Azure OpenAI",
+              "OpenAI",
+              "offline stand-in"
+            ],
+            "title": "Llm",
+            "description": "Where model calls go; the stand-in when no key is set"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "The model snapshot FRIIS names in reports and prices"
+          },
+          "embedding_model": {
+            "type": "string",
+            "title": "Embedding Model"
+          },
+          "database": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database",
+            "description": "Which database serves requests; none in memory mode"
+          },
+          "search_index": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Index",
+            "description": "Whether document search is ready, and where"
+          },
+          "tracing": {
+            "type": "string",
+            "enum": [
+              "langfuse",
+              "log only"
+            ],
+            "title": "Tracing"
+          },
+          "trace_content": {
+            "type": "boolean",
+            "title": "Trace Content",
+            "description": "Whether question and answer text is sent to Langfuse"
+          },
+          "external_tools": {
+            "type": "boolean",
+            "title": "External Tools",
+            "description": "Whether web search and market data may be called"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "environment",
+          "started_at",
+          "auth_mode",
+          "llm",
+          "model",
+          "embedding_model",
+          "database",
+          "search_index",
+          "tracing",
+          "trace_content",
+          "external_tools"
+        ],
+        "title": "ServiceFacts"
       },
       "SloSnapshot": {
         "properties": {
@@ -7020,6 +8428,49 @@
           "dropped"
         ],
         "title": "SloSnapshot"
+      },
+      "SloTarget": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "group": {
+            "type": "string",
+            "title": "Group"
+          },
+          "op": {
+            "type": "string",
+            "title": "Op"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              }
+            ],
+            "title": "Target"
+          },
+          "sprint": {
+            "type": "integer",
+            "title": "Sprint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "group",
+          "op",
+          "target",
+          "sprint"
+        ],
+        "title": "SloTarget"
       },
       "Spend": {
         "properties": {
@@ -7358,6 +8809,34 @@
         ],
         "title": "TicketStatus"
       },
+      "Timeouts": {
+        "properties": {
+          "single_route": {
+            "type": "number",
+            "title": "Single Route"
+          },
+          "multi_agent": {
+            "type": "number",
+            "title": "Multi Agent"
+          },
+          "hard_stop": {
+            "type": "number",
+            "title": "Hard Stop"
+          },
+          "summary": {
+            "type": "number",
+            "title": "Summary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "single_route",
+          "multi_agent",
+          "hard_stop",
+          "summary"
+        ],
+        "title": "Timeouts"
+      },
       "TokenResponse": {
         "properties": {
           "access_token": {
@@ -7386,6 +8865,33 @@
           "role"
         ],
         "title": "TokenResponse"
+      },
+      "ToolCard": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "used_by": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Used By",
+            "description": "The agents that may call it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "summary",
+          "used_by"
+        ],
+        "title": "ToolCard"
       },
       "TriggerRule": {
         "properties": {
@@ -7528,6 +9034,10 @@
     {
       "name": "ops",
       "description": "For reviewers: the live operations feed (SSE) and what the operations dashboard reads (summary, recent requests with their steps, log lines). No question or answer text."
+    },
+    {
+      "name": "admin",
+      "description": "For reviewers, read-only: how FRIIS is configured (agents, budgets, prompts, tools, the plan, the targets, who may call what) and what its database holds. No key, no prompt text, no question or answer."
     },
     {
       "name": "to be completed",

@@ -1,8 +1,8 @@
 # ADR-011: Log in with Auth0
 
 - Date: Nov 24, 2026
-- Status: Implemented at the owner's request; tested against a stand-in tenant. No real Auth0 login has been made yet (open item A9)
-- Related: ADR-005 (step 6, login), ADR-009 (one image for every host), review findings CR-06, F42, F48
+- Status: Implemented at the owner's request; tested against a stand-in tenant. The owner's tenant exists since Nov 26 and is not yet set up for a browser login (`python -m friis.auth check-auth0` names four changes); no real login has been made (open item A9)
+- Related: ADR-005 (step 6, login), ADR-009 (one image for every host), ADR-014 (the web client is static files), review findings CR-06, F42, F48, F68 to F70
 
 ## Context
 
@@ -29,12 +29,17 @@ Add a third value of `FRIIS_AUTH_MODE`, `auth0`, and keep the other two.
 | Ask Auth0 about the token on every request (introspection, or `/userinfo`) | A network call on every request, and FRIIS fails whenever Auth0 is slow. A signed token is checked locally |
 | Read the role from Auth0's `permissions` claim | Needs a permission per FRIIS role and still a mapping; one role claim says the same thing in one line |
 | Put the Auth0 settings in the web client's `config.json` | Two places to change, and the page could disagree with the API about how to log in |
+| Auth0's Next.js SDK: the login handled by a Next.js server that keeps a session cookie (its quickstart's `AUTH0_CLIENT_SECRET`, `AUTH0_SECRET`, `APP_BASE_URL`) | It needs a Node.js server in production. The web client is static files (ADR-014), served by nginx or GitHub Pages, and FastAPI is the only server (ADR-009). It would keep tokens out of the browser's memory, at the price of a second server to run and secure, and of two secrets to keep. With PKCE no secret exists |
 | Neon Auth, already provisioned on the project | The owner chose Auth0. The checks are the standard ones for a signed token, so another issuer is a change of settings and of the key address |
 
 ## Consequences
 
-- The outcomes are distinct: 401 for no token or a bad one, 403 for a valid login with no FRIIS role, 503 when Auth0's keys cannot be read. When they cannot, nothing is trusted.
+- The outcomes are distinct: 401 for no token or a bad one, 403 for a valid login with no FRIIS role (the answer says what the token carried, so an administrator knows what to change at Auth0), 503 when Auth0's keys cannot be read. When they cannot, nothing is trusted.
 - A user removed at Auth0 keeps working until their token expires. Keep the access token's lifetime short in the tenant.
 - A thread started by a user who no longer exists is readable by reviewers only.
 - The Auth0 subject goes to Langfuse as the trace's user (no email does). Turn that off by not passing `user_id` in `QueryService.events` if a deployment must not share it.
 - Setting up the tenant is the owner's: an API, a single-page application, four roles and one Action ([deploy/README.md](../../deploy/README.md)). Until then only the stand-in tenant in `tests/test_auth0.py` has exercised this path.
+- **The tenant can be checked without a login.** `python -m friis.auth check-auth0` asks it what a browser would ask and says what to change (`friis.auth.tenant_check`). On Nov 26 the owner's tenant held an application made from Auth0's Next.js quickstart: a Regular Web Application that asks for its secret, with the quickstart's `/auth/callback`, and no API (F68).
+- **No setting names the site's address.** The page asks Auth0 to return to its own root, wherever it is served from. A new address is added at Auth0 (callback, logout, web origin) and to `FRIIS_CORS_ORIGINS`.
+- **A public address must be HTTPS:** a browser makes the PKCE code only over HTTPS or on localhost.
+- **A reload asks Auth0 again.** The token is in memory only. Where the browser blocks Auth0's cookie in that unseen question, the user clicks once to log back in. A token Auth0 will not renew returns the page to the login screen with the reason.

@@ -1,3 +1,5 @@
+"use client";
+
 import { useState, type FormEvent } from "react";
 
 import { ApiProblem, type Api } from "../api/client";
@@ -12,8 +14,10 @@ export interface Issued {
 
 /**
  * Sign in with Auth0. The button leaves for Auth0's own login page; this page never
- * sees a password. `problem` is set when Auth0 let the user in and FRIIS did not:
- * the login has no FRIIS role yet.
+ * sees a password. `problem` is set when a login did not get the user in: Auth0 let
+ * them in and FRIIS did not (the login has no FRIIS role yet), Auth0 sent them back
+ * with an error, or a login ended. They may then log in again, or log out of Auth0 to
+ * come back as someone else.
  */
 export function Auth0SignIn({
   problem,
@@ -36,9 +40,14 @@ export function Auth0SignIn({
           <p role="alert" className="sign-in__error">
             {problem}
           </p>
-          <button type="button" className="button" onClick={onLogout}>
-            Log out of Auth0
-          </button>
+          <div className="sign-in__actions">
+            <button type="button" className="button" onClick={onLogin}>
+              Log in again
+            </button>
+            <button type="button" className="button button--plain" onClick={onLogout}>
+              Log out of Auth0
+            </button>
+          </div>
         </>
       ) : (
         <button type="button" className="button" onClick={onLogin}>
@@ -46,7 +55,7 @@ export function Auth0SignIn({
         </button>
       )}
       <p className="quiet">
-        You log in on Auth0's page and come back here. No account? Ask your FRIIS administrator.
+        You log in on Auth0&apos;s page and come back here. No account? Ask your FRIIS administrator.
       </p>
     </section>
   );

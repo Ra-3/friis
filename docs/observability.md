@@ -110,7 +110,7 @@ Each text field is cut at 20,000 characters, and text never goes to the local JS
 
 ## 4. The operations dashboard
 
-For a reviewer, in the web client at `#/operations`. It is the quick look; Langfuse and Prometheus are the record.
+For a reviewer, in the web client at `/operations/`. It is the quick look; Langfuse and Prometheus are the record. `/operations/?request=<id>` opens one request's steps, and the address follows the request that is open, so a trace can be linked to.
 
 | To see | Where |
 | --- | --- |

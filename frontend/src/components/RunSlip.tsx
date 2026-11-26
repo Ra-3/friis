@@ -97,21 +97,45 @@ function detail(event: QueryEvent): string | null {
   return null;
 }
 
+/** Whether GPT-5 Mini settled the step, as far as the stream says. */
+function byModel(event: QueryEvent): boolean {
+  if (event.type === "routed") return event.decided_by === "model";
+  if (event.type === "critiqued") return event.checked_by === "model";
+  return event.type === "summarised";
+}
+
 /**
  * The routing slip: every step a question took through FRIIS's agents, in order, each
  * signed by the agent that did it. It builds while the question runs and stays with
  * the answer, so a reader can see how the answer was reached, not only what it says.
+ * With `times`, each step says when it arrived, in seconds from sending.
  */
-export function RunSlip({ events, running }: { events: QueryEvent[]; running: boolean }) {
+export function RunSlip({
+  events,
+  running,
+  times,
+}: {
+  events: QueryEvent[];
+  running: boolean;
+  times?: number[];
+}) {
   return (
     <ol className="slip" aria-label="How FRIIS got here" aria-live="polite">
-      {events.map((event) => (
-        <li key={event.seq} className={`slip__step slip__step--${event.type}`}>
+      {events.map((event, index) => (
+        <li
+          key={event.seq}
+          className={`slip__step slip__step--${event.type}${byModel(event) ? " slip__step--model" : ""}`}
+        >
           <span className="slip__actor">{actor(event)}</span>
           <span className="slip__what">
             {describe(event)}
             {detail(event) && <span className="quiet"> ({detail(event)})</span>}
           </span>
+          {times?.[index] != null && (
+            <span className="slip__at" aria-hidden="true">
+              {(times[index]! / 1000).toFixed(1)} s
+            </span>
+          )}
         </li>
       ))}
       {running && (

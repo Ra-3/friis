@@ -1,4 +1,9 @@
+"use client";
+
+import { motion } from "motion/react";
 import { useId, type KeyboardEvent, type ReactNode } from "react";
+
+import { SPRING } from "../ui/motion";
 
 export interface Tab<T extends string> {
   id: T;
@@ -7,7 +12,8 @@ export interface Tab<T extends string> {
   count?: number;
 }
 
-/** A row of tabs. Arrow keys move between them, as the pattern expects. */
+/** A row of tabs. Arrow keys move between them, as the pattern expects; a line under
+    the open tab slides to the next one. */
 export function Tabs<T extends string>({
   tabs,
   active,
@@ -28,7 +34,9 @@ export function Tabs<T extends string>({
     const at = tabs.findIndex((tab) => tab.id === active);
     const step = event.key === "ArrowRight" ? 1 : -1;
     const next = tabs[(at + step + tabs.length) % tabs.length];
-    if (next) onChange(next.id);
+    if (!next) return;
+    onChange(next.id);
+    document.getElementById(`${base}-${next.id}`)?.focus(); // the focus follows the open tab
   }
 
   return (
@@ -48,6 +56,9 @@ export function Tabs<T extends string>({
           >
             {tab.label}
             {tab.count != null && <span className="tabs__count">{tab.count}</span>}
+            {tab.id === active && (
+              <motion.span layoutId={`${base}-line`} className="tabs__line" aria-hidden="true" transition={SPRING} />
+            )}
           </button>
         ))}
       </div>
@@ -57,7 +68,10 @@ export function Tabs<T extends string>({
         id={`${base}-panel`}
         aria-labelledby={`${base}-${active}`}
       >
-        {children}
+        {/* Keyed by the tab, so what a tab holds arrives each time it is opened. */}
+        <div key={active} className="tabs__inner">
+          {children}
+        </div>
       </div>
     </div>
   );

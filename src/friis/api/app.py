@@ -5,6 +5,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import FastAPI
@@ -21,6 +22,7 @@ from friis.api.middleware import (
     RequestContextMiddleware,
 )
 from friis.api.routers import (
+    admin,
     auth,
     escalations,
     health,
@@ -99,6 +101,12 @@ OPENAPI_TAGS = [
         "description": "For reviewers: the live operations feed (SSE) and what the "
         "operations dashboard reads (summary, recent requests with their steps, log "
         "lines). No question or answer text.",
+    },
+    {
+        "name": "admin",
+        "description": "For reviewers, read-only: how FRIIS is configured (agents, budgets, "
+        "prompts, tools, the plan, the targets, who may call what) and what its database "
+        "holds. No key, no prompt text, no question or answer.",
     },
     {
         "name": planned.TAG,
@@ -195,6 +203,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         swagger_ui_parameters={"persistAuthorization": True, "displayRequestDuration": True},
     )
     app.state.settings = settings
+    app.state.started_at = datetime.now(UTC)  # the Admin page says how long this has run
     app.state.metrics = metrics = Metrics()
     app.state.ops_feed = feed = OpsFeed()
     # Logging first: what follows says, in the log, whether tracing connected.
@@ -286,6 +295,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         policy.router,
         tools.router,
         ops.router,
+        admin.router,
         planned.router,
     ):
         app.include_router(router, prefix=settings.api_prefix)

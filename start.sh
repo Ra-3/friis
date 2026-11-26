@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start FRIIS for a demo: the API (:8000) and the React web client (:5173), then open
+# Start FRIIS for a demo: the API (:8000) and the web client (:5173, Next.js), then open
 # the web client in the browser. Swagger stays at /docs.
 #
 #   ./start.sh --demo       Neon first, with local PostgreSQL as the startup fallback
@@ -28,6 +28,10 @@ if lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN >/dev/null 2>&1; then
     echo "Port ${PORT} is already in use. Stop that process or run: PORT=8001 ./start.sh" >&2
     exit 1
 fi
+if lsof -nP -iTCP:"${WEB_PORT}" -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "Port ${WEB_PORT} is already in use (an earlier web client?). Stop that process first." >&2
+    exit 1
+fi
 if [[ ! -f .env ]]; then
     cp .env.example .env
     echo "Created .env from .env.example (local settings; never committed)."
@@ -37,7 +41,8 @@ echo "Installing dependencies..."
 # Install the tracing SDK for a fresh checkout. --inexact preserves other extras.
 uv sync --inexact --extra observability --quiet
 command -v npm >/dev/null 2>&1 || { echo "npm is needed for the web client" >&2; exit 1; }
-[[ -d frontend/node_modules ]] || (cd frontend && npm ci --silent)
+# Installed, and for this web client: a folder left by the earlier Vite client has no Next.js.
+[[ -d frontend/node_modules/next ]] || (cd frontend && npm ci --silent)
 
 # Neon (FRIIS_DATABASE_URL) first. If it does not answer, the local PostgreSQL in
 # FRIIS_FALLBACK_DATABASE_URL: the warning prints here, live, before anything touches it.
@@ -65,8 +70,9 @@ fi
     done
 ) &
 
-# The web client, stopped with the API (Ctrl+C).
-(cd frontend && npm run dev -- --port "${WEB_PORT}" --strictPort >/dev/null 2>&1) &
+# The web client (Next.js with Turbopack), stopped with the API (Ctrl+C). With its port
+# named it never moves to another one, which is why the port was checked above.
+(cd frontend && npx next dev --turbopack --port "${WEB_PORT}" >/dev/null 2>&1) &
 WEB_PID=$!
 trap 'kill "${WEB_PID}" 2>/dev/null || true' EXIT INT TERM
 

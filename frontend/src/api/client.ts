@@ -1,12 +1,15 @@
 import { readEvents } from "./sse";
 import type {
   CallerInfo,
+  Configuration,
+  DataOverview,
   DecisionRequest,
   EscalationTicket,
   LogLine,
   LoginConfig,
   OpsEvent,
   OpsSummary,
+  PolicyLimits,
   ProblemDetail,
   QueryEvent,
   QueryRequest,
@@ -70,6 +73,11 @@ export interface Api {
   opsTrace(role: Role, requestId: string): Promise<RequestTrace>;
   opsLogs(role: Role, level?: "info" | "warning" | "error"): Promise<LogLine[]>;
   opsStream(role: Role, onEvent: (event: OpsEvent) => void, stop: AbortSignal): Promise<void>;
+  /** The Admin page (reviewers): how FRIIS is configured, and what its database holds. */
+  adminConfiguration(role: Role): Promise<Configuration>;
+  adminData(role: Role): Promise<DataOverview>;
+  /** The limits the deterministic tools apply, each with the clause it comes from. */
+  policyLimits(): Promise<PolicyLimits>;
   /** How this API expects a caller to log in: Auth0, its own JWT, or not at all. */
   loginConfig(): Promise<LoginConfig>;
   /** Who the API takes the caller to be, read from the token it was sent. */
@@ -185,6 +193,9 @@ export function createApi(baseUrl: string, fetcher: Fetch = fetch): Api {
         if (!stop.aborted) throw problem; // leaving the page ends the feed: not an error
       }
     },
+    adminConfiguration: (role) => json("/api/v1/admin/configuration", {}, role),
+    adminData: (role) => json("/api/v1/admin/data", {}, role),
+    policyLimits: () => json("/api/v1/policy/limits"),
     loginConfig: () => json("/api/v1/auth/config"),
     me: () => json("/api/v1/auth/me"),
     async login(email, password) {

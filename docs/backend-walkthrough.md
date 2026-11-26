@@ -63,7 +63,7 @@ One function decides, [`get_caller`](../src/friis/api/deps.py), and `FRIIS_AUTH_
 **Auth0** ([auth/auth0.py](../src/friis/auth/auth0.py)). The user logs in on Auth0's page (Authorization Code with PKCE); FRIIS never sees a password and keeps no account. On every request the API checks the token's signature (RS256, against the tenant's public keys), its issuer (this tenant), its audience (this API, so a token for another API is refused), its expiry, and that it carries exactly one FRIIS role. The outcomes are distinct on purpose:
 
 - no token, or a forged, expired or foreign one: **401**, log in again;
-- a valid login with no FRIIS role, or two: **403**, an administrator must assign one (FRIIS never picks);
+- a valid login with no FRIIS role, or two: **403**, an administrator must assign one (FRIIS never picks). The answer says what the token carried: no role claim (the Auth0 Action did not write it), an empty one (no role assigned), names FRIIS does not know, or two FRIIS roles;
 - Auth0's keys cannot be read: **503**, nothing is trusted meanwhile.
 
 `get_caller` is a plain function, not `async`, so FastAPI runs it in a worker thread and reading Auth0's keys never blocks other requests. The keys are the one thing the API keeps in memory, for ten minutes: they are public and change only when the tenant rotates them. The token itself is verified on every request.

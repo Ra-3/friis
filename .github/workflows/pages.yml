@@ -1,5 +1,6 @@
-# The web client on GitHub Pages. The build is plain static files with relative paths,
-# so it runs under https://<user>.github.io/<repository>/ with no settings of its own.
+# The web client on GitHub Pages. The build is Next.js's static export: plain files,
+# no server. A project site is served under /<repository>/, so the build is told that
+# path (FRIIS_BASE_PATH, from GitHub's own answer) and every link and script carries it.
 #
 # One-time setup (owner): Settings, Pages, Source: "GitHub Actions". To point the page
 # at a deployed API, set the repository variable FRIIS_API_URL (Settings, Secrets and
@@ -38,20 +39,25 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
         working-directory: frontend
+      # Where Pages will serve the site: "/<repository>" for a project site, "" for a
+      # user site or a custom domain.
+      - id: pages
+        uses: actions/configure-pages@v5
       # The same gate as CI: a client that no longer matches the contract is not published.
       - run: npm run check
         working-directory: frontend
+        env:
+          FRIIS_BASE_PATH: ${{ steps.pages.outputs.base_path }}
       - name: Point the page at the deployed API
         if: vars.FRIIS_API_URL != ''
         env:
           FRIIS_API_URL: ${{ vars.FRIIS_API_URL }}
         run: |
-          printf '{\n  "apiUrl": "%s"\n}\n' "$FRIIS_API_URL" > frontend/dist/config.json
-          cat frontend/dist/config.json
-      - uses: actions/configure-pages@v5
+          printf '{\n  "apiUrl": "%s"\n}\n' "$FRIIS_API_URL" > frontend/out/config.json
+          cat frontend/out/config.json
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: frontend/dist
+          path: frontend/out
 
   deploy:
     needs: build

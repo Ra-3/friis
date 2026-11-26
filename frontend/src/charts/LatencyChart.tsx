@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+"use client";
+
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 
 /**
  * How long each recent question took, in the order asked, against its target.
  *
  * One series (so no legend: the title names it) drawn as dots, with the target as a
  * labelled line. A dot above the line missed the target: position says it, not
- * colour. Each dot has a hit area larger than itself and shows its figures on hover
- * and on keyboard focus; the requests table below the chart holds the same values.
+ * colour; the band above the line is shaded so the eye finds it. Each dot has a hit
+ * area larger than itself and shows its figures on hover and on keyboard focus, with a
+ * line down to the axis; the requests table below the chart holds the same values.
  */
 export interface Point {
   id: string;
@@ -76,6 +79,13 @@ export function LatencyChart({
             </text>
           </g>
         ))}
+        <rect
+          className="chart__over"
+          x={PAD.left}
+          y={PAD.top}
+          width={Math.max(plotW, 0)}
+          height={Math.max(y(targetMs) - PAD.top, 0)}
+        />
         <line className="chart__target" x1={PAD.left} x2={W - PAD.right} y1={y(targetMs)} y2={y(targetMs)} />
         <text className="chart__target-label" x={W - PAD.right} y={y(targetMs) - 6} textAnchor="end">
           {targetMs / 1000} s target
@@ -86,9 +96,12 @@ export function LatencyChart({
         <text className="chart__tick" x={W - PAD.right} y={H - 8} textAnchor="end">
           newest
         </text>
+        {hover && <line className="chart__cross" x1={x(at)} x2={x(at)} y1={y(hover.ms)} y2={PAD.top + plotH} />}
         {inOrder.map((point, index) => (
           <g
             key={point.id}
+            className="chart__point"
+            style={{ "--i": Math.min(index, 40) } as CSSProperties}
             tabIndex={0}
             role="button"
             aria-label={`${point.label}, ${(point.ms / 1000).toFixed(2)} seconds`}

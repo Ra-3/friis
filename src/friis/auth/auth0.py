@@ -37,7 +37,30 @@ class AuthUnavailable(Exception):
 
 
 class NoRole(Exception):
-    """A valid login whose user has no FRIIS role, or more than one."""
+    """A valid login whose user has no FRIIS role, or more than one.
+
+    Its text is for the person on the login screen: which of four things is wrong, each
+    put right in another place at Auth0."""
+
+
+FRIIS_ROLES = [role.value for role in Role]
+NAMES_QUOTED = 4  # of the role names a token carries, how many a refusal repeats
+NAME_SHOWN = 40  # and how much of each
+
+
+def _listed(names: list[str]) -> str:
+    """`a`, `a and b`, `a, b and c`."""
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+
+
+def _quoted(names: list[Any]) -> str:
+    """The names a token carries, as a refusal repeats them: a few, and each cut short."""
+    shown = [
+        f'"{text}"' if len(text) <= NAME_SHOWN else f'"{text[:NAME_SHOWN]}…"'
+        for text in map(str, names[:NAMES_QUOTED])
+    ]
+    more = len(names) - len(shown)
+    return _listed(shown) + (f" and {more} more" if more else "")
 
 
 class Auth0Verifier:
@@ -76,10 +99,37 @@ class Auth0Verifier:
         return Caller(self._role(claims), str(claims["sub"]))
 
     def _role(self, claims: dict[str, Any]) -> Role:
-        """Exactly one FRIIS role, or none at all: two would leave FRIIS to choose."""
+        """Exactly one FRIIS role, or none at all: two would leave FRIIS to choose.
+
+        The claim is one name or a list of names; a list may hold other products' roles
+        beside FRIIS's one. A refusal says what the token carried, because the four
+        causes look the same from the login screen and each has its own remedy.
+        """
         found = claims.get(self.role_claim)
-        names = [found] if isinstance(found, str) else list(found or [])
-        roles = {Role(name) for name in names if name in {role.value for role in Role}}
-        if len(roles) != 1:
-            raise NoRole(f"{len(roles)} FRIIS roles in the token")
-        return roles.pop()
+        if found is None:
+            raise NoRole(
+                f"This login has no FRIIS role: its token carries no {self.role_claim} "
+                "claim, so Auth0's post-login Action did not add it. Ask an administrator "
+                "to deploy that Action and add it to the post-login trigger."
+            )
+        names = found if isinstance(found, list) else [found]
+        names = [name for name in names if name != ""]
+        if not names:
+            raise NoRole(
+                "This login has no FRIIS role: the role claim in its token is empty, so "
+                "no role is assigned to this user at Auth0. Ask an administrator to "
+                "assign exactly one."
+            )
+        roles = sorted({name for name in names if isinstance(name, str) and name in FRIIS_ROLES})
+        if not roles:
+            raise NoRole(
+                f"This login has no FRIIS role: its token names {_quoted(names)}, and FRIIS "
+                f"knows {_listed(FRIIS_ROLES)}. Ask an administrator to assign exactly one "
+                "of those, spelled so."
+            )
+        if len(roles) > 1:
+            raise NoRole(
+                f"This login has {len(roles)} FRIIS roles ({_listed(roles)}), and FRIIS "
+                "never picks one. Ask an administrator to leave exactly one."
+            )
+        return Role(roles[0])

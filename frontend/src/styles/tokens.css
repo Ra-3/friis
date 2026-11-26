@@ -1,0 +1,79 @@
+/*
+ * FRIIS's colours, type and movement, in one place.
+ *
+ * Every colour is a pair, light-dark(light, dark): the root's `color-scheme` picks the
+ * half in use. With no data-theme the device decides and the page follows it live;
+ * with one, the reader's choice wins (src/theme.ts). Add a colour here as a pair,
+ * never as a rule under a theme selector.
+ *
+ * Two colours carry a meaning everywhere: cobalt is what code did, violet is what the
+ * language model did. The two together (the mark, the Ask button, a running step) are
+ * FRIIS itself. Green, amber and red say how a question ended: answered, with a
+ * person, refused or failed. They always come with words or an icon, never alone.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces, from the page outward */
+  --canvas: light-dark(#f3f5fa, #070b14);
+  --surface: light-dark(#ffffff, #0e1524);
+  --surface-2: light-dark(#f6f8fc, #131c2e);
+  --surface-3: light-dark(#ecf0f7, #1a2540);
+  --glass: light-dark(rgb(255 255 255 / 0.76), rgb(14 21 36 / 0.74));
+  --line: light-dark(#dde3ee, #1f2a42);
+  --line-strong: light-dark(#bfc8da, #34425f);
+
+  /* Text */
+  --ink: light-dark(#0b1220, #eef2fb);
+  --ink-2: light-dark(#374159, #b7c1d9);
+  --ink-3: light-dark(#5d6883, #8794b2);
+
+  /* What did it */
+  --code: light-dark(#2548e8, #8aa4ff);
+  --code-soft: light-dark(#e8edff, #18244d);
+  --model: light-dark(#6b3fe0, #b9a2ff);
+  --model-soft: light-dark(#f0eaff, #251c4d);
+  --cta-a: light-dark(#2548e8, #3d5bf5);
+  --cta-b: light-dark(#6b3fe0, #7c4dff);
+  --on-cta: #ffffff;
+
+  /* How it ended */
+  --ok: light-dark(#0a7a52, #3ddc97);
+  --ok-soft: light-dark(#e3f6ee, #0d2c22);
+  --warn: light-dark(#8f5300, #ffc457);
+  --warn-soft: light-dark(#fff3dc, #33260a);
+  --bad: light-dark(#c2302a, #ff8479);
+  --bad-soft: light-dark(#fdeceb, #36161a);
+
+  /* Depth and light */
+  --shadow: light-dark(rgb(16 24 48 / 0.1), rgb(0 0 0 / 0.55));
+  --shadow-deep: light-dark(rgb(16 24 48 / 0.2), rgb(0 0 0 / 0.72));
+  --glow: light-dark(rgb(37 72 232 / 0.24), rgb(110 130 255 / 0.34));
+  --sheen: light-dark(rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.06));
+  --grid: light-dark(rgb(11 18 32 / 0.08), rgb(238 242 251 / 0.07));
+  --aura-a: light-dark(rgb(37 72 232 / 0.17), rgb(61 91 245 / 0.28));
+  --aura-b: light-dark(rgb(107 63 224 / 0.15), rgb(124 77 255 / 0.24));
+  --scrim: light-dark(rgb(11 18 32 / 0.32), rgb(2 5 12 / 0.62));
+
+  /* Type: display for headings and figures, sans for FRIIS's own words, serif for a
+     quoted policy clause, mono for an identifier. */
+  --font-display: "Bricolage Grotesque Variable", "IBM Plex Sans", system-ui, sans-serif;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --r-1: 6px;
+  --r-2: 10px;
+  --r-3: 14px;
+  --r-4: 20px;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --rail: 272px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}

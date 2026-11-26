@@ -88,6 +88,8 @@ def test_role_is_one_security_scheme_not_a_header_on_each_route():
         f"GET {V1}/ops/requests",
         f"GET {V1}/ops/requests/{{request_id}}",
         f"GET {V1}/ops/logs",
+        f"GET {V1}/admin/configuration",
+        f"GET {V1}/admin/data",
         f"GET {V1}/escalations",
         f"GET {V1}/escalations/{{ticket_id}}",
         f"POST {V1}/escalations/{{ticket_id}}/decision",

@@ -1,7 +1,10 @@
-import { type FormEvent, useState } from "react";
+"use client";
+
+import { type CSSProperties, type FormEvent, useState } from "react";
 
 import { ApiProblem } from "../api/client";
 import type { DecisionRequest, EscalationTicket } from "../api/types";
+import { Icon } from "./Icon";
 
 /** The parts of a ticket's context packet this screen shows (escalation/packet.py). */
 interface Packet {
@@ -21,6 +24,14 @@ interface Fired {
   why: string;
   goes_to: string;
   source: string;
+}
+
+/** Below this confidence FRIIS hands a question to a person (trigger E9). */
+const FLOOR = 0.7;
+
+/** "high" reads "High": the tier as a heading. */
+function titled(words: string): string {
+  return words.slice(0, 1).toUpperCase() + words.slice(1);
 }
 
 function fired(packet: Packet): Fired[] {
@@ -65,7 +76,7 @@ export function TicketDetail({ ticket, onDecide }: Props) {
   }
 
   return (
-    <article className="ticket" aria-label={`Ticket ${ticket.ticket_id}`}>
+    <article className={`ticket ticket--${ticket.status}`} aria-label={`Ticket ${ticket.ticket_id}`}>
       <header className="ticket__head">
         <h2>{packet.question ?? "Question not recorded"}</h2>
         <p className="quiet">
@@ -74,7 +85,7 @@ export function TicketDetail({ ticket, onDecide }: Props) {
         </p>
       </header>
 
-      <section>
+      <section className="ticket__part ticket__part--why" style={{ "--i": 0 } as CSSProperties}>
         <h3>Why it was sent to a person</h3>
         {reasons.length > 0 ? (
           <ul>
@@ -89,17 +100,17 @@ export function TicketDetail({ ticket, onDecide }: Props) {
           <p>{ticket.triggers.join(", ")}</p>
         )}
         {(packet.missing ?? []).length > 0 && (
-          <p>
+          <p className="ticket__missing">
             Could not be established: {(packet.missing ?? []).join("; ")}.
           </p>
         )}
       </section>
 
-      <section>
+      <section className="ticket__part" style={{ "--i": 1 } as CSSProperties}>
         <h3>The conversation</h3>
         <ol className="ticket__turns">
           {(packet.conversation ?? []).map((turn, index) => (
-            <li key={index}>
+            <li key={index} className={`ticket__turn ticket__turn--${turn.speaker === "user" ? "asked" : "replied"}`}>
               <span className="quiet">{turn.speaker === "user" ? "Asked" : "FRIIS replied"}</span>
               <Turn text={turn.text} />
             </li>
@@ -107,7 +118,7 @@ export function TicketDetail({ ticket, onDecide }: Props) {
         </ol>
       </section>
 
-      <section>
+      <section className="ticket__part" style={{ "--i": 2 } as CSSProperties}>
         <h3>Policy clauses quoted</h3>
         {(packet.clauses ?? []).length === 0 ? (
           <p className="quiet">None.</p>
@@ -124,7 +135,7 @@ export function TicketDetail({ ticket, onDecide }: Props) {
         )}
       </section>
 
-      <section>
+      <section className="ticket__part" style={{ "--i": 3 } as CSSProperties}>
         <h3>Data read</h3>
         {(packet.sql_results ?? []).length === 0 ? (
           <p className="quiet">None.</p>
@@ -133,23 +144,35 @@ export function TicketDetail({ ticket, onDecide }: Props) {
         )}
       </section>
 
-      <section className="ticket__pair">
-        <div>
+      <section className="ticket__pair" style={{ "--i": 4 } as CSSProperties}>
+        <div className="ticket__part">
           <h3>Risk tier</h3>
           <p>
-            {packet.risk_tier?.level ?? "Not assessed"}
+            <span className="ticket__figure">{titled(packet.risk_tier?.level ?? "Not assessed")}</span>
             <span className="quiet"> ({packet.risk_tier?.basis ?? "no basis recorded"})</span>
           </p>
         </div>
-        <div>
+        <div className="ticket__part">
           <h3>Confidence</h3>
-          <p>{packet.confidence?.toFixed(2) ?? "Not recorded"} of 1.00</p>
+          <p>
+            <span className="ticket__figure">{packet.confidence?.toFixed(2) ?? "Not recorded"}</span> of 1.00
+          </p>
+          {packet.confidence != null && (
+            <div
+              className={`gauge${packet.confidence < FLOOR ? " gauge--below" : ""}`}
+              aria-hidden="true"
+              title={`A person decides below ${FLOOR.toFixed(2)}`}
+            >
+              <span style={{ width: `${Math.round(packet.confidence * 100)}%` }} />
+              <i style={{ left: `${FLOOR * 100}%` }} />
+            </div>
+          )}
         </div>
       </section>
 
-      <section>
+      <section className="ticket__part" style={{ "--i": 5 } as CSSProperties}>
         <h3>How FRIIS got here</h3>
-        <ol>
+        <ol className="ticket__steps">
           {(packet.reasoning_trace ?? []).map((step, index) => (
             <li key={index}>{stepText(step)}</li>
           ))}
@@ -157,7 +180,7 @@ export function TicketDetail({ ticket, onDecide }: Props) {
       </section>
 
       {packet.draft && (
-        <section>
+        <section className="ticket__part" style={{ "--i": 6 } as CSSProperties}>
           <h3>What FRIIS drafted</h3>
           {packet.draft.split("\n").map((line, index) => (
             <p key={index}>{line}</p>
@@ -183,27 +206,33 @@ export function TicketDetail({ ticket, onDecide }: Props) {
           )}
           <div className="decision__actions">
             <button type="submit" className="button" value="approved" disabled={saving || note.trim().length < 3}>
+              <Icon name="check" size={16} />
               Approve
             </button>
             <button
               type="submit"
-              className="button button--plain"
+              className="button button--no"
               value="rejected"
               disabled={saving || note.trim().length < 3}
             >
+              <Icon name="close" size={16} />
               Reject
             </button>
             <span className="quiet">The decision is final and recorded once.</span>
           </div>
         </form>
       ) : (
-        <section>
+        <section className="decision decision--made">
           <h3>Decision</h3>
+          {/* The stamp repeats the sentence beside it, for the eye only. */}
+          <span className={`stamp stamp--${ticket.status}`} aria-hidden="true">
+            {ticket.status === "approved" ? "Approved" : "Rejected"}
+          </span>
           <p>
             {ticket.status === "approved" ? "Approved" : "Rejected"} by {ticket.decision?.decided_by.replaceAll("_", " ")}
             {ticket.decision && <> on {new Date(ticket.decision.decided_at).toLocaleString()}</>}.
           </p>
-          <p>{ticket.decision?.note}</p>
+          <p className="decision__note">{ticket.decision?.note}</p>
         </section>
       )}
     </article>
@@ -235,9 +264,9 @@ function Turn({ text }: { text: string }) {
 function Rows({ result }: { result: NonNullable<Packet["sql_results"]>[number] }) {
   const columns = Object.keys(result.rows[0] ?? {});
   return (
-    <div className="rows">
+    <div className="ticket__rows">
       <p className="quiet">
-        {result.table}: {result.rows.length} of {result.row_count} rows
+        <span className="mono">{result.table}</span>: {result.rows.length} of {result.row_count} rows
       </p>
       <div className="rows__scroll">
         <table>

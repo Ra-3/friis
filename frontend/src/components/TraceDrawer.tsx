@@ -1,6 +1,10 @@
-import { useEffect, useState } from "react";
+"use client";
+
+import { motion } from "motion/react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 
 import type { RequestTrace, Step } from "../api/types";
+import { SPRING_SOFT } from "../ui/motion";
 import { Icon } from "./Icon";
 
 function seconds(ms: number): string {
@@ -11,13 +15,16 @@ function shown(value: unknown): string {
   return typeof value === "object" && value !== null ? JSON.stringify(value) : String(value);
 }
 
-function StepRow({ step, total }: { step: Step; total: number }) {
+function StepRow({ step, total, order }: { step: Step; total: number; order: number }) {
   const [open, setOpen] = useState(false);
   const decided = Object.entries(step.decided).filter(([, value]) => value !== null);
   const left = total > 0 ? (step.offset_ms / total) * 100 : 0;
   const width = total > 0 ? Math.max((step.duration_ms / total) * 100, 0.8) : 0;
   return (
-    <li className={`waterfall__row${step.status === "error" ? " waterfall__row--error" : ""}`}>
+    <li
+      className={`waterfall__row waterfall__row--${step.kind}${step.status === "error" ? " waterfall__row--error" : ""}`}
+      style={{ "--i": Math.min(order, 24) } as CSSProperties}
+    >
       <button
         type="button"
         className="waterfall__step"
@@ -27,7 +34,7 @@ function StepRow({ step, total }: { step: Step; total: number }) {
       >
         <span className={`waterfall__name${step.parent && step.parent !== "http" ? " waterfall__name--child" : ""}`}>
           {step.name}
-          {step.kind !== "span" && <span className="badge">{step.kind}</span>}
+          {step.kind !== "span" && <span className={`badge waterfall__kind`}>{step.kind}</span>}
           {step.error && <span className="badge badge--bad">{step.error}</span>}
         </span>
         <span className="waterfall__track" aria-hidden="true">
@@ -51,8 +58,9 @@ function StepRow({ step, total }: { step: Step; total: number }) {
 
 /**
  * One request's steps as a timeline: when each started, how long it took, and (opened)
- * what it decided. It shows no question or answer text: for that, the link opens the
- * same trace in Langfuse.
+ * what it decided. A model call is violet and everything else blue, as on the run
+ * graph. It shows no question or answer text: for that, the link opens the same trace
+ * in Langfuse.
  */
 export function TraceDrawer({
   trace,
@@ -63,17 +71,35 @@ export function TraceDrawer({
   problem: string | null;
   onClose: () => void;
 }) {
+  const shut = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  useEffect(() => {
+    // The drawer takes the focus while it is open, and gives it back when it closes.
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    shut.current?.focus();
+    return () => before?.focus();
+  }, []);
+
   return (
-    <aside className="drawer" role="dialog" aria-modal="true" aria-label="Request trace">
+    <motion.aside
+      className="drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Request trace"
+      initial={{ x: "100%", opacity: 0.6 }}
+      animate={{ x: 0, opacity: 1 }}
+      exit={{ x: "100%", opacity: 0.6 }}
+      transition={SPRING_SOFT}
+    >
       <header className="drawer__head">
         <h2>Request trace</h2>
-        <button type="button" className="icon-button" onClick={onClose} aria-label="Close the trace">
+        <button type="button" className="icon-button" ref={shut} onClick={onClose} aria-label="Close the trace">
           <Icon name="close" />
         </button>
       </header>
@@ -82,11 +108,18 @@ export function TraceDrawer({
           {problem}
         </p>
       )}
-      {!trace && !problem && <p className="quiet">Loading the trace…</p>}
+      {!trace && !problem && (
+        <div className="drawer__waiting">
+          <p className="quiet">Loading the trace…</p>
+          <span className="skeleton" />
+          <span className="skeleton skeleton--short" />
+          <span className="skeleton" />
+        </div>
+      )}
       {trace && (
         <>
           <dl className="drawer__facts">
-            <div>
+            <div className="drawer__fact--wide">
               <dt>Request ID</dt>
               <dd className="mono">{trace.request_id}</dd>
             </div>
@@ -111,7 +144,7 @@ export function TraceDrawer({
               </div>
             )}
             {trace.session && (
-              <div>
+              <div className="drawer__fact--wide">
                 <dt>Conversation</dt>
                 <dd className="mono">{trace.session}</dd>
               </div>
@@ -140,7 +173,7 @@ export function TraceDrawer({
           <h3>Steps</h3>
           <ol className="waterfall" aria-label="Steps of the request">
             {trace.steps.map((step, index) => (
-              <StepRow key={`${step.name}-${index}`} step={step} total={trace.duration_ms} />
+              <StepRow key={`${step.name}-${index}`} step={step} total={trace.duration_ms} order={index} />
             ))}
           </ol>
           <p className="quiet">
@@ -148,6 +181,6 @@ export function TraceDrawer({
           </p>
         </>
       )}
-    </aside>
+    </motion.aside>
   );
 }

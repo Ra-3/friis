@@ -27,8 +27,8 @@ FRIIS answers questions about money and hands risky decisions to people, so a su
 | Load | `scripts/load_test.py` | Errors or latency above the SLO under concurrent users | A short run in the tests; a long one nightly |
 | Mutation testing | mutmut | Weak tests: small bugs planted in the money and safety logic must be noticed | `scripts/mutation_gate.py` |
 | Security | bandit, semgrep, pip-audit, npm audit, Trivy | Insecure patterns, vulnerable dependencies, a vulnerable image | `make security`; Trivy in GitHub CI |
-| Web client | vitest, eslint, tsc | Components against the contract's own example responses | `frontend/`, `npm run check` |
-| Browser check | `scripts/ui_e2e.mjs` | A screen that fails in a real browser: any refused request or console error fails it | Run by hand on a throwaway database |
+| Web client | vitest, eslint, tsc, `next build` | Components against the contract's own example responses, without Next.js (its router and link are stood in for); the build itself is the check that every address exports | `frontend/`, `npm run check` |
+| Browser check | `scripts/ui_e2e.mjs` | A screen that fails in a real browser: any refused request or console error fails it. Also what no unit test can see: a drawer drawn in the wrong place, a screen that does not open from its own address | Run by hand on a throwaway database |
 
 ## 2. How the suite guards itself
 

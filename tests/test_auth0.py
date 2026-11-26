@@ -97,14 +97,49 @@ def test_a_token_that_is_forged_stale_or_for_someone_else_is_refused(forged, why
 
 
 @pytest.mark.parametrize(
-    "roles",
-    [None, "", "admin", [], ["billing-admin"], ["risk_manager", "cio"]],
-    ids=["no claim", "empty", "unknown role", "empty list", "no FRIIS role", "two FRIIS roles"],
+    ("roles", "why"),
+    [
+        # The Action is not deployed, not in the post-login flow, or writes another name.
+        (None, f"carries no {ROLE_CLAIM} claim, so Auth0's post-login Action did not add it"),
+        # The Action ran, and the user has no role at Auth0.
+        ("", "is empty, so no role is assigned to this user at Auth0"),
+        ([], "is empty, so no role is assigned to this user at Auth0"),
+        # A role with another name: the display name, another case, another product's.
+        ("admin", 'names "admin", and FRIIS knows portfolio_manager, risk_manager,'),
+        (["billing-admin"], 'names "billing-admin", and FRIIS knows'),
+        (["Risk Manager", "CIO"], 'names "Risk Manager" and "CIO", and FRIIS knows'),
+        # Not names at all: an Action that writes something else under the claim.
+        (7, 'names "7", and FRIIS knows'),
+        ([{"name": "cio"}], "names \"{'name': 'cio'}\", and FRIIS knows"),
+        (["risk_manager", "cio"], "has 2 FRIIS roles (cio and risk_manager), and FRIIS never"),
+    ],
+    ids=[
+        "no claim",
+        "empty",
+        "empty list",
+        "unknown role",
+        "no FRIIS role",
+        "display names",
+        "a number",
+        "objects",
+        "two FRIIS roles",
+    ],
 )
-def test_a_login_without_exactly_one_friis_role_is_not_let_in(roles):
-    """Fail closed: FRIIS never guesses a role, and never picks one of two."""
-    with pytest.raises(NoRole):
+def test_a_login_without_exactly_one_friis_role_is_not_let_in_and_is_told_why(roles, why):
+    """Fail closed: FRIIS never guesses a role, and never picks one of two. The refusal
+    names which of the four it is, because each is put right in another place at Auth0."""
+    with pytest.raises(NoRole) as refused:
         verifier().read(token(**{ROLE_CLAIM: roles}))
+    assert why in str(refused.value)
+
+
+def test_a_refusal_quotes_a_few_short_names_however_many_the_token_carries():
+    many = [f"team-{n}-" + "x" * 60 for n in range(9)]
+    with pytest.raises(NoRole) as refused:
+        verifier().read(token(**{ROLE_CLAIM: many}))
+    said = str(refused.value)
+    assert '"team-0-' + "x" * 33 + '…"' in said and "and 5 more" in said
+    assert "team-4" not in said and len(said) < 500
 
 
 def test_when_the_tenants_keys_cannot_be_read_no_token_is_trusted():
@@ -192,6 +227,10 @@ def test_a_bad_token_is_401_a_login_with_no_role_403_and_no_keys_503(client):
     assert client.get(f"{V1}/auth/me", headers=stale).status_code == 401
     no_role = client.get(f"{V1}/auth/me", headers=bearer(**{ROLE_CLAIM: None}))
     assert no_role.status_code == 403 and "no FRIIS role" in no_role.json()["detail"]
+    # The answer says what is missing: here, the claim the Action writes.
+    assert f"carries no {ROLE_CLAIM} claim" in no_role.json()["detail"]
+    two = client.get(f"{V1}/auth/me", headers=bearer(**{ROLE_CLAIM: ["cio", "risk_manager"]}))
+    assert two.status_code == 403 and "has 2 FRIIS roles" in two.json()["detail"]
     client.app.state.auth0 = verifier(TenantKeys(down=True))
     down = client.get(f"{V1}/auth/me", headers=bearer())
     assert down.status_code == 503 and "identity provider" in down.json()["detail"]

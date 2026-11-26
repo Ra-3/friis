@@ -27,7 +27,7 @@ FRIIS has to be deployed (Tracker Task 56) and presented to reviewers. Three thi
 | Vectors | In memory (Astra DB once its token exists, ADR-007) | `VectorStore` | Any store with upsert, search and delete | Re-ingest: `python -m friis.retrieval ingest` |
 | Database | Neon (PostgreSQL 18) | Plain PostgreSQL through psycopg; numbered SQL migrations | Any PostgreSQL 15 or later: AWS RDS, Azure Database for PostgreSQL, a container | `pg_dump`, then set `FRIIS_DATABASE_URL`. No Neon-only feature is used |
 | API hosting | None yet | The container image | Any host that runs a container and passes environment variables | None |
-| Web hosting | GitHub Pages | Static files | S3 with CloudFront, Azure Static Web Apps, nginx | Copy `frontend/dist/` and write `config.json` |
+| Web hosting | GitHub Pages | Static files | S3 with CloudFront, Azure Static Web Apps, nginx | Copy `frontend/out/` and write `config.json` (the build is Next.js's static export since Nov 25, ADR-014) |
 | Image registry | GitHub Container Registry | The OCI image format | Amazon ECR, Azure Container Registry | `docker tag`, `docker push` |
 | CI | GitHub Actions (GitLab CI until the move) | The Makefile | Any CI that can run `make` | A new, thin pipeline file |
 | Traces | Langfuse, once its keys exist | The tracer's sinks | Another sink; spans already go to the JSON log | A sink function |

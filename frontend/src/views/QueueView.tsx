@@ -1,3 +1,6 @@
+"use client";
+
+import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 
 import { type Api, ApiProblem, LIST_LIMIT } from "../api/client";
@@ -5,6 +8,8 @@ import type { DecisionRequest, EscalationTicket, Role } from "../api/types";
 import { Icon } from "../components/Icon";
 import { TicketDetail } from "../components/TicketDetail";
 import { REVIEWERS, ROLES } from "../roles";
+import { EASE_OUT, Presence } from "../ui/motion";
+import { useToast } from "../ui/Toasts";
 
 type Filter = "pending" | "decided" | "all";
 const FILTERS: { id: Filter; label: string }[] = [
@@ -12,20 +17,45 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "decided", label: "Decided" },
   { id: "all", label: "All" },
 ];
+const STATUS_WORDS = { pending: "Waiting", approved: "Approved", rejected: "Rejected" } as const;
 
 function questionOf(ticket: EscalationTicket): string {
   return (ticket.context as { question?: string }).question ?? ticket.ticket_id;
 }
 
+function when(at: string): string {
+  return new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
 /** The tickets waiting for a person, and one ticket's packet with the decision form. */
-export function QueueView({ api, role }: { api: Api; role: Role }) {
+export function QueueView({
+  api,
+  role,
+  openTicket = null,
+  onDecided,
+}: {
+  api: Api;
+  role: Role;
+  /** A ticket to open at once (/queue/?ticket=<id>). */
+  openTicket?: string | null;
+  /** A decision was recorded: one ticket fewer is waiting. */
+  onDecided?: () => void;
+}) {
+  const toast = useToast();
   const reviewer = REVIEWERS.has(role);
   const [tickets, setTickets] = useState<EscalationTicket[] | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(openTicket);
+  const [named, setNamed] = useState(openTicket);
   const [problem, setProblem] = useState<ApiProblem | null>(null);
   const [filter, setFilter] = useState<Filter>("pending");
   const [search, setSearch] = useState("");
   const [reload, setReload] = useState(0);
+
+  // The address named another ticket (a link from an answer).
+  if (openTicket !== named) {
+    setNamed(openTicket);
+    if (openTicket) setSelected(openTicket);
+  }
 
   useEffect(() => {
     if (!reviewer) return;
@@ -82,10 +112,12 @@ export function QueueView({ api, role }: { api: Api; role: Role }) {
   async function decide(ticket: EscalationTicket, decision: DecisionRequest) {
     const decided = await api.decide(role, ticket.ticket_id, decision);
     setTickets((current) => current?.map((t) => (t.ticket_id === decided.ticket_id ? decided : t)) ?? null);
+    toast("Decision recorded", "ok");
+    onDecided?.();
   }
 
   return (
-    <div className="view">
+    <div className="view view--wide">
       <header className="view__head">
         <div>
           <h1>Sign-off queue</h1>
@@ -103,8 +135,20 @@ export function QueueView({ api, role }: { api: Api; role: Role }) {
           <strong>{problem.title}.</strong> {problem.detail}
         </div>
       )}
-      {tickets === null && !problem && <p className="quiet">Loading the queue…</p>}
-      {tickets?.length === 0 && <p>No tickets. Nothing is waiting for a decision.</p>}
+      {tickets === null && !problem && (
+        <div className="queue__waiting" aria-busy="true">
+          <p className="quiet">Loading the queue…</p>
+          <span className="skeleton skeleton--tall" />
+          <span className="skeleton skeleton--tall" />
+          <span className="skeleton skeleton--tall" />
+        </div>
+      )}
+      {tickets?.length === 0 && (
+        <div className="empty">
+          <Icon name="check" size={28} />
+          <p>No tickets. Nothing is waiting for a decision.</p>
+        </div>
+      )}
 
       {tickets && tickets.length > 0 && (
         <div className="queue">
@@ -124,49 +168,65 @@ export function QueueView({ api, role }: { api: Api; role: Role }) {
             <label htmlFor="ticket-search" className="visually-hidden">
               Search tickets
             </label>
-            <input
-              id="ticket-search"
-              type="search"
-              placeholder="Search by question, trigger or ticket ID"
-              value={search}
-              onChange={(change) => setSearch(change.target.value)}
-            />
+            <div className="field">
+              <Icon name="search" size={16} />
+              <input
+                id="ticket-search"
+                type="search"
+                placeholder="Search by question, trigger or ticket ID"
+                value={search}
+                onChange={(change) => setSearch(change.target.value)}
+              />
+            </div>
             {shown.length === 0 && <p className="quiet">No ticket matches.</p>}
             {(tickets?.length ?? 0) >= LIST_LIMIT && (
               <p className="quiet">The newest {LIST_LIMIT} tickets are listed; older ones are not shown.</p>
             )}
             <ul className="queue__list" aria-label="Tickets">
-              {shown.map((ticket) => (
-                <li key={ticket.ticket_id}>
-                  <button
-                    type="button"
-                    className={`queue__item queue__item--${ticket.status}`}
-                    aria-current={ticket.ticket_id === selected}
-                    onClick={() => setSelected(ticket.ticket_id)}
+              <Presence initial={false}>
+                {shown.map((ticket) => (
+                  <motion.li
+                    key={ticket.ticket_id}
+                    layout
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.97 }}
+                    transition={{ duration: 0.28, ease: EASE_OUT }}
                   >
-                    <span className="queue__question">{questionOf(ticket)}</span>
-                    <span className="queue__meta">
-                      {ticket.triggers.map((trigger) => (
-                        <span key={trigger} className="trigger">
-                          {trigger}
+                    <button
+                      type="button"
+                      className={`queue__item queue__item--${ticket.status}`}
+                      aria-current={ticket.ticket_id === selected}
+                      onClick={() => setSelected(ticket.ticket_id)}
+                    >
+                      <span className="queue__question">{questionOf(ticket)}</span>
+                      <span className="queue__meta">
+                        {ticket.triggers.map((trigger) => (
+                          <span key={trigger} className="trigger">
+                            {trigger}
+                          </span>
+                        ))}
+                        <span>
+                          {STATUS_WORDS[ticket.status]}
+                          {", "}
+                          {ticket.assigned_to}
                         </span>
-                      ))}
-                      <span>
-                        {ticket.status === "pending" ? "Waiting" : ticket.status === "approved" ? "Approved" : "Rejected"}
-                        {", "}
-                        {ticket.assigned_to}
+                        <span className="queue__when">{when(ticket.created_at)}</span>
                       </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
+                    </button>
+                  </motion.li>
+                ))}
+              </Presence>
             </ul>
           </div>
           <div className="queue__detail">
             {open ? (
               <TicketDetail key={open.ticket_id} ticket={open} onDecide={(decision) => decide(open, decision)} />
             ) : (
-              <p className="quiet">Choose a ticket to read its packet.</p>
+              <div className="empty">
+                <Icon name="queue" size={28} />
+                <p>Choose a ticket to read its packet.</p>
+              </div>
             )}
           </div>
         </div>

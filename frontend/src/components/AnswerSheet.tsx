@@ -1,8 +1,12 @@
-import { useState } from "react";
+"use client";
+
+import Link from "next/link";
+import { type CSSProperties, useState } from "react";
 
 import { readAnswer, type Block } from "../answer";
 import type { QueryEvent, QueryResponse, Summary, TriggerRule } from "../api/types";
 import { ROUTE_LABELS } from "../roles";
+import { useToast } from "../ui/Toasts";
 import { Icon, type IconName } from "./Icon";
 import { Pipeline } from "./Pipeline";
 import { RunSlip } from "./RunSlip";
@@ -42,7 +46,7 @@ interface Props {
   times?: number[];
   /** Finds this request in the API's logs and traces. */
   requestId?: string | null;
-  /** Reviewers can open the request in the operations dashboard. */
+  /** Reviewers can open the request in the operations dashboard, and the ticket in the queue. */
   reviewer?: boolean;
   /** The checked answer is out and its summary is still being written. */
   pending?: boolean;
@@ -58,13 +62,19 @@ function sourceNumbers(response: QueryResponse): Map<string, number> {
   return numbers;
 }
 
-/** A table row quoted from a document reads "Column: value; Column: value": its pairs. */
+/** A table row quoted from a document reads "Column: value; Column: value": its pairs.
+    A value may hold a semicolon of its own ("Breach Action: Rebalance; risk review"):
+    a part with no column name belongs to the value before it. */
 function fields(text: string): [string, string][] | null {
-  const pairs = text.split("; ").map((pair): [string, string] | null => {
-    const at = pair.indexOf(": ");
-    return at > 0 ? [pair.slice(0, at), pair.slice(at + 2)] : null;
-  });
-  return pairs.length > 1 && pairs.every((pair) => pair !== null) ? (pairs as [string, string][]) : null;
+  const pairs: [string, string][] = [];
+  for (const part of text.split("; ")) {
+    const at = part.indexOf(": ");
+    const before = pairs.at(-1);
+    if (at > 0) pairs.push([part.slice(0, at), part.slice(at + 2)]);
+    else if (before) before[1] += `; ${part}`;
+    else return null; // it does not start with a column: it is a sentence
+  }
+  return pairs.length > 1 ? pairs : null;
 }
 
 const FIGURE = /^-?[\d,.]+%?$/;
@@ -137,21 +147,53 @@ function Rows({ block }: { block: Extract<Block, { kind: "rows" }> }) {
   );
 }
 
+/** What points at a source: where it is opened from, and which one the pointer is on,
+    so a sentence and the clause it rests on light up together. */
+interface Pointing {
+  hot: number | null;
+  onHot: (number: number | null) => void;
+  onSource: (number: number) => void;
+}
+
+/** A source's number. Under the pointer or in focus it lights the clause it stands
+    for; chosen, it opens that source in the Sources tab. */
+function Ref({ number, title, pointing }: { number: number; title?: string; pointing: Pointing }) {
+  return (
+    <button
+      type="button"
+      className={`ref${pointing.hot === number ? " ref--hot" : ""}`}
+      aria-label={`Source ${number}`}
+      title={title}
+      onClick={() => pointing.onSource(number)}
+      onPointerEnter={() => pointing.onHot(number)}
+      onPointerLeave={() => pointing.onHot(null)}
+      onFocus={() => pointing.onHot(number)}
+      onBlur={() => pointing.onHot(null)}
+    >
+      {number}
+    </button>
+  );
+}
+
 function BlockView({
   block,
   numbers,
-  onSource,
+  pointing,
 }: {
   block: Block;
   numbers: Map<string, number>;
-  onSource: (number: number) => void;
+  pointing: Pointing;
 }) {
   switch (block.kind) {
     case "clause": {
       const number = numbers.get(block.citation);
       const row = fields(block.text);
       return (
-        <figure className="clause">
+        <figure
+          className={`clause${number != null && pointing.hot === number ? " clause--hot" : ""}`}
+          onPointerEnter={() => number != null && pointing.onHot(number)}
+          onPointerLeave={() => pointing.onHot(null)}
+        >
           {row ? (
             <blockquote>
               <dl className="clause__fields">
@@ -168,16 +210,7 @@ function BlockView({
           )}
           <figcaption>
             {block.citation}, {block.title}
-            {number != null && (
-              <button
-                type="button"
-                className="clause__ref"
-                aria-label={`Source ${number}`}
-                onClick={() => onSource(number)}
-              >
-                [{number}]
-              </button>
-            )}
+            {number != null && <Ref number={number} pointing={pointing} />}
           </figcaption>
         </figure>
       );
@@ -189,36 +222,48 @@ function BlockView({
     case "gap":
       return <p className="answer__gap">{block.text}</p>;
     case "note":
-      return <p className="quiet">{block.text}</p>;
+      return <p className="answer__note">{block.text}</p>;
     case "text":
       return <p>{block.text}</p>;
   }
 }
 
+/** The dial's arc is three quarters of a circle, drawn clockwise from the lower left. */
+const SWEEP = 0.75;
+
 /** How sure FRIIS is, against the line below which a person decides instead. */
 function Confidence({ value }: { value: number }) {
   const below = value < CONFIDENCE_FLOOR;
+  // Where the floor's tick sits on the arc, as a point on the circle.
+  const angle = (135 + 360 * SWEEP * CONFIDENCE_FLOOR) * (Math.PI / 180);
+  const tick = (radius: number) => `${32 + radius * Math.cos(angle)} ${32 + radius * Math.sin(angle)}`;
   return (
-    <div className="meter" title={`A person decides below ${CONFIDENCE_FLOOR.toFixed(2)}`}>
-      <span className="meter__label">Confidence</span>
-      <div
-        className={`meter__track${below ? " meter__track--below" : ""}`}
+    <div className={`dial${below ? " dial--below" : ""}`} title={`A person decides below ${CONFIDENCE_FLOOR.toFixed(2)}`}>
+      <svg
+        viewBox="0 0 64 64"
+        width="64"
+        height="64"
         role="meter"
         aria-label="Confidence"
         aria-valuemin={0}
         aria-valuemax={1}
         aria-valuenow={value}
       >
-        <span className="meter__fill" style={{ width: `${Math.round(value * 100)}%` }} />
-        <span className="meter__floor" style={{ left: `${CONFIDENCE_FLOOR * 100}%` }} />
-      </div>
-      <span className="meter__value">{value.toFixed(2)}</span>
+        <circle className="dial__track" cx="32" cy="32" r="26" pathLength="100" strokeDasharray={`${SWEEP * 100} 100`} />
+        <circle
+          className="dial__fill"
+          cx="32"
+          cy="32"
+          r="26"
+          pathLength="100"
+          strokeDasharray={`${Math.max(value, 0.01) * SWEEP * 100} 100`}
+        />
+        <path className="dial__floor" d={`M${tick(21)} L${tick(31)}`} />
+      </svg>
+      <span className="dial__value">{value.toFixed(2)}</span>
+      <span className="dial__label">Confidence</span>
     </div>
   );
-}
-
-function copy(text: string) {
-  void navigator.clipboard?.writeText(text);
 }
 
 /**
@@ -231,34 +276,25 @@ function SummaryBlock({
   pending,
   dropped,
   numbers,
-  onSource,
+  pointing,
 }: {
   summary: Summary | null | undefined;
   pending: boolean;
   dropped: boolean;
   numbers: Map<string, number>;
-  onSource: (number: number) => void;
+  pointing: Pointing;
 }) {
   if (summary) {
     return (
       <section className="summary" aria-label="Summary">
         <p className="summary__text">
           {summary.sentences.map((sentence, index) => (
-            <span key={index}>
+            <span key={index} className="summary__sentence" style={{ "--i": index } as CSSProperties}>
               {sentence.text}
               {sentence.sources.map((source) => {
                 const number = numbers.get(source);
                 return number != null ? (
-                  <button
-                    key={source}
-                    type="button"
-                    className="clause__ref"
-                    aria-label={`Source ${number}`}
-                    title={source}
-                    onClick={() => onSource(number)}
-                  >
-                    [{number}]
-                  </button>
+                  <Ref key={source} number={number} title={source} pointing={pointing} />
                 ) : (
                   <span key={source} className="summary__data" title={source}>
                     data
@@ -269,6 +305,7 @@ function SummaryBlock({
           ))}
         </p>
         <p className="summary__by">
+          <Icon name="spark" size={14} />
           Summary written by GPT-5 Mini from the evidence below, and checked against it.
         </p>
       </section>
@@ -277,9 +314,12 @@ function SummaryBlock({
   if (pending) {
     return (
       <section className="summary summary--pending" aria-label="Summary" aria-busy="true">
-        <span className="summary__line" />
-        <span className="summary__line summary__line--short" />
-        <p className="summary__by">The evidence is checked. A summary of it is being written…</p>
+        <span className="skeleton" />
+        <span className="skeleton skeleton--short" />
+        <p className="summary__by">
+          <Icon name="spark" size={14} />
+          The evidence is checked. A summary of it is being written…
+        </p>
       </section>
     );
   }
@@ -305,6 +345,7 @@ export function AnswerSheet({
   reviewer = false,
   pending = false,
 }: Props) {
+  const toast = useToast();
   const state = stateOf(response);
   const { escalation } = response;
   const citations = response.citations ?? [];
@@ -312,7 +353,8 @@ export function AnswerSheet({
   const meaning = new Map(triggers.map((rule) => [rule.id, rule.when]));
   const numbers = sourceNumbers(response);
   const [tab, setTab] = useState<TabId>("answer");
-  const [lit, setLit] = useState<number | null>(null);
+  const [lit, setLit] = useState<number | null>(null); // the source last opened
+  const [hot, setHot] = useState<number | null>(null); // the source under the pointer
   const routed = events.find((event) => event.type === "routed");
   const below = response.confidence < CONFIDENCE_FLOOR;
   const dropped = events.some((event) => event.type === "critiqued" && event.verdict === "dropped");
@@ -322,71 +364,90 @@ export function AnswerSheet({
     { id: "sources", label: "Sources", count: numbers.size + provenance.length },
     { id: "trace", label: "Trace" },
   ];
+  const pointing: Pointing = {
+    hot,
+    onHot: setHot,
+    onSource: (number) => {
+      setLit(number);
+      setTab("sources");
+    },
+  };
 
-  function showSource(number: number) {
-    setLit(number);
-    setTab("sources");
+  function copy(text: string) {
+    void navigator.clipboard?.writeText(text);
+    toast("Request ID copied", "ok");
   }
 
   return (
-    <article className={`card card--${state}`} aria-label={`Answer: ${STATE_TITLES[state]}`}>
-      <header className="card__head">
-        <span className={`pill pill--${state}`}>
-          <Icon name={STATE_ICONS[state]} size={15} />
-          {STATE_TITLES[state]}
-        </span>
-        {state !== "refused" && <span className="chip">{ROUTE_LABELS[response.route]}</span>}
-        {routed?.type === "routed" && (
-          <span className="chip chip--quiet">{DECIDED_BY[routed.decided_by] ?? routed.decided_by}</span>
-        )}
-        {response.risk_level && (
-          <span className={`chip risk risk--${response.risk_level}`}>Risk: {response.risk_level}</span>
-        )}
+    <article className={`answer answer--${state}`} aria-label={`Answer: ${STATE_TITLES[state]}`}>
+      <header className="answer__head">
+        <div className="answer__marks">
+          <span className={`verdict verdict--${state}`}>
+            <Icon name={STATE_ICONS[state]} size={15} />
+            {STATE_TITLES[state]}
+          </span>
+          {state !== "refused" && <span className="chip">{ROUTE_LABELS[response.route]}</span>}
+          {routed?.type === "routed" && (
+            <span className={`chip ${routed.decided_by === "model" ? "chip--model" : "chip--code"}`}>
+              {DECIDED_BY[routed.decided_by] ?? routed.decided_by}
+            </span>
+          )}
+          {response.risk_level && (
+            <span className={`chip risk risk--${response.risk_level}`}>Risk: {response.risk_level}</span>
+          )}
+        </div>
         {/* A refusal is a rule's decision before any agent runs: there is nothing to be sure of. */}
         {state !== "refused" && <Confidence value={response.confidence} />}
+        <p className="answer__detail">
+          {state === "answered" && "Every claim cites its source. FRIIS advises; it approves nothing."}
+          {state === "refused" && "FRIIS did not act on this request, and no ticket was opened."}
+          {state === "person" && (
+            <>
+              {escalation.assigned_to ?? "A reviewer"} decides.
+              {escalation.ticket_id && (
+                <>
+                  {" "}
+                  Ticket <span className="mono">{escalation.ticket_id}</span>
+                </>
+              )}
+            </>
+          )}{" "}
+          {state !== "refused" && (
+            <span className="quiet">
+              {below
+                ? `Confidence is below ${CONFIDENCE_FLOOR.toFixed(2)}: a person decides.`
+                : `Confidence is at or above ${CONFIDENCE_FLOOR.toFixed(2)}, the line for an answer.`}
+            </span>
+          )}
+          {state === "person" && reviewer && escalation.ticket_id && (
+            <Link className="answer__ticket" href={`/queue/?ticket=${encodeURIComponent(escalation.ticket_id)}`}>
+              Open it in the queue
+              <Icon name="arrow" size={14} />
+            </Link>
+          )}
+        </p>
       </header>
-
-      <p className="card__detail">
-        {state === "answered" && "Every claim cites its source. FRIIS advises; it approves nothing."}
-        {state === "refused" && "FRIIS did not act on this request, and no ticket was opened."}
-        {state === "person" && (
-          <>
-            {escalation.assigned_to ?? "A reviewer"} decides.
-            {escalation.ticket_id && (
-              <>
-                {" "}
-                Ticket <span className="mono">{escalation.ticket_id}</span>
-              </>
-            )}
-          </>
-        )}{" "}
-        {state !== "refused" && (
-          <span className="quiet">
-            {below
-              ? `Confidence is below ${CONFIDENCE_FLOOR.toFixed(2)}: a person decides.`
-              : `Confidence is at or above ${CONFIDENCE_FLOOR.toFixed(2)}, the line for an answer.`}
-          </span>
-        )}
-      </p>
 
       {events.length > 0 && <Pipeline events={events} running={pending} times={times} />}
 
       <Tabs tabs={tabs} active={tab} onChange={setTab} label={`Answer to: ${question}`}>
         {tab === "answer" && (
-          <div className="answer">
+          <div className="evidence">
             <SummaryBlock
               summary={response.summary}
               pending={pending}
               dropped={dropped}
               numbers={numbers}
-              onSource={showSource}
+              pointing={pointing}
             />
-            {(response.summary || pending) && <h3 className="answer__evidence">Evidence</h3>}
+            {(response.summary || pending) && <h3 className="evidence__title">Evidence</h3>}
             {readAnswer(response.answer).map((block, index) => (
-              <BlockView key={index} block={block} numbers={numbers} onSource={showSource} />
+              <div key={index} className="evidence__block rise" style={{ "--i": Math.min(index, 8) } as CSSProperties}>
+                <BlockView block={block} numbers={numbers} pointing={pointing} />
+              </div>
             ))}
             {state === "person" && (escalation.triggers ?? []).length > 0 && (
-              <div className="answer__why">
+              <div className="why">
                 <h3>Why it went to a person</h3>
                 <ul>
                   {(escalation.triggers ?? []).map((id) => (
@@ -413,6 +474,10 @@ export function AnswerSheet({
                   )?.page;
                   return (
                     <li key={citation} className={lit === number ? "sources__lit" : undefined}>
+                      <span className="sources__number" aria-hidden="true">
+                        {number}
+                      </span>
+                      <Icon name="doc" size={16} />
                       <strong>{citation}</strong>
                       <span className="quiet"> Policy document{page != null && `, page ${page}`}</span>
                     </li>
@@ -420,6 +485,10 @@ export function AnswerSheet({
                 })}
                 {provenance.map((source, index) => (
                   <li key={`${source.table}-${index}`}>
+                    <span className="sources__number" aria-hidden="true">
+                      {numbers.size + index + 1}
+                    </span>
+                    <Icon name="database" size={16} />
                     <strong>{source.table}</strong>
                     <span className="quiet"> Database table, read by {source.tool}</span>
                   </li>
@@ -433,7 +502,7 @@ export function AnswerSheet({
         {tab === "trace" && (
           <section className="trace" aria-label="Trace">
             {events.length > 0 ? (
-              <RunSlip events={events} running={pending} />
+              <RunSlip events={events} running={pending} times={times} />
             ) : (
               <p className="quiet">The steps of this run were not recorded.</p>
             )}
@@ -445,15 +514,15 @@ export function AnswerSheet({
                   <span>Copy</span>
                 </button>
                 {reviewer && (
-                  <a className="icon-button" href={`#/operations?request=${encodeURIComponent(requestId)}`}>
+                  <Link className="icon-button" href={`/operations/?request=${encodeURIComponent(requestId)}`}>
                     <Icon name="operations" size={15} />
                     <span>Open in Operations</span>
-                  </a>
+                  </Link>
                 )}
               </p>
             )}
             <p className="quiet">
-              The request ID finds this run in the service's log and, when connected, in Langfuse.
+              The request ID finds this run in the service&apos;s log and, when connected, in Langfuse.
             </p>
           </section>
         )}

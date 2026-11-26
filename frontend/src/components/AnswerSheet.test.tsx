@@ -135,6 +135,19 @@ describe("AnswerSheet, evidence set as it is read", () => {
     expect(screen.getByRole("cell", { name: "Nvidia" })).not.toHaveClass("figure");
   });
 
+  it("keeps a value's own semicolons with the value", () => {
+    const response = {
+      ...base,
+      answer:
+        "FRIIS-DOC-005 §4 (Drawdown Analysis & Recovery Policy): Portfolio Type: Medium Risk; Breach Action: Rebalance; risk review; committee notified; Review Authority: Risk Manager + PM",
+      citations: [{ doc: "FRIIS-DOC-005", section: "4", page: 2 }],
+    };
+    render(<AnswerSheet question={QUESTION} response={response} />);
+    expect(screen.getByText("Breach Action").tagName).toBe("DT");
+    expect(screen.getByText("Rebalance; risk review; committee notified").tagName).toBe("DD");
+    expect(screen.getByText("Risk Manager + PM").tagName).toBe("DD");
+  });
+
   it("warns when confidence is below the line for an answer", () => {
     render(<AnswerSheet question={QUESTION} response={{ ...base, confidence: 0.5 }} />);
     expect(screen.getByText(/below 0\.70: a person decides\./)).toBeInTheDocument();
@@ -248,7 +261,7 @@ describe("AnswerSheet, the run behind the answer", () => {
     expect(writeText).toHaveBeenCalledWith("req-9");
     expect(screen.getByRole("link", { name: "Open in Operations" })).toHaveAttribute(
       "href",
-      "#/operations?request=req-9",
+      "/operations/?request=req-9",
     );
   });
 

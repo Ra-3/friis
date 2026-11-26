@@ -100,7 +100,7 @@ frontend:
     - npm ci --cache .npm --prefer-offline
     - npm run check
   artifacts:
-    paths: [frontend/dist/]
+    paths: [frontend/out/]
     expire_in: 1 week
 
 # Static analysis of our code, and known vulnerabilities in every dependency.

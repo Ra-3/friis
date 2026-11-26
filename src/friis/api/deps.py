@@ -115,11 +115,10 @@ def get_caller(
         raise HTTPException(
             401, "The token is invalid or has expired: log in again.", headers=LOG_IN
         ) from None
-    except NoRole:
-        # Logged in, and not allowed in: an administrator gives the role at Auth0.
-        raise HTTPException(
-            403, "This login has no FRIIS role. Ask an administrator to assign exactly one."
-        ) from None
+    except NoRole as refused:
+        # Logged in, and not allowed in: an administrator gives the role at Auth0. The
+        # refusal says what the token carried (no claim, no role, another name, two).
+        raise HTTPException(403, str(refused)) from None
     except AuthUnavailable:
         raise HTTPException(
             503, "Login cannot be checked right now (the identity provider did not answer)."

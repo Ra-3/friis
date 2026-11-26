@@ -457,6 +457,19 @@ def request_facts(question: str, e: Entities) -> dict[str, Any]:
     return facts
 
 
+# The prompts this graph calls, and when. The Admin page shows it beside each pinned
+# prompt (admin_view.py). `a6_compliance_check` is written and pinned, and is not here:
+# A6 runs as code. tests/test_prompts.py holds this table to the calls below.
+PROMPTS_CALLED: dict[str, str] = {
+    "a2_intent_classifier": "On every question an agent sees",
+    "a3_query_rewriter": "Once, when a search of the documents is weak",
+    "a4_template_selector": "When no rule picks a query for the question",
+    "a1_answer_summary": "For a released answer from the documents (answer_writer: hybrid)",
+    "a8_answer_verifier": "To check that summary, after code has (summary_critic: model)",
+    "a1_answer_writer": "Only with answer_writer: model, for experiments",
+}
+
+
 def _langgraph_ids() -> dict[str, Any]:
     """What LangGraph says about the node that is running: its name, and the number of
     the super-step it runs in. Nothing when a node is called on its own, outside a run

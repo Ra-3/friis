@@ -7,6 +7,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type {
+  Configuration,
+  DataOverview,
   EscalationTicket,
   LogLine,
   OpsSummary,
@@ -49,6 +51,12 @@ export const opsTrace = () =>
   example<RequestTrace>("/api/v1/ops/requests/{request_id}", "get", "policyQuestion");
 /** One warning in the log, with the request it belongs to. */
 export const opsLogs = () => example<LogLine[]>("/api/v1/ops/logs", "get", "oneWarning");
+
+/** How FRIIS is configured: three of its agents, prompts, tools and operations. */
+export const adminConfiguration = () =>
+  example<Configuration>("/api/v1/admin/configuration", "get", "asDeployed");
+/** What the database holds after two tickets: the corpus, the reference data, the counts. */
+export const adminData = () => example<DataOverview>("/api/v1/admin/data", "get", "afterTwoTickets");
 
 /** A server-sent-event response body, split into the given chunks. */
 export function eventStream(chunks: string[]): Response {

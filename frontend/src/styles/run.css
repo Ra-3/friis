@@ -1,0 +1,463 @@
+/* The run graph: a question's path through FRIIS, and the routing slip beside it.
+   The three sizes below are also in components/Pipeline.tsx, which draws the wires. */
+
+.run {
+  --node-h: 58px;
+  --pair-gap: 10px;
+  --wire: 34px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.run__title {
+  margin-bottom: 8px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.run__row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  column-gap: var(--wire);
+}
+
+.run__row--tall {
+  margin-bottom: 22px; /* room for "at the same time" under a pair */
+}
+
+.run__stage {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: var(--pair-gap);
+  height: var(--node-h);
+}
+
+.run__row--tall .run__stage {
+  height: calc(var(--node-h) * 2 + var(--pair-gap));
+}
+
+/* ---- A step ------------------------------------------------------------------------ */
+
+.run__node {
+  --by: var(--code);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  height: var(--node-h);
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--surface);
+  cursor: default;
+  transition:
+    border-color 0.35s,
+    background 0.35s,
+    box-shadow 0.35s,
+    opacity 0.35s,
+    transform 0.35s var(--ease);
+}
+
+.run__node:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px -14px var(--shadow-deep);
+}
+
+.run__node--model {
+  --by: var(--model);
+}
+
+.run__node--warn {
+  --by: var(--warn);
+}
+
+.run__node--bad {
+  --by: var(--bad);
+}
+
+.run__ring {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--line-strong);
+  border-radius: 50%;
+  color: var(--surface);
+  transition:
+    background 0.35s,
+    border-color 0.35s;
+}
+
+.run__text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.run__name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run__id {
+  margin-right: 1px;
+  color: var(--ink-3);
+  font: 500 11px/1 var(--font-mono);
+}
+
+.run__note {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A spark at the corner of the steps that ask the language model. */
+.run__asks {
+  position: absolute;
+  top: -7px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--model-soft);
+  box-shadow: 0 0 0 2px var(--surface);
+  color: var(--model);
+}
+
+.run__node--done,
+.run__node--stopped {
+  border-color: color-mix(in oklab, var(--by) 42%, var(--line));
+  background: color-mix(in oklab, var(--by) 7%, var(--surface));
+}
+
+.run__node--done .run__ring,
+.run__node--stopped .run__ring {
+  border-color: var(--by);
+  background: var(--by);
+}
+
+.run__node--done .run__ring .icon,
+.run__node--stopped .run__ring .icon {
+  animation: pop 0.4s var(--ease) backwards;
+}
+
+.run__node--done .run__id,
+.run__node--stopped .run__id {
+  color: var(--by);
+}
+
+.run__node--skipped {
+  border-style: dashed;
+  background: none;
+  opacity: 0.55;
+}
+
+.run__node--skipped .run__ring {
+  border-style: dashed;
+  color: var(--ink-3);
+}
+
+/* At work: the edge of the step turns, in FRIIS's two colours. */
+@property --turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.run__node--active {
+  border-color: transparent;
+  box-shadow:
+    0 0 0 4px color-mix(in oklab, var(--code) 12%, transparent),
+    0 12px 28px -14px var(--glow);
+}
+
+.run__node--active::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--turn), var(--cta-a), var(--cta-b), transparent 62%, var(--cta-a));
+  /* Only the edge shows: the inside of the box is cut out of the gradient. */
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: turn 1.5s linear infinite;
+  pointer-events: none;
+}
+
+.run__node--active .run__ring {
+  border-color: var(--line);
+  border-top-color: var(--code);
+  border-right-color: var(--model);
+  animation: spin 0.8s linear infinite;
+}
+
+.run__node--active .run__note {
+  color: var(--code);
+}
+
+@keyframes turn {
+  to {
+    --turn: 360deg;
+  }
+}
+
+/* ---- The wires between stages -------------------------------------------------------- */
+
+.run__wires {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.run__wire {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  transition: stroke 0.35s;
+}
+
+.run__wire--done,
+.run__wire--stopped {
+  stroke: color-mix(in oklab, var(--code) 58%, var(--line-strong));
+}
+
+.run__wire--active {
+  stroke: var(--code);
+  stroke-dasharray: 4 5;
+  animation: flow 0.5s linear infinite;
+}
+
+.run__wire--skipped {
+  stroke-dasharray: 1.5 5;
+  opacity: 0.6;
+}
+
+.run__hub {
+  fill: var(--line-strong);
+}
+
+@keyframes flow {
+  to {
+    stroke-dashoffset: -9;
+  }
+}
+
+/* Two specialists that ran at the same time: said under their column. */
+.run__together {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  left: 0;
+  color: var(--model);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
+  animation: fade 0.4s var(--ease) backwards;
+}
+
+/* ---- Before any question: a light walks the path -------------------------------------- */
+
+.run--idle .run__node {
+  animation: glint 7.5s var(--ease) infinite;
+  animation-delay: calc(var(--i, 0) * 0.55s);
+}
+
+.run--idle .run__wire {
+  stroke-dasharray: 4 5;
+  opacity: 0.7;
+  animation: flow 1.1s linear infinite;
+}
+
+@keyframes glint {
+  0%,
+  13%,
+  100% {
+    border-color: var(--line);
+    box-shadow: none;
+  }
+
+  5% {
+    border-color: var(--code);
+    box-shadow:
+      0 0 0 4px color-mix(in oklab, var(--code) 14%, transparent),
+      0 12px 26px -14px var(--glow);
+  }
+}
+
+/* ---- What a step says under the pointer ------------------------------------------------ */
+
+.run__tip {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  z-index: 6;
+  display: grid;
+  gap: 4px;
+  width: max-content;
+  max-width: 260px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-2);
+  background: var(--surface);
+  box-shadow: 0 18px 40px -18px var(--shadow-deep);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: normal;
+  translate: -50% 0;
+  pointer-events: none;
+  animation: tip 0.18s var(--ease) backwards;
+}
+
+.run__tip-what {
+  color: var(--ink);
+}
+
+.run__tip-asks {
+  color: var(--model);
+}
+
+@keyframes tip {
+  from {
+    opacity: 0;
+    translate: -50% 6px;
+  }
+}
+
+/* ---- What the colours mean ------------------------------------------------------------ */
+
+.run__key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.run__key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.run__key-code::before,
+.run__key-model::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--code);
+}
+
+.run__key-model::before {
+  background: var(--model);
+}
+
+.run__key-asks .icon {
+  color: var(--model);
+}
+
+.run--idle .run__key-code,
+.run--idle .run__key-model {
+  display: none;
+}
+
+/* On a narrow screen the graph keeps its shape and scrolls sideways. */
+@media (max-width: 760px) {
+  .run__row {
+    grid-template-columns: repeat(5, 148px);
+    padding: 12px 4px 4px;
+    overflow-x: auto;
+  }
+
+  .run__row--tall {
+    margin-bottom: 0;
+    padding-bottom: 26px;
+  }
+}
+
+/* ---- The routing slip ------------------------------------------------------------------ */
+
+.slip {
+  display: grid;
+}
+
+.slip__step {
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  animation: rise 0.32s var(--ease) backwards;
+}
+
+.slip__step:last-child {
+  border-bottom: 0;
+}
+
+.slip__actor {
+  justify-self: start;
+  padding: 2px 7px;
+  border-radius: var(--r-1);
+  background: var(--code-soft);
+  color: var(--code);
+  font: 500 11.5px/1.5 var(--font-mono);
+}
+
+.slip__step--model .slip__actor {
+  background: var(--model-soft);
+  color: var(--model);
+}
+
+.slip__step--escalated .slip__actor {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.slip__step--failed .slip__actor {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+.slip__at {
+  color: var(--ink-3);
+  font: 400 12px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.slip__step--waiting .slip__actor {
+  background: none;
+  color: var(--ink-3);
+  animation: blink 1.1s ease-in-out infinite;
+}
+
+.slip__step--waiting .slip__what {
+  color: var(--ink-3);
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}

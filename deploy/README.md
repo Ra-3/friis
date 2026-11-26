@@ -10,7 +10,7 @@ One container image for the API, static files for the web client ([ADR-009](../d
 | --- | --- | --- |
 | API | The image built by the [Dockerfile](../Dockerfile): FastAPI, the agent graph, one worker | A container service: AWS App Runner, Azure Container Apps |
 | Release job | The same image, running `python -m friis.db migrate` | Run once per release, before the new version takes traffic |
-| Web client | `frontend/dist/`, static files | GitHub Pages ([pages.yml](../.github/workflows/pages.yml)), or the nginx image in [frontend/Dockerfile](../frontend/Dockerfile) |
+| Web client | `frontend/out/`, static files (Next.js's static export, [ADR-014](../docs/adr/ADR-014-nextjs-static-export.md)) | GitHub Pages ([pages.yml](../.github/workflows/pages.yml)), or the nginx image in [frontend/Dockerfile](../frontend/Dockerfile) |
 | Database | PostgreSQL | Neon today; any PostgreSQL 15 or later |
 | Model and embeddings | gpt-5-mini, text-embedding-3-small | The owner's Azure OpenAI resource, in East US 2 |
 
@@ -47,10 +47,28 @@ Leave `FRIIS_FALLBACK_DATABASE_URL` unset in the cloud: there is no local Postgr
 
 ## Login with Auth0
 
-The user logs in on Auth0's page; FRIIS never sees a password and stores no account. The web client receives an access token for FRIIS's API, and the API checks it on every request against the tenant's public keys (`src/friis/auth/auth0.py`). Set this up once per tenant, in the Auth0 dashboard:
+The user logs in on Auth0's page; FRIIS never sees a password and stores no account. The web client receives an access token for FRIIS's API, and the API checks it on every request against the tenant's public keys (`src/friis/auth/auth0.py`).
 
-1. **Applications → APIs → Create API.** Name it FRIIS; the **Identifier** is the audience, for example `https://friis-api`. Keep RS256.
-2. **Applications → Applications → Create Application → Single Page Web Application.** Under Settings, add the web client's address (for local work `http://localhost:5173`) to **Allowed Callback URLs**, **Allowed Logout URLs** and **Allowed Web Origins**. Its **Client ID** is `FRIIS_AUTH0_CLIENT_ID`; the **Domain** is `FRIIS_AUTH0_DOMAIN`.
+**No secret is involved, anywhere.** The web client is static files in a browser, where nothing can be kept secret, so it logs in with PKCE: a one-time code the browser makes for each login. The API needs none either: it checks a token with Auth0's public keys. Auth0's quickstart for Next.js lists `AUTH0_CLIENT_SECRET`, `AUTH0_SECRET` and `APP_BASE_URL`; those are for a Next.js server that keeps a session, which FRIIS does not run ([ADR-014](../docs/adr/ADR-014-nextjs-static-export.md)). FRIIS reads none of them, and the client secret should not be copied anywhere.
+
+**Check the tenant before switching login on.** In any auth mode, with the three `FRIIS_AUTH0_*` values set:
+
+```bash
+uv run python -m friis.auth check-auth0                                    # the origins in FRIIS_CORS_ORIGINS
+uv run python -m friis.auth check-auth0 --web http://localhost:5173 \
+    --web http://localhost:8080 --web https://<the live address>           # every address it is served at
+```
+
+It asks the tenant what a browser would ask, with no login and no secret, and names the dashboard field to change for each thing that is not ready (`src/friis/auth/tenant_check.py`). It sends one made-up code, which Auth0 must refuse: how it refuses says whether the application can log in from a browser.
+
+Set this up once per tenant, in the Auth0 dashboard:
+
+1. **Applications → APIs → Create API.** Name it FRIIS. The **Identifier** is the audience, `https://friis-api` (`FRIIS_AUTH0_AUDIENCE`): a name, not an address anything calls, and it cannot be changed later. Keep RS256.
+2. **Applications → Applications → the application → Settings.**
+   - **Application Type: Single Page Application.** An application made from a "Regular Web Application" quickstart asks for its client secret, which a browser cannot hold. Change the type and save; the Client ID stays the same.
+   - **Allowed Callback URLs** and **Allowed Logout URLs:** the web client's root with its final slash, for every address it is served at: `http://localhost:5173/` (`./start.sh`), `http://localhost:8080/` (Docker Compose), `https://<the live address>/`. Auth0 compares a callback address letter for letter. The quickstart's `/auth/callback` is not used.
+   - **Allowed Web Origins:** the same addresses without the final slash. Without it a reload loses the login.
+   - Its **Client ID** is `FRIIS_AUTH0_CLIENT_ID`; the **Domain** is `FRIIS_AUTH0_DOMAIN`.
 3. **User Management → Roles.** Create four roles named exactly `portfolio_manager`, `risk_manager`, `compliance_officer` and `cio`, and give each user exactly one. A login with no FRIIS role, or with two, is refused (403): FRIIS never picks a role.
 4. **Actions → Library → Create Action** on the **Login / Post Login** trigger, then add it to the Login flow. It copies the user's role into the access token:
 
@@ -64,9 +82,26 @@ The user logs in on Auth0's page; FRIIS never sees a password and stores no acco
    ```
 
    The claim's name is `FRIIS_AUTH0_ROLE_CLAIM`; Auth0 requires a namespaced name like this one.
-5. Set `FRIIS_AUTH_MODE=auth0` and the three values on the API, and add the web client's origin to `FRIIS_CORS_ORIGINS`. The web client needs no setting of its own: it asks the API (`GET /api/v1/auth/config`).
+5. Run the check. When it passes, set `FRIIS_AUTH_MODE=auth0` on the API and restart it. The web client needs no setting of its own: it asks the API (`GET /api/v1/auth/config`).
 
-Check it: `GET /api/v1/auth/config` names the tenant; without a token `GET /api/v1/auth/me` answers 401; after logging in through the web client it answers the user's role. Auth0's signing keys are the one thing the API keeps in memory (ten minutes): they are public, and a token is still verified on every request.
+Check a login: `GET /api/v1/auth/config` names the tenant; without a token `GET /api/v1/auth/me` answers 401; after logging in through the web client it answers the user's role, or 403 if steps 3 and 4 are not done. Auth0's signing keys are the one thing the API keeps in memory (ten minutes): they are public, and a token is still verified on every request.
+
+A 403 means Auth0 accepted the login and the API verified its token: only the role is missing. The login screen shows the API's answer, which says what the token carried (`Auth0Verifier._role`):
+
+| The login screen says | What to change at Auth0 |
+| --- | --- |
+| its token carries no `https://friis.example/role` claim | Step 4: the Action is not deployed, is not in the post-login trigger, or writes another claim name than `FRIIS_AUTH0_ROLE_CLAIM` |
+| the role claim in its token is empty | Step 3: the user has no role. User Management → Users → the user → Roles → Assign Roles |
+| its token names "Risk Manager" | Step 3: the role's name is not one of FRIIS's four. Rename it: lower case, with the underscore |
+| This login has 2 FRIIS roles | Step 3: remove all but one from the user |
+
+Then choose "Log in again" on the login screen: Auth0 writes the role into a token when it issues one, so the token already in the page does not change.
+
+**When the site moves** (to Docker, then to a public address), nothing in FRIIS is rebuilt and no setting names the site's address: the page asks Auth0 to return to wherever it is served from. Add the new address to the three lists in step 2 and to `FRIIS_CORS_ORIGINS` on the API, and run the check with `--web`.
+
+**A public address must be HTTPS.** A browser offers the cryptography PKCE needs only over HTTPS or on `localhost`, so a page at `http://<a server's IP>:8080` cannot log in, and says so. Put the web client and the API behind TLS (a cloud container service does it; on one's own server, a reverse proxy with a certificate).
+
+**What a user will notice.** The token is held in memory only, so after a reload the page asks Auth0, unseen, whether the user is still logged in. Where the browser keeps Auth0's cookie from that question (Safari, private windows), the login screen returns, and one click logs back in without a password while the Auth0 session lasts. An access token lasts as long as the API's "Token Expiration For Browser Flows" at Auth0. On `localhost`, Auth0 asks each user to consent once.
 
 ## Every release, on any host
 
@@ -141,13 +176,15 @@ az containerapp create --name friis-api --resource-group friis --environment fri
 
 ## The web client
 
-GitHub Pages publishes `frontend/dist/` on every push to `main` that touches the client or the contract.
+GitHub Pages publishes `frontend/out/` on every push to `main` that touches the client or the contract. The workflow builds the client for the path Pages serves it under (`FRIIS_BASE_PATH`, taken from GitHub's own answer), so its links and scripts work at `https://<user>.github.io/<repository>/`.
 
 1. In the GitHub repository: Settings, Pages, Source: **GitHub Actions**.
 2. Settings, Secrets and variables, Actions, Variables: add `FRIIS_API_URL` with the API's HTTPS address. The workflow writes it into `config.json`.
 3. On the API, set `FRIIS_CORS_ORIGINS` to the Pages origin, `https://<user>.github.io`.
 
 The page must be served over HTTPS to call an HTTPS API, which Pages does. A page on Pages cannot call an API on `http://localhost`, so set the variable before sharing the link.
+
+Any other static host works the same way: copy `frontend/out/`, and write `config.json` at its root. Every screen is a folder with its own `index.html`, so the host needs no rewrite rule; send unknown addresses to `404.html`. The nginx image ([frontend/Dockerfile](../frontend/Dockerfile)) does both. That image and the Pages workflow were updated for the Next.js build on Nov 25 and have not been run yet: Docker was not running on the laptop, and nothing is deployed.
 
 ## Automating a release
 

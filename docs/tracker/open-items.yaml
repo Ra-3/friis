@@ -103,9 +103,9 @@ items:
   - id: A9
     kind: Action
     status: Open
-    item: Create the Auth0 tenant and run one real login
-    unblocks: "Login with Auth0 in the running app (Task 43). The code is built and tested against a stand-in tenant; no real Auth0 login has been made"
-    how: "Follow deploy/README.md, 'Login with Auth0': an API (audience), a single-page application (client ID, callback URLs), four roles, one Action that writes the role claim. Then set FRIIS_AUTH_MODE=auth0 and FRIIS_AUTH0_DOMAIN, _AUDIENCE, _CLIENT_ID in .env, and log in through the web client"
+    item: Give the Auth0 user a FRIIS role and run one login that gets in
+    unblocks: "Login with Auth0 in the running app (Task 43). The first real login (Nov 26) reached the API, which verified the token and refused it: no FRIIS role. No login has got a user in yet"
+    how: "Nov 26: the tenant passes `uv run python -m friis.auth check-auth0` for http://localhost:5173 (a Single Page Application, the callback and logout address, the API https://friis-api). Left in the Auth0 dashboard (deploy/README.md, 'Login with Auth0', steps 3 and 4): create the roles portfolio_manager, risk_manager, compliance_officer and cio, assign exactly one to the user, and create, deploy and add to the post-login trigger the Action that writes the role claim. Add http://localhost:5173 to Allowed Web Origins (not readable from outside), and http://localhost:8080/ to the three lists before Docker. Then 'Log in again': a refusal now says what the token lacks (F71). No client secret is needed"
     task: "43"
   - id: A11
     kind: Action

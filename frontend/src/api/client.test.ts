@@ -240,6 +240,22 @@ describe("the operations dashboard's calls", () => {
     expect(new Headers(calls[3]![1].headers).get("X-FRIIS-Role")).toBe("cio");
   });
 
+  it("reads the Admin page's two views as the caller's role, and the policy numbers as anyone", async () => {
+    const fetcher = vi.fn(async () => json({}));
+    const api = createApi("http://friis.test", fetcher);
+    await api.adminConfiguration("compliance_officer");
+    await api.adminData("cio");
+    await api.policyLimits();
+    const calls = fetcher.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([url]) => url)).toEqual([
+      "http://friis.test/api/v1/admin/configuration",
+      "http://friis.test/api/v1/admin/data",
+      "http://friis.test/api/v1/policy/limits",
+    ]);
+    expect(new Headers(calls[0]![1].headers).get("X-FRIIS-Role")).toBe("compliance_officer");
+    expect(new Headers(calls[2]![1].headers).get("X-FRIIS-Role")).toBeNull(); // open to every caller
+  });
+
   it("hands each event of the live feed to the caller until the feed ends", async () => {
     const events = [
       { kind: "slo", window_s: 60, requests: 3, server_errors: 0, error_rate: 0, p95_ms: 41, escalations: 0, dropped: 0 },

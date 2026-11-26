@@ -56,7 +56,7 @@ services:
       migrate:
         condition: service_completed_successfully
 
-  # The React web client as static files behind nginx (frontend/Dockerfile).
+  # The web client (Next.js, exported as static files) behind nginx (frontend/Dockerfile).
   web:
     build:
       context: .

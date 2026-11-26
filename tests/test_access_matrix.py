@@ -48,6 +48,8 @@ ACCESS: dict[str, Any] = {
     "listRecentRequests": REVIEWERS,
     "getRequestTrace": REVIEWERS,
     "listRecentLogs": REVIEWERS,
+    "getConfiguration": REVIEWERS,  # the Admin page: how FRIIS is configured (no secret in it)
+    "getDataOverview": REVIEWERS,  # the Admin page: counts of what the database holds
 }
 TICKET = "00000000-0000-0000-0000-000000000000"
 BODIES = {
@@ -114,3 +116,15 @@ def test_each_role_gets_exactly_what_its_rule_allows(client, op, method, url, ro
 @pytest.mark.parametrize(("op", "method", "url"), SECURED)
 def test_a_role_that_does_not_exist_is_rejected_not_guessed(client, op, method, url):
     assert call(client, op, method, url, "admin") == 422
+
+
+def test_the_admin_page_shows_this_same_table(client: TestClient) -> None:
+    """The Admin page lists who may call each operation, read from the routes' own
+    dependencies (routers/admin.py). It must say what this hand-declared table says."""
+    shown = client.get("/api/v1/admin/configuration", headers={"X-FRIIS-Role": "cio"}).json()[
+        "operations"
+    ]
+    words = {ANYONE: "anyone", EVERY_ROLE: "every_role", REVIEWERS: "reviewers"}
+    assert {op["operation_id"]: op["access"] for op in shown} == {
+        operation: words[rule] for operation, rule in ACCESS.items()
+    }

@@ -1,6 +1,6 @@
 # FRIIS API Reference
 
-API version `v1` · Tracker Task 14 · updated Nov 25, 2026 · 25 operations
+API version `v1` · Tracker Task 14 · updated Nov 25, 2026 · 27 operations
 
 The FRIIS API is a FastAPI service. It answers questions with citations, exposes the deterministic tools, runs the human sign-off queue and serves the operations dashboard. The machine-readable contract is [`docs/openapi.json`](openapi.json): a test fails when the app drifts from it, so every API change is a reviewable diff. The design decisions are in [ADR-003](adr/ADR-003-api-design.md) and [ADR-005](adr/ADR-005-protocols-and-cloud.md).
 
@@ -45,10 +45,14 @@ Business endpoints sit under `/api/v1`. Probes sit at the root so a host can cal
 | | `GET /api/v1/ops/requests/{request_id}` | One request's steps as a timeline | Reviewers |
 | | `GET /api/v1/ops/logs` | Recent log lines (`?level=`) | Reviewers |
 | | `GET /api/v1/ops/stream` | A live, redacted feed of requests and tickets (SSE) | Reviewers |
+| Admin | `GET /api/v1/admin/configuration` | What the process runs on: agents and budgets, pinned prompts, tools, the graph's switches and plan, the targets, and who may call each operation | Reviewers |
+| | `GET /api/v1/admin/data` | What the database holds, as counts: migrations, the corpus by document, the reference tables, tickets, conversations | Reviewers |
 | Probes | `GET /health`, `GET /ready`, `GET /api/v1/version`, `GET /metrics` | Liveness, readiness, version, Prometheus metrics | Anyone |
 | To be completed | `POST /api/v1/ingestions`, `POST /api/v1/payments/webhook` | Each answers 501 and names what builds it | |
 
 Reviewers are `risk_manager`, `compliance_officer` and `cio`. The tool endpoints call the same functions the agents call, so a reviewer can re-check any number in an answer.
+
+The two Admin operations are read-only and carry no secret, no prompt text, no question and no answer. The configuration is built from the objects the graph runs on (`friis/admin_view.py`), and its access table from each route's own dependencies, so neither can say something the service does not do. The data view is one SQL statement of counts; without a database (`FRIIS_TICKET_STORE=memory`) its `database` is null and the counts are empty.
 
 ## 3. Which endpoints reach the model
 
@@ -191,7 +195,8 @@ A new endpoint changes the reviewed contract. In order:
 | `friis/api/deps.py` | Dependencies: settings, the caller and their role, the reviewer check, the services |
 | `friis/api/middleware.py` | The request ID, timing, the root span, probes |
 | `friis/api/errors.py` | Problem JSON for every error path |
-| `friis/api/routers/` | `health`, `auth`, `queries`, `threads`, `escalations`, `policy`, `tools`, `ops`, `planned` |
+| `friis/api/routers/` | `health`, `auth`, `queries`, `threads`, `escalations`, `policy`, `tools`, `ops`, `admin`, `planned` |
+| `friis/admin_view.py` | The Admin page's two views: the configuration, and what the database holds |
 | `friis/api/examples.py` | Swagger examples, checked against the code by `tests/test_openapi.py` |
 | `friis/services/query_service.py` | The answer use case: one bounded run of the graph, as a stream of events |
 | `friis/escalation/` | The ticket stores (PostgreSQL, memory), the triggers and the packet |

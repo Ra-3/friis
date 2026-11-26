@@ -18,8 +18,12 @@ coverage.xml
 report.xml
 .neon
 node_modules/
-# The web client's build output (frontend/: npm run build).
-frontend/dist/
+# The web client's build output (frontend/: npm run build writes out/; .next/ is the
+# bundler's own working folder) and the two files Next.js and tsc generate.
+frontend/out/
+frontend/.next/
+frontend/next-env.d.ts
+frontend/tsconfig.tsbuildinfo
 
 # Evaluation: cached observations (reports in eval/reports/ are committed evidence).
 eval/.cache/

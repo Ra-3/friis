@@ -440,6 +440,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/configuration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How FRIIS is configured: agents, budgets, prompts, tools, plan, targets, access
+         * @description What this process started with: each agent's steps, tools and budget; the prompt versions pinned and when the graph calls each; the registered tools; the graph's switches and the plan each route sends out; the SLO targets; and who may call each operation, read from the route's own dependencies. Read-only: the configuration is files, changed by a commit and a restart. No key, no prompt text, no question or answer.
+         */
+        get: operations["getConfiguration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the database holds: the corpus, the reference data, tickets, conversations
+         * @description Counts only, read in one statement: the migrations applied, the finance dataset loaded, the policy corpus by document, the rows of each reference table, tickets by status, the audit log, conversations and FRIIS's own accounts. Without a database (`FRIIS_TICKET_STORE=memory`) `database` is null and the counts are empty.
+         */
+        get: operations["getDataOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ingestions": {
         parameters: {
             query?: never;
@@ -484,6 +524,50 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AgentCard */
+        AgentCard: {
+            /**
+             * Id
+             * @description The agent's ID in config/agents.yaml
+             */
+            id: string;
+            /**
+             * Short
+             * @description As people write it: A2
+             */
+            short: string;
+            /** Name */
+            name: string;
+            /**
+             * Steps
+             * @description The graph steps it does
+             */
+            steps: string[];
+            /** Tools */
+            tools: string[];
+            /**
+             * Model Tier
+             * @enum {string}
+             */
+            model_tier: "router" | "writer" | "none";
+            /**
+             * Prompts
+             * @description The prompts pinned for it, as `id.v<version>`
+             */
+            prompts: string[];
+            /** Max Steps */
+            max_steps: number;
+            /** Max Llm Calls */
+            max_llm_calls: number;
+            /** Max Tool Calls */
+            max_tool_calls: number;
+            /** Max Input Tokens */
+            max_input_tokens: number;
+            /** Max Output Tokens */
+            max_output_tokens: number;
+            /** Timeout S */
+            timeout_s: number;
+        };
         /** Answered */
         Answered: {
             /**
@@ -563,6 +647,42 @@ export interface components {
             /** Page */
             page?: number | null;
         };
+        /** Configuration */
+        Configuration: {
+            service: components["schemas"]["ServiceFacts"];
+            graph: components["schemas"]["GraphFacts"];
+            /** Agents */
+            agents: components["schemas"]["AgentCard"][];
+            /** Prompts */
+            prompts: components["schemas"]["PromptCard"][];
+            /** Tools */
+            tools: components["schemas"]["ToolCard"][];
+            /** Slos */
+            slos: components["schemas"]["SloTarget"][];
+            /** Roles */
+            roles: components["schemas"]["RoleCard"][];
+            /** Operations */
+            operations: components["schemas"]["OperationAccess"][];
+        };
+        /** Conversations */
+        Conversations: {
+            /** Threads */
+            threads: number;
+            /** Turns */
+            turns: number;
+        };
+        /** Corpus */
+        Corpus: {
+            /**
+             * Version
+             * @description A hash of the PDFs the chunks were cut from
+             */
+            version: string | null;
+            /** Chunks */
+            chunks: number;
+            /** Documents */
+            documents: components["schemas"]["DocumentCount"][];
+        };
         /**
          * Critiqued
          * @description A8's verdict on a summary: `pass` keeps it, `revise` sends it back to A1 once,
@@ -597,6 +717,43 @@ export interface components {
              */
             problems: number;
         };
+        /** DataOverview */
+        DataOverview: {
+            /**
+             * Database
+             * @description Which database this is; none in memory mode
+             */
+            database: string | null;
+            migrations: components["schemas"]["Migrations"] | null;
+            /** @description The finance dataset loaded, and when */
+            dataset: components["schemas"]["Dataset"] | null;
+            corpus: components["schemas"]["Corpus"] | null;
+            /**
+             * Tables
+             * @description Rows in each reference table
+             */
+            tables: {
+                [key: string]: number;
+            };
+            /**
+             * Tickets
+             * @description Tickets by status
+             */
+            tickets: {
+                [key: string]: number;
+            };
+            /**
+             * Audit Rows
+             * @description Rows in the append-only audit log
+             */
+            audit_rows: number;
+            conversations: components["schemas"]["Conversations"];
+            /**
+             * Users
+             * @description FRIIS's own accounts (jwt mode); Auth0 keeps its own
+             */
+            users: number;
+        };
         /** DataProvenance */
         DataProvenance: {
             /** Tool */
@@ -607,6 +764,16 @@ export interface components {
             params?: {
                 [key: string]: unknown;
             };
+        };
+        /** Dataset */
+        Dataset: {
+            /** Version */
+            version: string;
+            /**
+             * Loaded At
+             * Format: date-time
+             */
+            loaded_at: string;
         };
         /** Decision */
         Decision: {
@@ -633,6 +800,15 @@ export interface components {
             outcome: "approved" | "rejected";
             /** Note */
             note: string;
+        };
+        /** DocumentCount */
+        DocumentCount: {
+            /** Doc Id */
+            doc_id: string;
+            /** Chunks */
+            chunks: number;
+            /** Sections */
+            sections: number;
         };
         /** Drafted */
         Drafted: {
@@ -739,6 +915,55 @@ export interface components {
             detail: string;
             /** Request Id */
             request_id: string;
+        };
+        /**
+         * GraphFacts
+         * @description The graph's switches and budget (config/agents.yaml, `graph:`), and its plan.
+         */
+        GraphFacts: {
+            /**
+             * Answer Writer
+             * @enum {string}
+             */
+            answer_writer: "evidence" | "hybrid" | "model";
+            /**
+             * Summary Critic
+             * @enum {string}
+             */
+            summary_critic: "model" | "code";
+            /**
+             * Execution
+             * @enum {string}
+             */
+            execution: "parallel" | "sequential";
+            /**
+             * Classify With Model
+             * @enum {string}
+             */
+            classify_with_model: "always" | "when_rules_do_not_settle";
+            /** Max Llm Calls */
+            max_llm_calls: number;
+            /** Max Cost Usd */
+            max_cost_usd: number;
+            /** Recursion Limit */
+            recursion_limit: number;
+            /** Reflection Retries */
+            reflection_retries: number;
+            /** Step Retries On Error */
+            step_retries_on_error: number;
+            timeout_s: components["schemas"]["Timeouts"];
+            /**
+             * Stages
+             * @description The plan's stages by agent: [[A3, A4], [A5, A6]]
+             */
+            stages: string[][];
+            /**
+             * Routes
+             * @description Each route, and the agents its plan sends out
+             */
+            routes: {
+                [key: string]: string[];
+            };
         };
         /** HealthStatus */
         HealthStatus: {
@@ -847,6 +1072,30 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /** Migrations */
+        Migrations: {
+            /** Applied */
+            applied: number;
+            /** On Disk */
+            on_disk: number;
+        };
+        /** OperationAccess */
+        OperationAccess: {
+            /** Operation Id */
+            operation_id: string;
+            /** Method */
+            method: string;
+            /** Path */
+            path: string;
+            /** Summary */
+            summary: string;
+            /**
+             * Access
+             * @description Read from the route's own dependencies: no role, any role, or a reviewer
+             * @enum {string}
+             */
+            access: "anyone" | "every_role" | "reviewers";
         };
         /** OpsSummary */
         OpsSummary: {
@@ -970,6 +1219,46 @@ export interface components {
             errors?: {
                 [key: string]: unknown;
             }[] | null;
+        };
+        /** PromptCard */
+        PromptCard: {
+            /** Id */
+            id: string;
+            /**
+             * Version
+             * @description The version pinned in config/agents.yaml
+             */
+            version: number;
+            /** Key */
+            key: string;
+            /** Agent */
+            agent: string;
+            /** Technique */
+            technique: string;
+            /**
+             * Model Tier
+             * @enum {string}
+             */
+            model_tier: "router" | "writer";
+            /** Max Output Tokens */
+            max_output_tokens: number;
+            /** Variables */
+            variables: string[];
+            /**
+             * Examples
+             * @description Worked examples sent with it (few-shot)
+             */
+            examples: number;
+            /**
+             * Strict Schema
+             * @description Whether the reply is held to a JSON Schema
+             */
+            strict_schema: boolean;
+            /**
+             * Called
+             * @description When the graph calls it; null when it never does
+             */
+            called: string | null;
         };
         /** QueryRequest */
         QueryRequest: {
@@ -1212,6 +1501,15 @@ export interface components {
          * @enum {string}
          */
         Role: "portfolio_manager" | "risk_manager" | "compliance_officer" | "cio";
+        /** RoleCard */
+        RoleCard: {
+            role: components["schemas"]["Role"];
+            /**
+             * Reviewer
+             * @description May open the queue, decide tickets and see this page
+             */
+            reviewer: boolean;
+        };
         /**
          * Route
          * @enum {string}
@@ -1236,6 +1534,64 @@ export interface components {
              * @enum {string}
              */
             decided_by: "rule" | "model" | "fail_closed" | "guardrail";
+        };
+        /** ServiceFacts */
+        ServiceFacts: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /** Environment */
+            environment: string;
+            /**
+             * Started At
+             * Format: date-time
+             * @description When this process started
+             */
+            started_at: string;
+            /**
+             * Auth Mode
+             * @enum {string}
+             */
+            auth_mode: "header" | "jwt" | "auth0";
+            /**
+             * Llm
+             * @description Where model calls go; the stand-in when no key is set
+             * @enum {string}
+             */
+            llm: "Azure OpenAI" | "OpenAI" | "offline stand-in";
+            /**
+             * Model
+             * @description The model snapshot FRIIS names in reports and prices
+             */
+            model: string;
+            /** Embedding Model */
+            embedding_model: string;
+            /**
+             * Database
+             * @description Which database serves requests; none in memory mode
+             */
+            database: string | null;
+            /**
+             * Search Index
+             * @description Whether document search is ready, and where
+             */
+            search_index: string | null;
+            /**
+             * Tracing
+             * @enum {string}
+             */
+            tracing: "langfuse" | "log only";
+            /**
+             * Trace Content
+             * @description Whether question and answer text is sent to Langfuse
+             */
+            trace_content: boolean;
+            /**
+             * External Tools
+             * @description Whether web search and market data may be called
+             */
+            external_tools: boolean;
         };
         /** SloSnapshot */
         SloSnapshot: {
@@ -1269,6 +1625,21 @@ export interface components {
              * @description Events this subscriber missed by reading too slowly
              */
             dropped: number;
+        };
+        /** SloTarget */
+        SloTarget: {
+            /** Name */
+            name: string;
+            /** Group */
+            group: string;
+            /** Op */
+            op: string;
+            /** Target */
+            target: number | {
+                [key: string]: number;
+            };
+            /** Sprint */
+            sprint: number;
         };
         /** Spend */
         Spend: {
@@ -1443,6 +1814,17 @@ export interface components {
          * @enum {string}
          */
         TicketStatus: "pending" | "approved" | "rejected";
+        /** Timeouts */
+        Timeouts: {
+            /** Single Route */
+            single_route: number;
+            /** Multi Agent */
+            multi_agent: number;
+            /** Hard Stop */
+            hard_stop: number;
+            /** Summary */
+            summary: number;
+        };
         /** TokenResponse */
         TokenResponse: {
             /** Access Token */
@@ -1459,6 +1841,18 @@ export interface components {
              */
             expires_in: number;
             role: components["schemas"]["Role"];
+        };
+        /** ToolCard */
+        ToolCard: {
+            /** Name */
+            name: string;
+            /** Summary */
+            summary: string;
+            /**
+             * Used By
+             * @description The agents that may call it
+             */
+            used_by: string[];
         };
         /** TriggerRule */
         TriggerRule: {
@@ -3314,6 +3708,163 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    getConfiguration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Configuration"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    getDataOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataOverview"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
                     "X-Request-ID"?: string;

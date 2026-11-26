@@ -254,6 +254,23 @@ CHECKS = [
         verify=_has_steps,
     ),
     Check("listRecentLogs", "GET", f"{V1}/ops/logs", 200, role=REVIEWER, params={"limit": 5}),
+    # The Admin page (reviewers): how FRIIS is configured, and what its database holds.
+    Check(
+        "getConfiguration",
+        "GET",
+        f"{V1}/admin/configuration",
+        200,
+        role=REVIEWER,
+        verify=_json_has("service", "graph", "agents", "prompts", "tools", "operations"),
+    ),
+    Check(
+        "getDataOverview",
+        "GET",
+        f"{V1}/admin/data",
+        200,
+        role=REVIEWER,
+        verify=_json_has("tables", "tickets", "conversations"),
+    ),
     # Login (Task 43): off in header mode, so a 501 that says so; JWT mode is tested in
     # tests/test_auth.py, which needs a users table.
     Check(

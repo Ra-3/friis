@@ -23,7 +23,7 @@ FRIIS (Finance Risk & Investment Intelligence System) answers portfolio-risk and
 
 ```mermaid
 flowchart LR
-  user["Portfolio manager<br/>Reviewers"] --> web["Web client<br/>React, Vite"]
+  user["Portfolio manager<br/>Reviewers"] --> web["Web client<br/>React, Next.js<br/>static files"]
   web --> api["FRIIS API<br/>FastAPI, one image"]
   api --> agents["Agent graph<br/>LangGraph"]
   agents --> pg[("PostgreSQL<br/>Neon, local failover")]
@@ -223,7 +223,7 @@ What can still change an answer: the model naming a different plan where no rule
 | `mcp`, `ddgs` | The MCP server; DuckDuckGo search |
 | `prometheus-client`, `langfuse` (extra) | Metrics and traces |
 | `pytest`, `hypothesis`, `schemathesis`, `mutmut`, `ruff`, `mypy` | Tests and checks |
-| `react`, `vite`, `typescript` | The web client, whose types are generated from `docs/openapi.json` |
+| `react`, `next`, `motion`, `typescript` | The web client, whose types are generated from `docs/openapi.json`. Next.js builds it with Turbopack into static files; it runs no server ([ADR-014](adr/ADR-014-nextjs-static-export.md)) |
 
 Python 3.12, `uv`, Docker, GitLab CI and GitHub Actions. No RAG framework is used: retrieval is FRIIS's own code.
 

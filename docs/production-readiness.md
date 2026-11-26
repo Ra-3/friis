@@ -37,7 +37,7 @@ The judge is GPT-5 Mini, the writer's own model (D3), so SLOs 1, 2, 5 and 7 may 
 
 | Area | State | Evidence, or what is missing |
 | --- | --- | --- |
-| Correctness | Ready | The table above; 888 backend tests at 97% branch coverage; 43 web client tests |
+| Correctness | Ready | The table above; 1,026 backend tests at 98% branch coverage; 125 web client tests (Nov 26) |
 | Fail closed | Ready | A run that cannot check its answer opens a ticket (E9); a draft A8 rejects is never released; the hard stop is 15 s |
 | Guardrails | Ready, with a caveat | 40 of 40 attacks blocked; all were written by the guards' author |
 | Login | **Not ready** | Auth0 is built and tested against a stand-in tenant; no real login has been made (A9). Header mode must never be deployed |

@@ -31,6 +31,46 @@ export type RequestTrace = Schemas["RequestTrace"];
 export type Step = Schemas["Step"];
 export type LogLine = Schemas["LogLine"];
 
+/** The Admin page: how FRIIS is configured, and what its database holds. */
+export type Configuration = Schemas["Configuration"];
+export type ServiceFacts = Schemas["ServiceFacts"];
+export type GraphFacts = Schemas["GraphFacts"];
+export type AgentCard = Schemas["AgentCard"];
+export type PromptCard = Schemas["PromptCard"];
+export type ToolCard = Schemas["ToolCard"];
+export type SloTarget = Schemas["SloTarget"];
+export type OperationAccess = Schemas["OperationAccess"];
+export type DataOverview = Schemas["DataOverview"];
+
+/**
+ * The policy limits the deterministic tools apply (GET /api/v1/policy/limits). The
+ * contract leaves this one open (it is config/policy_limits.yaml as it stands), so
+ * these are the parts the Admin page reads, each optional: a part the file no longer
+ * has is left out of the page, never an error.
+ */
+export interface PolicyLimits {
+  risk_tiers?: {
+    source?: string;
+    tiers?: { tier: number; min_score: number; max_score: number; level: string; max_position_pct: number }[];
+  };
+  single_holding?: LimitRule[];
+  sector?: LimitRule[];
+  drawdown?: { source?: string; max_drawdown_pct?: Record<string, number> };
+  approval?: {
+    levels?: Record<string, string>;
+    by_risk_score?: { source?: string; bands?: { min_score: number; max_score: number; min_amount: number; level: number }[] };
+    by_amount?: { source?: string; bands?: { min_amount: number; level: number }[] };
+  };
+}
+
+/** One limit, as a document states it: per portfolio category, or per sector. */
+export interface LimitRule {
+  source: string;
+  rule: string;
+  by_portfolio_category?: Record<string, number>;
+  per_sector?: Record<string, number>;
+}
+
 /** One line of the live operations feed. */
 export type OpsEvent =
   | Schemas["RequestDone"]
