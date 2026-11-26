@@ -73,8 +73,6 @@ class Settings(BaseSettings):
     # LLM (ADR-004): every LLM call goes to gpt-5-mini, pinned to its snapshot, on Azure
     # OpenAI or OpenAI (llm.endpoint reads their keys). Both tiers use it. These are
     # FRIIS's names for prices and reports; Azure deployment names are set apart.
-    llm_provider: str = "openai"
-    classifier_model: str = "gpt-5-mini-2025-08-07"
     writer_model: str = "gpt-5-mini-2025-08-07"
     embedding_model: str | None = None
     # External context for the agents (ADR-008): web search for A6. Off by default, so

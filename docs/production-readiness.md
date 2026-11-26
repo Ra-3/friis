@@ -37,20 +37,21 @@ The judge is GPT-5 Mini, the writer's own model (D3), so SLOs 1, 2, 5 and 7 may 
 
 | Area | State | Evidence, or what is missing |
 | --- | --- | --- |
-| Correctness | Ready | The table above; 1,070 backend tests at 98% branch coverage; 129 web client tests (Nov 26) |
+| Correctness | Ready | The table above; 1,071 backend tests at 98% branch coverage; 132 web client tests (Nov 26) |
 | Fail closed | Ready | A run that cannot check its answer opens a ticket (E9); a draft A8 rejects is never released; the hard stop is 15 s |
 | Guardrails | Ready, with a caveat | 40 of 40 attacks blocked; all were written by the guards' author |
-| Login | **Not ready** | Auth0 is built and tested against a stand-in tenant. The owner's tenant passes the check, and its first login reached the API and was refused: no role in the token (Nov 26). No login has got a user in yet (A9). Header mode must never be deployed |
+| Login | **Not ready** | Auth0 is built and tested against a stand-in tenant. The owner's tenant passes the check, and its first login reached the API and was refused: no role in the token (Nov 26). No login has got a user in yet (A9). A new user can create their own account at Auth0 and waits until the owner gives it a role there (Nov 26); that path has run with a stand-in login only. Header mode must never be deployed |
 | Access control | Ready, with one thing unseen | 76 checks with login, 0 violations. A portfolio manager who has logged in reads their own portfolios only ([ADR-015](adr/ADR-015-a-portfolio-managers-own-portfolios.md), Nov 26). Seen with FRIIS's own login; with Auth0 it waits for the user's `app_metadata` and the Action (A9) |
 | Latency | **Not ready** | SLO 4 fails from the laptop, alone and under load ([load report](../eval/reports/sprint9-2026-11-24/load-test-2026-11-24.md)). Unmeasured where it would run (D9) |
 | Load | Stable, slow | 0 errors at 8 and 16 users; question P95 5.1 s and 4.1 s |
 | Cost | Ready | $0.00025 a question; 8 model calls and $0.05 cap per question; an alert on mean cost |
-| Observability | Ready locally | One request followed through logs, metrics and Langfuse ([check](../scripts/observability_check.py), 7 of 7 on Nov 24); traces filed by user, session and route. Prometheus and its alerts are written, not deployed (A8) |
+| Observability | Ready locally | One request followed through logs, metrics and Langfuse ([check](../scripts/observability_check.py), 7 of 7 on Nov 24, and on Nov 26 against the one-container image, after its step names were corrected, F78); traces filed by user, session and route. Prometheus and its alerts are written, not deployed (A8) |
 | Dependencies that sleep | Handled | Astra DB's free plan hibernates: startup waits and retries (F43). Neon's idle connections are tested before use (F10) |
 | Security scans | Ready on the laptop | Bandit, Semgrep, pip-audit, npm audit clean ([review](../eval/reports/sprint9-2026-11-24/security-review-2026-11-24.md)). Trivy and OWASP ZAP need CI and a host |
 | Secrets | Action needed | Keys come from the environment only; the Astra token must be rotated (shown in a session log, K2) |
 | Database | Ready, one migration pending | Migrations are versioned and checksummed; 0005 and 0006 are on Neon (A10). 0007 (one nullable column on `users`, Nov 26) reaches it on the next `./start.sh` (A12) |
-| Deployment | **Not done** | One image, the workflows and the guide exist ([deploy/README.md](../deploy/README.md)). Both images were built and run on the laptop on Nov 26 (smoke test 31 of 31, browser check 41 of 41 against the containers); nothing is deployed (Task 56, A7) |
+| Deployment | **Not done** | One image, the workflows and the guide exist ([deploy/README.md](../deploy/README.md)). Both images were built and run on the laptop on Nov 26 (smoke test 31 of 31, browser check 41 of 41 against the containers). A third image holds both parts behind one address, with a Render Blueprint; it passed the same two checks through its nginx, live, the same day. Nothing is deployed (Task 56, A7) |
+| Retention | **Not enforced** | The documents say a conversation's turns are purged after 30 days. The code that purges exists and is tested, and nothing calls it (F75). The owner decides when it runs, or that the claim goes |
 | Rollback | Not rehearsed | Redeploy the previous image tag; migrations 0005 to 0007 change no existing row |
 | Evaluation data | Not signed | 120 golden items and 40 attacks await a second person's review (A2, A6) |
 
@@ -59,7 +60,7 @@ The judge is GPT-5 Mini, the writer's own model (D3), so SLOs 1, 2, 5 and 7 may 
 1. Give the Auth0 user a role, and a portfolio manager the manager's name, and log in once through the web client (A9).
 2. Restart `./start.sh` so migration 0007 reaches Neon (A12), and rotate the Astra token (K2).
 3. Deploy the image to the model's region and measure SLO 4 there (Task 56, D9).
-4. Decide with the mentor whether A2's model call and A3's search may run at the same time (D1), if SLO 4 still fails deployed.
+4. If SLO 4 still fails deployed, decide whether A2's model call and A3's search may run at the same time. The pattern itself is settled: hierarchical (D1, Nov 26).
 5. Run Trivy on the image and OWASP ZAP on the host.
 6. Have a second person review the golden and adversarial sets (A2, A6).
 

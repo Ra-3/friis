@@ -42,7 +42,7 @@ export interface NodeView {
   ms: number | null;
 }
 
-export interface StageView {
+interface StageView {
   key: string;
   nodes: NodeView[];
   /** Said under a stage whose specialists ran at the same time. */

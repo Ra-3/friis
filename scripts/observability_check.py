@@ -8,8 +8,9 @@ It asks one question with its own request ID, then checks the three signals:
 1. Metrics: /metrics counts the request, the tools it called and its model spend.
 2. Logs: the API's JSON log holds a span line for each graph step, under that ID.
 3. Traces (with --langfuse): Langfuse holds the trace whose ID is derived from the
-   request ID, with a child observation for each graph step. Langfuse ingests in the
-   background, so the trace is read again for up to --wait seconds.
+   request ID, with a child observation for each graph step, under the name Langfuse
+   shows it by ("A2 classify" for graph.classify). Langfuse ingests in the background,
+   so the trace is read again for up to --wait seconds.
 
 Each check prints PASS or FAIL; the exit code is 1 when any failed. It never prints
 the question's answer or any key.
@@ -23,9 +24,14 @@ import re
 import sys
 import time
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
+
+from friis.observability.langfuse_trace import shown_as
+from friis.observability.tracing import Span
+from friis.orchestration.plan import STEP_AGENT
 
 QUESTION = "What is the maximum drawdown allowed for a Medium-risk portfolio?"
 # Every RAG answer runs these steps (ADR-001).
@@ -58,6 +64,15 @@ def spans_in_log(log_text: str, request_id: str) -> set[str]:
     return names
 
 
+def shown_in_langfuse(step: str) -> str:
+    """The name Langfuse shows one of FRIIS's steps under: "graph.classify" reads
+    "A2 classify" there (F60). It is asked of the exporter's own function, with the
+    agent the graph gives the step, so this check cannot drift from what is sent (F78)."""
+    what = step.partition(".")[2]
+    said = {"agent": STEP_AGENT[what]} if what in STEP_AGENT else {}
+    return shown_as(Span(step, "", "", None, datetime.now(UTC), said))[0]
+
+
 def langfuse_steps(request_id: str, wait_s: float) -> tuple[str, set[str]]:
     """The trace's ID and the names of its observations, once Langfuse has them."""
     client = importlib.import_module("langfuse").Langfuse(
@@ -66,12 +81,13 @@ def langfuse_steps(request_id: str, wait_s: float) -> tuple[str, set[str]]:
         base_url=os.environ.get("LANGFUSE_BASE_URL"),
     )
     trace_id = client.create_trace_id(seed=request_id)
+    wanted = {shown_in_langfuse(step) for step in STEPS}
     deadline = time.monotonic() + wait_s
     while True:
         try:
             found = client.api.observations.get_many(trace_id=trace_id, limit=100).data
             names = {o.name for o in found if o.name}
-            if STEPS <= names or time.monotonic() > deadline:
+            if wanted <= names or time.monotonic() > deadline:
                 return trace_id, names
         except Exception:  # noqa: BLE001 - not ingested yet: a 404 until it is
             if time.monotonic() > deadline:
@@ -120,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
         check("log spans", not missing, f"{len(found)} spans; missing {sorted(missing) or 'none'}")
     if args.langfuse:
         trace_id, names = langfuse_steps(request_id, args.wait)
-        missing = STEPS - names
+        missing = {shown_in_langfuse(step) for step in STEPS} - names
         check(
             "Langfuse trace",
             not missing,

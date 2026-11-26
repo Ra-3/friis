@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 
@@ -9,7 +8,7 @@ import { ROLES } from "../roles";
 import { SCREENS } from "../screens";
 import { SUGGESTIONS } from "../suggestions";
 import { THEME_CHOICES, type ThemeChoice } from "../theme";
-import { EASE_OUT, Presence } from "../ui/motion";
+import { EASE_OUT, m, Presence } from "../ui/motion";
 import { useDesk } from "./context";
 
 interface Command {
@@ -177,7 +176,7 @@ function Palette({
 
   return (
     <div className="palette" onKeyDown={onKey}>
-      <motion.button
+      <m.button
         type="button"
         className="scrim"
         aria-label="Close the command palette"
@@ -188,7 +187,7 @@ function Palette({
         exit={{ opacity: 0 }}
         transition={{ duration: 0.16 }}
       />
-      <motion.div
+      <m.div
         className="palette__box"
         role="dialog"
         aria-modal="true"
@@ -261,7 +260,7 @@ function Palette({
             <kbd>/</kbd> goes to the question box
           </span>
         </p>
-      </motion.div>
+      </m.div>
     </div>
   );
 }

@@ -26,7 +26,6 @@ from friis.schemas import Role
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**14, 8, 1
 ISSUER = "friis"
 ALGORITHM = "HS256"
-MIN_SECRET_CHARS = 32
 MIN_PASSWORD_CHARS = 12
 
 

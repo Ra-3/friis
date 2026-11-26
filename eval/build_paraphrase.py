@@ -44,8 +44,6 @@ from review_workbook import reviewers  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / "eval" / "golden_v1.jsonl"
-GENERATED = ROOT / "eval" / "paraphrase_v1.generated.json"
-OUTPUT = ROOT / "eval" / "paraphrase_v1.jsonl"
 PER_CATEGORY = {"policy": 3, "lookup": 2, "hybrid": 2, "high_risk": 3, "escalation": 2}
 # Each set: how many of a category's items to pass over (the ones an earlier set
 # reworded), and the letters its item IDs start with.

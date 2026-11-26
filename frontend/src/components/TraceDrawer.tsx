@@ -1,10 +1,9 @@
 "use client";
 
-import { motion } from "motion/react";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 
 import type { RequestTrace, Step } from "../api/types";
-import { SPRING_SOFT } from "../ui/motion";
+import { m, SPRING_SOFT } from "../ui/motion";
 import { Icon } from "./Icon";
 
 function seconds(ms: number): string {
@@ -87,7 +86,7 @@ export function TraceDrawer({
   }, []);
 
   return (
-    <motion.aside
+    <m.aside
       className="drawer"
       role="dialog"
       aria-modal="true"
@@ -181,6 +180,6 @@ export function TraceDrawer({
           </p>
         </>
       )}
-    </motion.aside>
+    </m.aside>
   );
 }

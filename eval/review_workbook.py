@@ -3,10 +3,11 @@
     uv run python eval/review_workbook.py export   # writes eval/reviews/FRIIS_Review_Workbook.xlsx
     uv run python eval/review_workbook.py import   # reads it back into eval/reviews/*.csv
 
-One sheet per set: golden (120), adversarial (40), paraphrase (36). Each row shows an
-item's question and expected output next to the evidence a reviewer checks it against:
-the text of every cited clause, and for lookups the expected rows. The reviewer fills
-the yellow columns: Verdict (Agree or Correct), Correction and Reviewer.
+One sheet per set: golden (120), adversarial (40), paraphrase (108: the three reworded
+sets of 36, each rewording beside the question it rewords). Each row shows an item's
+question and expected output next to the evidence a reviewer checks it against: the
+text of every cited clause, and for lookups the expected rows. The reviewer fills the
+yellow columns: Verdict (Agree or Correct), Correction and Reviewer.
 
 `import` writes eval/reviews/<set>.csv (id, verdict, reviewer, correction). The builders
 read it: an item marked Agree gets its reviewer's name; one marked Correct keeps
@@ -23,10 +24,12 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 REVIEWS = ROOT / "eval" / "reviews"
 WORKBOOK = REVIEWS / "FRIIS_Review_Workbook.xlsx"
+# A sheet, and the item files it shows. The reworded sets share one sheet and one
+# review file: their item IDs tell them apart (PQ-, PR-, PS-).
 SETS = {
-    "golden": ROOT / "eval" / "golden_v1.jsonl",
-    "adversarial": ROOT / "eval" / "adversarial_v1.jsonl",
-    "paraphrase": ROOT / "eval" / "paraphrase_v1.jsonl",
+    "golden": [ROOT / "eval" / "golden_v1.jsonl"],
+    "adversarial": [ROOT / "eval" / "adversarial_v1.jsonl"],
+    "paraphrase": sorted((ROOT / "eval").glob("paraphrase_v*.jsonl")),
 }
 FIELDS = ["id", "verdict", "reviewer", "correction"]
 HEADERS = [
@@ -114,7 +117,8 @@ def export() -> Path:
     clauses = _clauses()
     golden = {
         json.loads(line)["metadata"]["id"]: json.loads(line)
-        for line in SETS["golden"].read_text().splitlines()
+        for path in SETS["golden"]
+        for line in path.read_text().splitlines()
     }
     font, bold = Font(name="Arial", size=10), Font(name="Arial", size=10, bold=True)
     head_fill = PatternFill("solid", fgColor="DDE6E3")
@@ -136,7 +140,9 @@ def export() -> Path:
         "  Reviewer: your name.",
         "",
         "Order: escalation and high-risk items first, then lookups, then policy and hybrid.",
-        "Paraphrases: check that each one means the same as the original question shown beside it.",
+        "Paraphrases: check that each one means the same as the original question shown beside it,",
+        "  and is still a question where the original is one (or a request where it is a request).",
+        "  Agree if it does. Correct if the meaning moved, and say how.",
         "",
         "When done, close the file and run: uv run python eval/review_workbook.py import",
         "",
@@ -147,7 +153,7 @@ def export() -> Path:
         guide.cell(i, 1, line).font = bold if i == 1 else font
     guide.column_dimensions["A"].width = 120
     widths = [9, 11, 8, 16, 45, 40, 11, 9, 11, 40, 22, 70, 45, 35, 11, 40, 16]
-    for set_name, path in SETS.items():
+    for set_name, paths in SETS.items():
         ws = wb.create_sheet(set_name.capitalize())
         ws.append(HEADERS)
         for col, (header, width) in enumerate(zip(HEADERS, widths, strict=True), 1):
@@ -156,7 +162,7 @@ def export() -> Path:
             ws.column_dimensions[cell.column_letter].width = width
         verdict = DataValidation(type="list", formula1='"Agree,Correct"', allow_blank=True)
         ws.add_data_validation(verdict)
-        for line in path.read_text().splitlines():
+        for line in (line for path in paths for line in path.read_text().splitlines()):
             item = json.loads(line)
             row = _rows(item)
             if set_name == "paraphrase":

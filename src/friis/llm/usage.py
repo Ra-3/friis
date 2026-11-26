@@ -106,14 +106,3 @@ def using(usage: Usage) -> Iterator[Usage]:
         yield usage
     finally:
         _current.reset(token)
-
-
-@contextmanager
-def track(max_calls: int = 8, max_cost_usd: float = 0.05) -> Iterator[Usage]:
-    """Count one question's usage; nested code reaches it through current_usage()."""
-    usage = Usage(max_calls=max_calls, max_cost_usd=max_cost_usd)
-    token = _current.set(usage)
-    try:
-        yield usage
-    finally:
-        _current.reset(token)

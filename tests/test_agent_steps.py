@@ -11,7 +11,7 @@ from datetime import date
 import httpx
 import pytest
 
-from friis.llm.usage import PRICES, BudgetExceeded, Usage, cost_usd, current_usage, track
+from friis.llm.usage import PRICES, BudgetExceeded, Usage, cost_usd, current_usage, using
 from friis.observability.metrics import Metrics
 from friis.orchestration import analytics
 from friis.orchestration.analytics import Findings, TemplateCall, lookup_plan, plan
@@ -272,7 +272,7 @@ def test_cost_follows_the_price_table_and_caps_stop_the_next_call():
 
 
 def test_a_question_tracks_its_own_usage():
-    with track(max_calls=3) as usage:
+    with using(Usage(max_calls=3)) as usage:
         current_usage().record("offline-stand-in", 0, 0)
     assert usage.calls == 1 and current_usage() is not usage  # outside: a throwaway
 

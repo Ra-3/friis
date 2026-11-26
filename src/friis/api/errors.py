@@ -23,14 +23,30 @@ PROBLEM_RESPONSE: dict[str, Any] = {"model": ProblemDetail}
 log = logging.getLogger("friis.api")
 
 
+# The problems a client shows in its own way are named (RFC 9457 `type`); every other
+# one is "about:blank" and is read by its status and detail.
+# Awaiting approval: the caller has an account and no FRIIS role yet (auth/auth0.py).
+AWAITING_APPROVAL = "urn:friis:problem:awaiting-approval"
+
+
+class NamedProblem(StarletteHTTPException):
+    """An HTTP error whose problem JSON names what kind it is."""
+
+    def __init__(self, status_code: int, detail: str, problem_type: str) -> None:
+        super().__init__(status_code, detail)
+        self.problem_type = problem_type
+
+
 def problem(
     request: Request,
     status: int,
     detail: str | None = None,
     errors: list[dict[str, Any]] | None = None,
     headers: Mapping[str, str] | None = None,
+    problem_type: str = "about:blank",
 ) -> JSONResponse:
     body = ProblemDetail(
+        type=problem_type,
         title=HTTPStatus(status).phrase,
         status=status,
         detail=detail,
@@ -52,7 +68,13 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         # Keep the exception's headers: a 405 must list the allowed methods (RFC 9110).
-        return problem(request, exc.status_code, str(exc.detail), headers=exc.headers)
+        return problem(
+            request,
+            exc.status_code,
+            str(exc.detail),
+            headers=exc.headers,
+            problem_type=getattr(exc, "problem_type", "about:blank"),
+        )
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:

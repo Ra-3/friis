@@ -1,10 +1,9 @@
 "use client";
 
-import { motion } from "motion/react";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from "react";
 
 import { Icon, type IconName } from "../components/Icon";
-import { Presence, SPRING } from "./motion";
+import { m, Presence, SPRING } from "./motion";
 
 type Tone = "ok" | "warn" | "bad" | "plain";
 interface Toast {
@@ -48,7 +47,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div className="toasts" role="region" aria-label="Notifications" aria-live="polite">
         <Presence>
           {toasts.map((item) => (
-            <motion.div
+            <m.div
               key={item.id}
               layout
               className={`toast toast--${item.tone}`}
@@ -62,7 +61,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <button type="button" className="toast__close" aria-label="Dismiss" onClick={() => dismiss(item.id)}>
                 <Icon name="close" size={14} />
               </button>
-            </motion.div>
+            </m.div>
           ))}
         </Presence>
       </div>

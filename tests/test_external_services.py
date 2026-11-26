@@ -148,8 +148,7 @@ def test_friis_needs_no_llm_or_langfuse_key_and_calls_nothing_outside(
 
 def test_the_llm_settings_name_gpt_5_mini_without_needing_a_key() -> None:
     settings = Settings(_env_file=None)
-    assert settings.llm_provider == "openai"
-    assert settings.classifier_model == settings.writer_model == "gpt-5-mini-2025-08-07"
+    assert settings.writer_model == "gpt-5-mini-2025-08-07"  # the one model, for every call
     assert not hasattr(settings, "openai_api_key")  # the OpenAI SDK reads it, not FRIIS
 
 
@@ -167,7 +166,7 @@ async def test_gpt_5_mini_returns_schema_valid_json_within_its_caps() -> None:
     from friis.prompts import load_prompts  # noqa: PLC0415
     from friis.schemas import Route  # noqa: PLC0415
 
-    llm = client_from_environment(Settings().classifier_model)
+    llm = client_from_environment(Settings().writer_model)
     if isinstance(llm, OfflineLLM):
         pytest.skip("needs OPENAI_API_KEY or AZURE_OPENAI_*")
     prompt, usage = load_prompts()["a2_intent_classifier"], Usage()

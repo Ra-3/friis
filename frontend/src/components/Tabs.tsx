@@ -1,9 +1,8 @@
 "use client";
 
-import { motion } from "motion/react";
 import { useId, type KeyboardEvent, type ReactNode } from "react";
 
-import { SPRING } from "../ui/motion";
+import { m, SPRING } from "../ui/motion";
 
 export interface Tab<T extends string> {
   id: T;
@@ -57,7 +56,7 @@ export function Tabs<T extends string>({
             {tab.label}
             {tab.count != null && <span className="tabs__count">{tab.count}</span>}
             {tab.id === active && (
-              <motion.span layoutId={`${base}-line`} className="tabs__line" aria-hidden="true" transition={SPRING} />
+              <m.span layoutId={`${base}-line`} className="tabs__line" aria-hidden="true" transition={SPRING} />
             )}
           </button>
         ))}

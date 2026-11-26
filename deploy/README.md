@@ -1,8 +1,8 @@
 # Deploying FRIIS
 
-One container image for the API, static files for the web client ([ADR-009](../docs/adr/ADR-009-deployment-and-vendor-neutrality.md)). AWS and Azure run the same image.
+One container image for the API, static files for the web client ([ADR-009](../docs/adr/ADR-009-deployment-and-vendor-neutrality.md)). AWS and Azure run the same image. For one public address with the least to set up, a third image holds both: see [One container, one address](#one-container-one-address).
 
-**State, Nov 14, 2026:** the image, the workflows and this guide are written. **Nothing has been deployed, and the cloud commands below have not been run.** Treat the first run of each as a test of this guide, and correct it where it is wrong.
+**State, Nov 26, 2026:** the images build and run on the owner's laptop. **Nothing has been deployed, and the cloud commands below have not been run.** Treat the first run of each as a test of this guide, and correct it where it is wrong.
 
 ## What runs where
 
@@ -104,6 +104,17 @@ A 403 means Auth0 accepted the login and the API verified its token: only the ro
 
 Then choose "Log in again" on the login screen: Auth0 writes the role into a token when it issues one, so the token already in the page does not change.
 
+### New users: they sign up, you approve
+
+Nobody is created in FRIIS. A new person creates their own account on Auth0's page, and FRIIS keeps that account waiting until you give it a role. Giving the role is the approval.
+
+1. **They sign up.** The login screen has "Create an account", which opens Auth0's sign-up page (and "Continue with Google", where the tenant offers it). `python -m friis.auth check-auth0` says whether the tenant lets a visitor sign up; to switch it on or off: **Authentication → Database → Username-Password-Authentication → Disable Sign Ups**.
+2. **They wait.** Back at FRIIS they see "Your account is waiting for approval", with the email they signed up as. The API has answered 403 with the type `urn:friis:problem:awaiting-approval`: the account exists and has no FRIIS role. Nothing of FRIIS is shown to them.
+3. **You approve, in the Auth0 dashboard.** **User Management → Users**: the newest accounts are at the top, and one that is waiting has no role. Open it, then **Roles → Assign Roles**, and choose exactly one of the four. For a portfolio manager also set `app_metadata` (step 4 above), or they will read no portfolio.
+4. **They choose "Check again".** Auth0 issues a new token, now with the role, and they are in.
+
+To refuse someone, give no role, or block or delete the user in the dashboard. To take access away later, remove the role: their next token has none.
+
 **When the site moves** (to Docker, then to a public address), nothing in FRIIS is rebuilt and no setting names the site's address: the page asks Auth0 to return to wherever it is served from. Add the new address to the three lists in step 2 and to `FRIIS_CORS_ORIGINS` on the API, and run the check with `--web`.
 
 **A public address must be HTTPS.** A browser offers the cryptography PKCE needs only over HTTPS or on `localhost`, so a page at `http://<a server's IP>:8080` cannot log in, and says so. Put the web client and the API behind TLS (a cloud container service does it; on one's own server, a reverse proxy with a certificate).
@@ -147,6 +158,39 @@ uv run python scripts/smoke_test.py --url http://localhost:8000
 - **`docker compose up --build` does all of this in one step**, and it uses the database `.env` names: with the owner's `.env` that is Neon `production`, where its `migrate` service applies pending migrations. Name another database on the command to try the stack apart from it (`FRIIS_DATABASE_URL=… docker compose up --build`). Where a PostgreSQL already listens on 5432, set `FRIIS_DB_PORT` to another port.
 - **Login with Auth0 from the web container** needs `http://localhost:8080/` in the application's three lists (above) and `FRIIS_AUTH_MODE=auth0` on the API.
 - **These images are for the laptop's own processor.** For AWS or Azure build with `--platform linux/amd64`, as under "Every release".
+
+## One container, one address
+
+The quickest way to a public address. [deploy/single/Dockerfile](single/Dockerfile) builds one image that holds both parts: nginx serves the web client and passes `/api`, `/health`, `/ready`, `/metrics` and `/docs` on to the API in the same container. The page and the API then share one origin, so there is no CORS setting, no API address to give the web client (`config.json` says `"/"`: this site's own address), and one address to allow at Auth0.
+
+```bash
+make single-image             # friis:local; the same as: docker build -f deploy/single/Dockerfile -t friis:local .
+docker run -d -p 8080:8080 --env-file <keys> -e FRIIS_DATABASE_URL="<url>" -e FRIIS_AUTH_MODE=auth0 \
+  -e FRIIS_AUTH0_DOMAIN=… -e FRIIS_AUTH0_CLIENT_ID=… -e FRIIS_AUTH0_AUDIENCE=… friis:local
+```
+
+- **It applies pending migrations when it starts** ([start.sh](single/start.sh)), as `./start.sh` does on a laptop: a host with no release step has nowhere else to run them. A new database still needs its data and documents once (`python -m friis.db load-data`, `python -m friis.retrieval ingest`).
+- **It listens on `PORT`** (8080 unless the host sets another) and runs as an ordinary user.
+- **If the API or nginx stops, the container stops**, so the host restarts both and never serves half of FRIIS.
+- **`/metrics` is on the public address**, as with the API image: counts and totals, no question and no answer. Close it at the host where that matters.
+- **Login must be on.** `FRIIS_AUTH_MODE=header` lets any caller write their own role: never on a public address.
+- The two images above remain the layout to scale: there the API and the web client are released and sized apart.
+
+Checked on the laptop on Nov 26 against a throwaway database, with the port Render sets and with GPT-5 Mini, Astra DB and Langfuse live: the start-up migration on an empty database, the smoke test (31 of 31 calls through nginx), the browser check (41 of 41, with the page's own `config.json`, [log](../eval/reports/sprint9-2026-11-26/ui-one-container-2026-11-26.log)), one request followed through the log, the metrics and Langfuse (7 of 7), and the answer stream arriving event by event. It used about 120 MB of memory, idle and while answering. Not checked there: a login with Auth0. The container ran in `header` mode for these checks, on the laptop only.
+
+### On Render
+
+[render.yaml](../render.yaml) describes that one container as a Render Blueprint. Render builds the image from the repository, runs it, and gives it an `https://….onrender.com` address with a certificate. It needs the repository on GitHub (Render cannot reach the NIIT GitLab). **These steps have not been run:** the first Blueprint is a test of this guide.
+
+1. **Put the repository on GitHub** (open item A7): create an empty private repository, then `git remote add github git@github.com:<you>/<repository>.git` and `git push github HEAD:main`.
+2. **In Render:** sign in with GitHub, **New → Blueprint**, choose the repository. Render reads `render.yaml` and asks for each value marked `sync: false`. They are the ones in your `.env`: the three `FRIIS_AUTH0_*`, `FRIIS_DATABASE_URL` (Neon's direct URL), the four `AZURE_OPENAI_*`, the two `ASTRA_DB_*` and the three `LANGFUSE_*`. **Apply.** The first build takes several minutes.
+3. **Open the address Render shows** (`https://friis-….onrender.com`). `/health` answers `{"status":"ok"}`, and the page shows the Auth0 login.
+4. **At Auth0,** add that address to the application: with its final slash under **Allowed Callback URLs** and **Allowed Logout URLs**, without it under **Allowed Web Origins**. Then `uv run python -m friis.auth check-auth0 --web https://friis-….onrender.com` should pass.
+5. **Log in.** A push to the branch deploys again by itself.
+
+What the free plan means: 512 MB of memory and a tenth of a CPU, so answers are slower than on a laptop; the container is stopped after 15 minutes without a request, and the next request waits about a minute while it starts (open the address a few minutes before a demo; Astra DB's free plan wakes the same way); no release step, which is why the container migrates at start. Latency measured there is not SLO 4's figure (open item D9): for that, use a paid instance in the model's region.
+
+Any host that runs one container works the same way (Fly.io, Google Cloud Run, Azure Container Apps with this Dockerfile in place of the API's): give it the same variables, and add its address at Auth0.
 
 ## AWS: App Runner
 
@@ -212,7 +256,7 @@ GitHub Pages publishes `frontend/out/` on every push to `main` that touches the 
 
 The page must be served over HTTPS to call an HTTPS API, which Pages does. A page on Pages cannot call an API on `http://localhost`, so set the variable before sharing the link.
 
-Any other static host works the same way: copy `frontend/out/`, and write `config.json` at its root. Every screen is a folder with its own `index.html`, so the host needs no rewrite rule; send unknown addresses to `404.html`. The nginx image ([frontend/Dockerfile](../frontend/Dockerfile)) does both. That image and the Pages workflow were updated for the Next.js build on Nov 25 and have not been run yet: Docker was not running on the laptop, and nothing is deployed.
+Any other static host works the same way: copy `frontend/out/`, and write `config.json` at its root. Every screen is a folder with its own `index.html`, so the host needs no rewrite rule; send unknown addresses to `404.html`. The nginx image ([frontend/Dockerfile](../frontend/Dockerfile)) does both. That image ran on the laptop on Nov 26 (above). The Pages workflow has never run, and nothing is deployed.
 
 ## Automating a release
 

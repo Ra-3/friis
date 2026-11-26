@@ -5,7 +5,7 @@ import type { CSSProperties } from "react";
  * Bars grow from a shared baseline, are 12px thick and round only at the data end.
  * The value is always printed, so nothing depends on hovering.
  */
-export interface Bar {
+interface Bar {
   label: string;
   value: number;
   /** Shown in place of the number, e.g. "$0.0003". */

@@ -23,12 +23,21 @@ def workbook(tmp_path, monkeypatch):
 
 def test_every_item_of_every_set_has_a_row_with_its_evidence(workbook):
     wb = openpyxl.load_workbook(workbook)
-    assert [wb[s].max_row - 1 for s in ("Golden", "Adversarial", "Paraphrase")] == [120, 40, 36]
+    # The three reworded sets share one sheet: 36 rewordings each (open item D8).
+    assert [wb[s].max_row - 1 for s in ("Golden", "Adversarial", "Paraphrase")] == [120, 40, 108]
     for r in wb["Golden"].iter_rows(min_row=2, values_only=True):
         if r[10]:  # citations
             assert r[11] and "(not found)" not in r[11], r[0]
-    for r in wb["Paraphrase"].iter_rows(min_row=2, values_only=True):
-        assert r[5].startswith("GQ-"), r[0]
+    reworded = list(wb["Paraphrase"].iter_rows(min_row=2, values_only=True))
+    for r in reworded:
+        assert r[5].startswith("GQ-"), r[0]  # the original question, to compare with
+    assert [
+        sum(r[0].startswith(letters) for r in reworded) for letters in ("PQ-", "PR-", "PS-")
+    ] == [
+        36,
+        36,
+        36,
+    ]
 
 
 def test_agreed_items_get_their_reviewer_and_corrected_ones_do_not(workbook, capsys):
@@ -48,8 +57,9 @@ def test_agreed_items_get_their_reviewer_and_corrected_ones_do_not(workbook, cap
 
 def test_with_no_reviews_the_sets_say_nobody_has_checked_them():
     """The committed sets carry reviewer: null until eval/reviews/<set>.csv names one."""
-    for name in ("golden", "adversarial", "paraphrase"):
+    for name, paths in review_workbook.SETS.items():
         signed = review_workbook.reviewers(name)
-        for line in (ROOT / "eval" / f"{name}_v1.jsonl").read_text().splitlines():
-            meta = json.loads(line)["metadata"]
-            assert meta["reviewer"] == signed.get(meta["id"]), meta["id"]
+        for path in paths:
+            for line in path.read_text().splitlines():
+                meta = json.loads(line)["metadata"]
+                assert meta["reviewer"] == signed.get(meta["id"]), meta["id"]

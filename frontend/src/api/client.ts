@@ -25,12 +25,18 @@ import type {
 } from "./types";
 
 /** An error the API explained (RFC 9457 problem JSON), or a failed connection. */
+/** The one problem this page shows in its own way: an account with no FRIIS role yet
+    (the API's `type` for it, RFC 9457). Every other problem is read by its words. */
+export const AWAITING_APPROVAL = "urn:friis:problem:awaiting-approval";
+
 export class ApiProblem extends Error {
   constructor(
     readonly title: string,
     readonly status: number | null,
     readonly detail: string | null = null,
     readonly requestId: string | null = null,
+    /** What kind of problem the API named, when it named one. */
+    readonly type: string | null = null,
   ) {
     super(detail ? `${title}: ${detail}` : title);
     this.name = "ApiProblem";
@@ -235,6 +241,7 @@ async function problem(response: Response, root: string): Promise<ApiProblem> {
       response.status,
       body.detail ?? null,
       body.request_id ?? requestId,
+      body.type ?? null,
     );
   } catch {
     return new ApiProblem(

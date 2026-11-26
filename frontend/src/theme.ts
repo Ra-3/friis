@@ -21,7 +21,7 @@ function chosen(kept: string | null): ThemeChoice {
  * `data-theme` the root says "light dark", so the device decides and the page follows
  * it live; with one, the reader's choice wins.
  */
-export function applyTheme(choice: ThemeChoice): void {
+function applyTheme(choice: ThemeChoice): void {
   const root = document.documentElement;
   if (choice === "system") delete root.dataset.theme;
   else root.dataset.theme = choice;

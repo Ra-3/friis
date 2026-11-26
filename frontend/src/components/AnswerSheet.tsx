@@ -36,7 +36,7 @@ const DECIDED_BY: Record<string, string> = {
   fail_closed: "Nothing could route it",
 };
 /** Below this confidence FRIIS hands the question to a person (trigger E9). */
-export const CONFIDENCE_FLOOR = 0.7;
+const CONFIDENCE_FLOOR = 0.7;
 
 type TabId = "answer" | "sources" | "trace";
 

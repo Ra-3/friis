@@ -10,7 +10,7 @@ EVAL_DB ?= $(FRIIS_EVAL_DATABASE_URL)
 IMAGE_TAG ?= local
 PROMTOOL ?= promtool
 
-.PHONY: help install lint test security eval frontend check monitoring-check image image-scan web-image up
+.PHONY: help install lint test security eval frontend check monitoring-check image image-scan web-image single-image up
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -59,6 +59,9 @@ image-scan: ## Known HIGH/CRITICAL vulnerabilities with a fix, in the built API 
 
 web-image: ## Build the web client image (nginx, static files)
 	docker build -f frontend/Dockerfile -t friis-web:$(IMAGE_TAG) .
+
+single-image: ## Build the one-container image: the web client and the API at one address
+	docker build -f deploy/single/Dockerfile -t friis:$(IMAGE_TAG) .
 
 up: ## The whole stack locally: web client :8080, API :8000, PostgreSQL :5432
 	docker compose up --build

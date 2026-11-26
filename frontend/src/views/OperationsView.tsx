@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "motion/react";
 import { type CSSProperties, useCallback, useEffect, useState } from "react";
 
 import { type Api, ApiProblem } from "../api/client";
@@ -11,7 +10,7 @@ import { Icon, type IconName } from "../components/Icon";
 import { Tabs, type Tab } from "../components/Tabs";
 import { TraceDrawer } from "../components/TraceDrawer";
 import { REVIEWERS, ROLES, ROUTE_LABELS } from "../roles";
-import { CountUp, Overlay, Presence } from "../ui/motion";
+import { CountUp, m, Overlay, Presence } from "../ui/motion";
 
 const REFRESH_MS = 5000;
 const FEED_KEPT = 60;
@@ -661,7 +660,7 @@ export function OperationsView({
       <Overlay>
         <Presence>
           {picked && (
-            <motion.button
+            <m.button
               key="scrim"
               type="button"
               className="scrim"

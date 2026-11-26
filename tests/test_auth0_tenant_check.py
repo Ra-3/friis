@@ -34,6 +34,7 @@ class Tenant:
     apis: set[str] = field(default_factory=lambda: {AUDIENCE})
     issuer: str = f"https://{DOMAIN}/"
     broken: set[str] = field(default_factory=set)  # paths that answer 500
+    sign_ups: bool = True  # the application's connections let a visitor create an account
     asked: list[str] = field(default_factory=list)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -77,7 +78,10 @@ class Tenant:
                 return httpx.Response(
                     302, headers={"location": f"{query['redirect_uri']}?{urlencode(said)}"}
                 )
-            return httpx.Response(302, headers={"location": "/u/login?state=hKFo2SBnYWxw"})
+            # Asked for its sign-up page, Auth0 shows it where accounts may be created,
+            # and its login page where they may not (seen on the owner's tenant, Nov 26).
+            page = "signup" if query.get("screen_hint") == "signup" and self.sign_ups else "login"
+            return httpx.Response(302, headers={"location": f"/u/{page}?state=hKFo2SBnYWxw"})
         if path == "/v2/logout":
             if query["returnTo"] in self.logouts:
                 return httpx.Response(302, headers={"location": query["returnTo"]})
@@ -102,6 +106,7 @@ API = f"An API with the identifier {AUDIENCE} exists"
 ORIGINS = "Each address is among the Allowed Web Origins"
 ROLE = "A logged-in user has one FRIIS role in the access token"
 MANAGER = "A portfolio manager's access token names the manager they are"
+SIGN_UP = "A new user can create an account at Auth0"
 
 
 def test_a_tenant_that_is_ready_passes_what_can_be_read_from_outside():
@@ -276,3 +281,17 @@ def test_the_command_asks_for_the_tenant_before_it_asks_the_tenant(named, monkey
     assert main(["check-auth0"], httpx.MockTransport(tenant)) == 2
     assert "set FRIIS_AUTH0_CLIENT_ID, FRIIS_AUTH0_AUDIENCE first" in capsys.readouterr().err
     assert tenant.asked == []  # nothing was sent anywhere
+
+
+def test_the_check_says_whether_a_new_user_can_create_an_account():
+    """New users sign up on Auth0's own page and then wait: FRIIS admits nobody without a
+    role, so giving the role is how the owner approves them. Whether Auth0 lets a
+    visitor sign up is the tenant's setting, and a browser can see it without logging in."""
+    found = run(Tenant())
+    assert found[SIGN_UP].ok is True and "sign-up page" in found[SIGN_UP].seen
+    closed = run(Tenant(sign_ups=False))
+    # Not a failure: an owner may want to create every account themselves.
+    assert closed[SIGN_UP].ok is None and "Disable Sign Ups" in closed[SIGN_UP].fix
+    assert "FAIL" not in report(list(closed.values()))
+    # With no address Auth0 accepts, there is no login page to ask.
+    assert SIGN_UP not in run(Tenant(callbacks=set()))

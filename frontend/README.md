@@ -61,13 +61,13 @@ The address is read at run time from `config.json`, at the site's root:
 { "apiUrl": "http://localhost:8000" }
 ```
 
-One build therefore runs against any backend: replace that file when deploying, and nothing is compiled in. If the file is missing, the client falls back to `http://localhost:8000`.
+One build therefore runs against any backend: replace that file when deploying, and nothing is compiled in. If the file is missing, the client falls back to `http://localhost:8000`. An address with no host means this site's own: the one-container image answers `{ "apiUrl": "/" }`, and its nginx passes the API's paths on (`src/config.ts`, [deploy/README.md](../deploy/README.md#one-container-one-address)).
 
 ## Signing in
 
 The client does not decide how to log in: it asks the API (`GET /api/v1/auth/config`) when it opens, so the page and the API cannot disagree (`src/desk/Desk.tsx`, `src/auth.ts`).
 
-- **`auth0`**: no secret is involved: this page is static files, so the Auth0 application is a Single Page Application and proves itself with a one-time PKCE code, never a client secret. One button leaves for Auth0's own login page (Authorization Code with PKCE). This page never sees a password. It comes back to the site's root with an access token for the FRIIS API, held in memory only, sends it with every request, and asks the API who that token is (`GET /api/v1/auth/me`) to know the role. The Auth0 SDK is downloaded only in this mode. A login that Auth0 accepts and FRIIS does not (no FRIIS role) is said plainly, with a way to log out.
+- **`auth0`**: no secret is involved: this page is static files, so the Auth0 application is a Single Page Application and proves itself with a one-time PKCE code, never a client secret. One button leaves for Auth0's own login page (Authorization Code with PKCE), and "Create an account" for its sign-up page. This page never sees a password. It comes back to the site's root with an access token for the FRIIS API, held in memory only, sends it with every request, and asks the API who that token is (`GET /api/v1/auth/me`) to know the role. The Auth0 SDK is downloaded only in this mode. A login that Auth0 accepts and FRIIS does not (no FRIIS role) is said plainly, with a way to log out. An account that has no role yet sees "Your account is waiting for approval" and "Check again": an administrator approves it by giving it a role at Auth0, and the page knows the case by the problem's `type`, not by its words.
 - **`jwt`**: FRIIS's own email-and-password form; the session lasts for the tab.
 - **`header`** (development): no login; the role is chosen in the rail.
 
@@ -121,7 +121,7 @@ The rules are stated at the top of `src/styles/tokens.css`:
 
 **Themes.** Every colour is one pair, `light-dark(light, dark)`, and the root's `color-scheme` picks the half in use. With no choice made the page follows the device, live. The control in the rail shows System, Light and Dark and marks the one in force (`src/theme.ts`); a choice sets `data-theme`, which only sets `color-scheme`. A script in the document's head applies a remembered choice before the first paint (`src/themeScript.ts`). Add a colour as a pair, never as a rule under a theme selector: on Nov 25 the light theme left the rail dark because one part of the page had its own dark colours (review log F53). `light-dark()` needs a browser from 2024 or later. Every text colour was checked against every surface it sits on, in both themes: 114 pairs, all at or above their contrast floor.
 
-**Movement** shows what changed: a step lighting as the run reaches it, a figure counting up, a drawer sliding in, the marker in the rail moving to the screen you opened. It is CSS where CSS can do it and `motion` where something leaves the page or changes place (`src/ui/motion.tsx`). A reader who asks their device for less motion gets none.
+**Movement** shows what changed: a step lighting as the run reaches it, a figure counting up, a drawer sliding in, the marker in the rail moving to the screen you opened. It is CSS where CSS can do it and `motion` where something leaves the page or changes place (`src/ui/motion.tsx`). A reader who asks their device for less motion gets none. An element that moves is written `m.div`, imported from `src/ui/motion.tsx`, never `motion.div`: what makes it move is loaded after the page is shown (`LazyMotion`, strict, which refuses the full component at run time), and that keeps 16 kB out of every first load.
 
 One rule to keep: an arrival animation holds its first frame and leaves nothing behind (`backwards`, never `both`). A transform that stays makes the element the frame of every fixed thing inside it; the request drawer is drawn at the end of the document for the same reason (`Overlay`).
 
@@ -141,9 +141,10 @@ The build is plain static files in `out/`:
 - every screen is a folder with its own `index.html`, so the host needs no rewrite rules; an unknown address gets `404.html`;
 - scripts, styles and fonts are under `/_next/static/` with a hash in their names, so they may be cached for good;
 - the fonts are bundled, so the page calls no third party;
-- a site served under a sub-path is built with `FRIIS_BASE_PATH` (GitHub Pages: `/<repository>`). The API's address is not compiled in.
+- a site served under a sub-path is built with `FRIIS_BASE_PATH` (GitHub Pages: `/<repository>`). The API's address is not compiled in;
+- the one-container image serves these same files from nginx beside the API, at one address (`deploy/single/`).
 
 ## Not built yet
 
-- **A real Auth0 login.** The Auth0 screen is built and tested against a stand-in; no tenant exists yet (open item A9). Until then the API runs in `header` mode and the role is chosen in the page.
+- **A real Auth0 login.** The Auth0 screens (log in, create an account, waiting for approval) are built and tested against a stand-in. The owner's tenant exists and passes the check; no login has got a user in yet (open item A9). Until then the API runs in `header` mode and the role is chosen in the page.
 - **Conversation history from the server.** The page keeps one thread per visit and shows its own earlier answers; it does not yet reload a thread through `GET /api/v1/threads/{thread_id}`. Leaving the Ask screen ends the conversation on the page.

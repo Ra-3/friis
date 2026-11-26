@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -10,7 +9,7 @@ import { Icon, type IconName, Mark } from "../components/Icon";
 import { isRole, ROLES } from "../roles";
 import { screenOf, SCREENS } from "../screens";
 import { THEME_CHOICES, type ThemeChoice, useTheme } from "../theme";
-import { SPRING } from "../ui/motion";
+import { m, SPRING } from "../ui/motion";
 import { CommandPalette } from "./CommandPalette";
 import { useDesk } from "./context";
 
@@ -111,7 +110,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   aria-current={view === screen.view ? "page" : undefined}
                 >
                   {view === screen.view && (
-                    <motion.span layoutId="nav-here" className="nav__here" aria-hidden="true" transition={SPRING} />
+                    <m.span layoutId="nav-here" className="nav__here" aria-hidden="true" transition={SPRING} />
                   )}
                   <Icon name={screen.icon} />
                   <span className="nav__label">{screen.label}</span>
@@ -181,7 +180,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 onClick={() => setTheme(choice.value)}
               >
                 {theme === choice.value && (
-                  <motion.span layoutId="theme-on" className="theme__on" aria-hidden="true" transition={SPRING} />
+                  <m.span layoutId="theme-on" className="theme__on" aria-hidden="true" transition={SPRING} />
                 )}
                 <Icon name={THEME_ICONS[choice.value]} size={16} />
               </button>

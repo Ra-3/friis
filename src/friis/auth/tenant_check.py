@@ -48,7 +48,12 @@ def callback_of(web: str) -> str:
 
 
 def _authorize(
-    client: httpx.Client, domain: str, client_id: str, callback: str, audience: str | None
+    client: httpx.Client,
+    domain: str,
+    client_id: str,
+    callback: str,
+    audience: str | None,
+    screen: str | None = None,
 ) -> httpx.Response:
     params = {
         "response_type": "code",
@@ -61,6 +66,8 @@ def _authorize(
     }
     if audience:
         params["audience"] = audience
+    if screen:
+        params["screen_hint"] = screen  # "signup": Auth0's sign-up page, not its login page
     return client.get(f"https://{domain}/authorize", params=params)
 
 
@@ -147,6 +154,30 @@ def check_callback(client: httpx.Client, domain: str, client_id: str, web: str) 
     return Check(name, False, f"unexpected answer: HTTP {reply.status_code}")
 
 
+def check_sign_up(client: httpx.Client, domain: str, client_id: str, callback: str) -> Check:
+    """Whether a visitor can create an account. Asked for its sign-up page, Auth0 shows
+    it where one of the application's connections lets accounts be created, and its
+    login page where none does. Either is a working tenant: with sign-up off, the owner
+    creates every account in the dashboard."""
+    name = "A new user can create an account at Auth0"
+    reply = _authorize(client, domain, client_id, callback, None, screen="signup")
+    where = urlsplit(reply.headers.get("location", "")).path
+    if reply.status_code == 302 and where.startswith("/u/signup"):
+        return Check(
+            name,
+            True,
+            "Auth0 shows its sign-up page. A new account has no FRIIS role, so FRIIS keeps it "
+            "waiting until a role is given: User Management > Users > (the user) > Roles",
+        )
+    return Check(
+        name,
+        None,
+        "sign-up is off: only accounts created in the Auth0 dashboard can log in",
+        "to let people register: Authentication > Database > Username-Password-Authentication "
+        "> Disable Sign Ups: off. Each new account then waits for a role",
+    )
+
+
 def check_logout(client: httpx.Client, domain: str, client_id: str, web: str) -> Check:
     back = callback_of(web)
     name = f"Logout may return to {back}"
@@ -206,6 +237,8 @@ def check_tenant(
                 if came_back.ok and allowed is None:
                     allowed = callback_of(address)
             checks.append(check_audience(client, domain, client_id, audience, allowed))
+            if allowed is not None:
+                checks.append(check_sign_up(client, domain, client_id, allowed))
         except httpx.HTTPError as exc:
             checks = [keys, Check("The tenant kept answering", False, type(exc).__name__)]
     return [

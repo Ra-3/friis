@@ -1,10 +1,9 @@
 "use client";
 
-import { MotionConfig } from "motion/react";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { ApiProblem, type Api, createApi } from "../api/client";
+import { ApiProblem, AWAITING_APPROVAL, type Api, createApi } from "../api/client";
 import type { Auth0Config, Role } from "../api/types";
 import { auth0Session, connectAuth0, type Auth0, type Session } from "../auth";
 import { Mark } from "../components/Icon";
@@ -12,12 +11,13 @@ import { Auth0SignIn, PasswordSignIn, type Issued } from "../components/SignIn";
 import { loadConfig } from "../config";
 import { isRole, REVIEWERS } from "../roles";
 import { remember, useRemembered } from "../storage";
+import { Motion } from "../ui/motion";
 import { ToastProvider } from "../ui/Toasts";
 import { DeskContext, type DeskValue } from "./context";
 import { Shell } from "./Shell";
 
-export const ROLE_KEY = "friis.role";
-export const SESSION_KEY = "friis.session";
+const ROLE_KEY = "friis.role";
+const SESSION_KEY = "friis.session";
 
 /** Where the page is between opening and someone being able to ask a question. */
 type Stage =
@@ -25,7 +25,9 @@ type Stage =
   | { is: "unreachable"; title: string; why: string }
   | { is: "open" } // development: no login, the role is chosen in the page
   | { is: "password" } // FRIIS's own login
-  | { is: "auth0"; auth0: Auth0; problem: string | null }
+  // `waiting`: logged in at Auth0 with an account that has no FRIIS role yet. It names
+  // the account, so its owner can tell an administrator which one to approve.
+  | { is: "auth0"; auth0: Auth0; problem: string | null; waiting?: string }
   | { is: "in"; session: Session };
 
 /** FRIIS's own login lasts for this tab only (sessionStorage), never on disk. */
@@ -93,7 +95,7 @@ export function Desk({
   const linked = useMemo<Linked | null>(() => (api ? { api, apiUrl } : found), [api, apiUrl, found]);
 
   return (
-    <MotionConfig reducedMotion="user">
+    <Motion>
       <ToastProvider>
         {linked ? (
           <Door api={linked.api} apiUrl={linked.apiUrl} connect={connect}>
@@ -103,7 +105,7 @@ export function Desk({
           <Opening />
         )}
       </ToastProvider>
-    </MotionConfig>
+    </Motion>
   );
 }
 
@@ -193,8 +195,13 @@ function Door({
         const ended = () => setStage({ is: "auth0", auth0, problem: ENDED });
         return { is: "in", session: await auth0Session(api, auth0, ended) };
       } catch (problem) {
-        // Logged in at Auth0, and the API would not let them in (no FRIIS role).
-        return { is: "auth0", auth0, problem: said(problem, "FRIIS did not accept this login.") };
+        // Logged in at Auth0, and the API would not let them in (no FRIIS role). A new
+        // account is in that state until an administrator approves it with a role.
+        const words = said(problem, "FRIIS did not accept this login.");
+        if (problem instanceof ApiProblem && problem.type === AWAITING_APPROVAL) {
+          return { is: "auth0", auth0, problem: words, waiting: await auth0.name() };
+        }
+        return { is: "auth0", auth0, problem: words };
       }
     } catch (problem) {
       return {
@@ -273,7 +280,9 @@ function Door({
           ) : (
             <Auth0SignIn
               problem={stage.problem}
+              waiting={stage.waiting ?? null}
               onLogin={() => void stage.auth0.login()}
+              onSignup={() => void stage.auth0.signup()}
               onLogout={() => stage.auth0.logout()}
             />
           )}

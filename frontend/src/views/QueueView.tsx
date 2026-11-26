@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 
 import { type Api, ApiProblem, LIST_LIMIT } from "../api/client";
@@ -8,7 +7,7 @@ import type { DecisionRequest, EscalationTicket, Role } from "../api/types";
 import { Icon } from "../components/Icon";
 import { TicketDetail } from "../components/TicketDetail";
 import { REVIEWERS, ROLES } from "../roles";
-import { EASE_OUT, Presence } from "../ui/motion";
+import { EASE_OUT, m, Presence } from "../ui/motion";
 import { useToast } from "../ui/Toasts";
 
 type Filter = "pending" | "decided" | "all";
@@ -185,7 +184,7 @@ export function QueueView({
             <ul className="queue__list" aria-label="Tickets">
               <Presence initial={false}>
                 {shown.map((ticket) => (
-                  <motion.li
+                  <m.li
                     key={ticket.ticket_id}
                     layout
                     initial={{ opacity: 0, y: 8 }}
@@ -214,7 +213,7 @@ export function QueueView({
                         <span className="queue__when">{when(ticket.created_at)}</span>
                       </span>
                     </button>
-                  </motion.li>
+                  </m.li>
                 ))}
               </Presence>
             </ul>

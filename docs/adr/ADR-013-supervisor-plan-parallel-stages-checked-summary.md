@@ -1,7 +1,7 @@
 # ADR-013: A supervisor's plan, parallel stages, and a checked summary
 
 - Date: Nov 25, 2026
-- Status: Implemented at the owner's request; measured the same day. The pattern still needs the mentor's confirmation (open item D1)
+- Status: Implemented at the owner's request; measured the same day. The owner settled the pattern on Nov 26 (D1): hierarchical, with `execution: sequential` kept as a switch
 - Related: ADR-001 (LangGraph), ADR-010 (evidence-rendered answers), ADR-012 (the model on every question), decisions D1 and D13, review findings F54 to F56
 
 ## Context

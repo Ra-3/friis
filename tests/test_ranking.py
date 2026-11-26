@@ -1,9 +1,8 @@
-"""Deterministic ranking: fusion, one hit per section, small-to-big and the retrieval grade."""
+"""Deterministic ranking: fusion, one hit per section, a section's rows and the retrieval grade."""
 
 from friis.retrieval.ranking import (
     best_per_section,
     best_rows,
-    expand_to_parents,
     grade_retrieval,
     reciprocal_rank_fusion,
     section_of,
@@ -45,14 +44,6 @@ def test_a_chunk_names_its_section():
     assert section_of("FRIIS-DOC-002:4:row:3") == "FRIIS-DOC-002:4"
     assert section_of("FRIIS-DOC-002:4") == "FRIIS-DOC-002:4"  # the section's own chunk
     assert section_of("FRIIS-DOC-007:2.1:clause:2") == "FRIIS-DOC-007:2.1"
-
-
-def test_small_to_big_returns_each_table_once_in_rank_order():
-    parent_of = {"t4-row-high": "doc2-table4", "t4-row-low": "doc2-table4", "s2-clause": None}
-    assert expand_to_parents(["t4-row-high", "s2-clause", "t4-row-low"], parent_of) == [
-        "doc2-table4",
-        "s2-clause",
-    ]
 
 
 def test_retrieval_grade():

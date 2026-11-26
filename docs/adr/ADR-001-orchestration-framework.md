@@ -27,8 +27,8 @@ The Course 5 notes recommend the **sequential** pattern and the **hierarchical**
 
 - Each route is a fixed sequence of nodes: classify → retrieve or query → assess → draft → verify → respond.
 - On the multi-agent route a supervisor (A1) owns the plan and the specialists report to it, which is the hierarchical pattern.
-- **Still open:** whether the two parallel steps (A3 with A4, A5 with A6) stay parallel or run one after the other, as the sequential pattern suggests. This needs the mentor's confirmation ([AGENTS.md](../../AGENTS.md), item 5).
-  - The graph supports either: the steps write to the shared state through additive reducers, so making them sequential changes edges, not agents.
+- **Settled by the owner on Nov 26 (D1):** the two parallel stages stay (A3 with A4, then A5 with A6), under the supervisor.
+  - The graph supports either: `execution: sequential` in `config/agents.yaml` runs one specialist at a time, with the same agents and the same answers.
 
 ## Consequences
 

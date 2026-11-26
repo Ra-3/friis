@@ -43,7 +43,15 @@ class NoRole(Exception):
     """A valid login whose user has no FRIIS role, or more than one.
 
     Its text is for the person on the login screen: which of four things is wrong, each
-    put right in another place at Auth0."""
+    put right in another place at Auth0. `awaiting_approval` marks the one that is no
+    mistake: someone has an account (they signed up at Auth0, or were created there)
+    and nobody has given it a role yet. Giving the role is how an administrator
+    approves a new user, so a page tells that person to wait, not that something broke.
+    """
+
+    def __init__(self, said: str, awaiting_approval: bool = False) -> None:
+        super().__init__(said)
+        self.awaiting_approval = awaiting_approval
 
 
 FRIIS_ROLES = [role.value for role in Role]
@@ -136,7 +144,8 @@ class Auth0Verifier:
             raise NoRole(
                 "This login has no FRIIS role: the role claim in its token is empty, so "
                 "no role is assigned to this user at Auth0. Ask an administrator to "
-                "assign exactly one."
+                "assign exactly one.",
+                awaiting_approval=True,
             )
         roles = sorted({name for name in names if isinstance(name, str) and name in FRIIS_ROLES})
         if not roles:

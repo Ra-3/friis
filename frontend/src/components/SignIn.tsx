@@ -13,21 +13,49 @@ export interface Issued {
 }
 
 /**
- * Sign in with Auth0. The button leaves for Auth0's own login page; this page never
- * sees a password. `problem` is set when a login did not get the user in: Auth0 let
- * them in and FRIIS did not (the login has no FRIIS role yet), Auth0 sent them back
- * with an error, or a login ended. They may then log in again, or log out of Auth0 to
- * come back as someone else.
+ * Sign in with Auth0. The buttons leave for Auth0's own pages; this page never sees a
+ * password. A new user creates their account there, and then waits: FRIIS admits an
+ * account once an administrator has given it a role, which is how a new user is
+ * approved. `waiting` names the account that is in that state.
+ *
+ * `problem` is set when a login did not get the user in for another reason: Auth0 sent
+ * them back with an error, the account's roles are wrong, or a login ended. They may
+ * then log in again, or log out of Auth0 to come back as someone else.
  */
 export function Auth0SignIn({
   problem,
+  waiting = null,
   onLogin,
+  onSignup,
   onLogout,
 }: {
   problem: string | null;
+  waiting?: string | null;
   onLogin: () => void;
+  onSignup: () => void;
   onLogout: () => void;
 }) {
+  if (waiting !== null) {
+    return (
+      <section className="sign-in" aria-label="Waiting for approval">
+        <h1>Your account is waiting for approval</h1>
+        <p role="status">
+          You are signed in at Auth0 as <strong>{waiting}</strong>, and this account has no FRIIS
+          role yet. An administrator approves it by giving it one. Tell them which account it is,
+          then check again.
+        </p>
+        <div className="sign-in__actions">
+          <button type="button" className="button" onClick={onLogin}>
+            Check again
+          </button>
+          <button type="button" className="button button--plain" onClick={onLogout}>
+            Log out of Auth0
+          </button>
+        </div>
+        {problem && <p className="quiet">What FRIIS said: {problem}</p>}
+      </section>
+    );
+  }
   return (
     <section className="sign-in" aria-label="Sign in">
       <h1>Sign in to FRIIS</h1>
@@ -50,12 +78,18 @@ export function Auth0SignIn({
           </div>
         </>
       ) : (
-        <button type="button" className="button" onClick={onLogin}>
-          Log in with Auth0
-        </button>
+        <div className="sign-in__actions">
+          <button type="button" className="button" onClick={onLogin}>
+            Log in with Auth0
+          </button>
+          <button type="button" className="button button--plain" onClick={onSignup}>
+            Create an account
+          </button>
+        </div>
       )}
       <p className="quiet">
-        You log in on Auth0&apos;s page and come back here. No account? Ask your FRIIS administrator.
+        You log in, or create your account, on Auth0&apos;s page and come back here. An
+        administrator approves a new account before it can be used.
       </p>
     </section>
   );

@@ -30,7 +30,7 @@ const DECIDED_BY: Record<string, string> = {
 };
 
 /** Who did a step: the agent's number, or the code that ran before any agent. */
-export function actor(event: QueryEvent): string {
+function actor(event: QueryEvent): string {
   switch (event.type) {
     case "routed":
       return event.route === "refused" ? "Guard" : "A2";
@@ -51,7 +51,7 @@ export function actor(event: QueryEvent): string {
 }
 
 /** One step of the run in plain words. */
-export function describe(event: QueryEvent): string {
+function describe(event: QueryEvent): string {
   switch (event.type) {
     case "received":
       return "Question received";

@@ -1,14 +1,38 @@
 "use client";
 
 import {
-  animate,
   AnimatePresence,
+  LazyMotion,
+  MotionConfig,
   MotionGlobalConfig,
   useReducedMotion,
   type AnimatePresenceProps,
 } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+
+/**
+ * The elements that can move: `m.div`, `m.span`. They are the small half of the
+ * animation library. The large half, what makes them move, is loaded by `Motion` below
+ * after the page is shown; until it arrives they are drawn where they end up.
+ */
+export * as m from "motion/react-m";
+
+const features = () => import("./motionFeatures").then((loaded) => loaded.default);
+
+/**
+ * Around everything that moves. It loads the animation features once, apart from the
+ * first load, and gives a reader who asks their device for less motion none.
+ * `strict` makes a full `motion.div` an error here, so the whole library cannot come
+ * back into the first load by one import.
+ */
+export function Motion({ children }: { children: ReactNode }) {
+  return (
+    <LazyMotion features={features} strict>
+      <MotionConfig reducedMotion="user">{children}</MotionConfig>
+    </LazyMotion>
+  );
+}
 
 /** Easing and springs used across the interface, so everything moves the same way. */
 export const EASE_OUT = [0.16, 1, 0.3, 1] as const;
@@ -58,15 +82,20 @@ export function CountUp({
 
   useEffect(() => {
     if (fixed) return;
-    const moving = animate(from.current, value, {
-      duration: seconds,
-      ease: EASE_OUT,
-      onUpdate: (now) => {
-        from.current = now;
-        setShown(now);
-      },
-    });
-    return () => moving.stop();
+    // A few frames of arithmetic, on the curve EASE_OUT names (ease-out-expo): no
+    // animation engine is needed to count.
+    const start = from.current;
+    const began = performance.now();
+    let frame = 0;
+    const step = (at: number) => {
+      const t = Math.min((at - began) / (seconds * 1000), 1);
+      const now = start + (value - start) * (t === 1 ? 1 : 1 - 2 ** (-10 * t));
+      from.current = now;
+      setShown(now);
+      if (t < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
   }, [value, seconds, fixed]);
 
   return <>{format(fixed ? value : shown)}</>;

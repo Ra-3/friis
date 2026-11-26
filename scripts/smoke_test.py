@@ -335,7 +335,11 @@ def _call(client: httpx.Client, check: Check, ctx: Context) -> Result:
     except httpx.HTTPError as exc:
         return Result(check.operation_id, check.method, path, None, 0.0, type(exc).__name__)
     ms = (time.perf_counter() - started) * 1000
-    replay = httpx.Response(response.status_code, headers=response.headers, text=text)
+    # The replay holds text that is already decoded, so it keeps only the header that
+    # says how to read it. Behind nginx a reply arrives compressed, and a replay that
+    # still said "gzip" would be decompressed a second time (F77).
+    kind = response.headers.get("content-type", "application/json")
+    replay = httpx.Response(response.status_code, headers={"content-type": kind}, text=text)
     problem = None
     if response.status_code != check.expect:
         problem = f"status {response.status_code}, expected {check.expect}"

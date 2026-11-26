@@ -1,0 +1,60 @@
+# Render Blueprint: FRIIS as one container on one public address (deploy/single).
+#
+# In Render: New > Blueprint, choose this repository, fill in the values it asks for
+# (the ones marked `sync: false`: they are in your .env), Apply. Render builds the
+# image, runs it, and gives it an https address. Add that address to the Auth0
+# application's three lists (deploy/README.md, "One container, one address").
+#
+# The free plan has 512 MB and a tenth of a CPU, and stops the container after 15
+# minutes without a request: the next request waits about a minute while it starts.
+services:
+  - type: web
+    name: friis
+    runtime: docker
+    dockerfilePath: ./deploy/single/Dockerfile
+    dockerContext: .
+    plan: free
+    # Ohio is where the vectors are (Astra DB, us-east-2) and close to the model
+    # (Azure East US 2). A region cannot be changed once the service exists.
+    region: ohio
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: FRIIS_ENVIRONMENT
+        value: render
+      - key: FRIIS_TICKET_STORE
+        value: postgres
+      # Login is on: a public address must never run in header mode, where a caller
+      # writes their own role.
+      - key: FRIIS_AUTH_MODE
+        value: auth0
+      - key: FRIIS_AUTH0_DOMAIN
+        sync: false
+      - key: FRIIS_AUTH0_CLIENT_ID
+        sync: false
+      - key: FRIIS_AUTH0_AUDIENCE
+        sync: false
+      # The database: Neon's direct (unpooled) URL.
+      - key: FRIIS_DATABASE_URL
+        sync: false
+      # The model and the embeddings (Azure OpenAI).
+      - key: AZURE_OPENAI_ENDPOINT
+        sync: false
+      - key: AZURE_OPENAI_API_KEY
+        sync: false
+      - key: AZURE_OPENAI_CHAT_DEPLOYMENT
+        sync: false
+      - key: AZURE_OPENAI_EMBEDDING_DEPLOYMENT
+        sync: false
+      # The vectors (Astra DB).
+      - key: ASTRA_DB_API_ENDPOINT
+        sync: false
+      - key: ASTRA_DB_APPLICATION_TOKEN
+        sync: false
+      # Traces (Langfuse). Leave the three empty to keep traces in the log only.
+      - key: LANGFUSE_PUBLIC_KEY
+        sync: false
+      - key: LANGFUSE_SECRET_KEY
+        sync: false
+      - key: LANGFUSE_BASE_URL
+        sync: false

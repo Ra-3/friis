@@ -34,7 +34,8 @@ docs
 eval
 tests
 scripts
-deploy
+deploy/*
+!deploy/single
 data/generator
 *.xlsx
 ~$*

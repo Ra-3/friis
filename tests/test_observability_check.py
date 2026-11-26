@@ -41,3 +41,17 @@ def test_only_the_requests_own_span_lines_are_read_from_the_log():
         ]
     )
     assert check.spans_in_log(log, "obs-1") == {"graph.guard", "graph.retrieve"}
+
+
+def test_a_step_is_looked_for_in_langfuse_under_the_name_it_is_shown_by():
+    """Langfuse shows "A2 classify", never "graph.classify" (F60). The check asks the
+    exporter's own function for the name, so the two cannot drift apart again (F78)."""
+    assert check.shown_in_langfuse("graph.classify") == "A2 classify"
+    assert check.shown_in_langfuse("graph.guard") == "guard"
+    assert {check.shown_in_langfuse(step) for step in check.STEPS} == {
+        "guard",
+        "A2 classify",
+        "A3 retrieve",
+        "A1 draft",
+        "A8 verify",
+    }

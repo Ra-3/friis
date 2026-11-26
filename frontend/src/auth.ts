@@ -32,6 +32,8 @@ export interface Auth0 {
   resume(): Promise<boolean>;
   /** Leave for Auth0's login page. */
   login(): Promise<void>;
+  /** Leave for Auth0's sign-up page: a new user creates their account there. */
+  signup(): Promise<void>;
   /** A valid access token for the FRIIS API (Auth0 renews it when it is due). */
   token(): Promise<string>;
   /** The email or name Auth0 gives for the user. */
@@ -91,6 +93,9 @@ export async function connectAuth0(config: Auth0Config): Promise<Auth0> {
       return client.isAuthenticated();
     },
     login: () => client.loginWithRedirect(),
+    // The same journey, opened on Auth0's sign-up page. A new account comes back with
+    // no FRIIS role, and waits until an administrator gives it one.
+    signup: () => client.loginWithRedirect({ authorizationParams: { screen_hint: "signup" } }),
     async token() {
       const token: string | undefined = await client.getTokenSilently();
       if (!token) throw new Error("Auth0 returned no access token");

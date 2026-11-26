@@ -16,7 +16,6 @@ from friis.orchestration.routing import STRICTNESS, decide_route, matching_rules
 from friis.policy import load_policy
 from friis.retrieval.ranking import (
     best_per_section,
-    expand_to_parents,
     grade_retrieval,
     reciprocal_rank_fusion,
     section_of,
@@ -173,13 +172,6 @@ def test_one_hit_per_section_ignores_the_order_candidates_arrive_in(cands, rnd):
     shuffled = list(cands)
     rnd.shuffle(shuffled)
     assert best_per_section(cands, 5) == best_per_section(shuffled, 5)
-
-
-@given(st.lists(ids, max_size=10), st.dictionaries(ids, st.none() | ids))
-def test_small_to_big_never_returns_a_chunk_twice(chunks, parent_of):
-    expanded = expand_to_parents(chunks, parent_of)
-    assert len(set(expanded)) == len(expanded)
-    assert set(expanded) == {parent_of.get(c) or c for c in chunks}
 
 
 @given(st.lists(st.floats(min_value=0, max_value=1), max_size=10), st.floats(0, 1))

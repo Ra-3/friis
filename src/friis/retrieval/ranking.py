@@ -5,7 +5,7 @@ same order (SLO 20, repeatability).
 """
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Literal
 
 RRF_K = 60
@@ -57,16 +57,6 @@ def best_per_section(candidates: Sequence[tuple[str, float]], k: int) -> list[st
             seen.add(section_of(chunk_id))
             chosen.append(chunk_id)
     return chosen
-
-
-def expand_to_parents(chunk_ids: Sequence[str], parent_of: Mapping[str, str | None]) -> list[str]:
-    """Small-to-big: swap each matched row or clause for its table or section, once."""
-    expanded: list[str] = []
-    for chunk_id in chunk_ids:
-        parent = parent_of.get(chunk_id) or chunk_id
-        if parent not in expanded:
-            expanded.append(parent)
-    return expanded
 
 
 def grade_retrieval(

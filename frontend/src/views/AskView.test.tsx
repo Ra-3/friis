@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import { type Api, ApiProblem } from "../api/client";
 import type { QueryEvent } from "../api/types";
 import { failClosed, summarisedAnswer } from "../test/contract";
-import { AskView, EXAMPLES } from "./AskView";
+import { EXAMPLES } from "../suggestions";
+import { AskView } from "./AskView";
 
 function fakeApi(overrides: Partial<Api> = {}): Api {
   return {

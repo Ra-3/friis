@@ -89,9 +89,9 @@ items:
     task: "27"
   - id: A7
     kind: Action
-    item: Create the GitHub repository and turn on Pages
-    unblocks: "The web client on GitHub Pages; GitHub Actions for CI and the container image"
-    how: "Create the repository, push, then Settings, Pages, Source: GitHub Actions. Set the repository variable FRIIS_API_URL to the deployed API"
+    item: Create the GitHub repository, then deploy (the one container on Render, or Pages with a hosted API)
+    unblocks: "A public address reviewers can open; the web client on GitHub Pages; GitHub Actions for CI and the container image"
+    how: "Create an empty private repository on GitHub and push to it (git remote add github, then git push github HEAD:main). Quickest public address, written Nov 26 and not run yet: in Render choose New, Blueprint and the repository. render.yaml describes one container that holds the web client and the API; Render asks for the 13 values marked sync: false, all of them in .env. Then add the Render address to the Auth0 application's three lists and run check-auth0 --web with it (deploy/README.md, 'On Render'). For Pages instead: Settings, Pages, Source: GitHub Actions, and set the repository variable FRIIS_API_URL to the deployed API"
     task: "30, 56"
 
   - id: A8
@@ -106,7 +106,7 @@ items:
     status: Open
     item: "Give the Auth0 user a FRIIS role, and a portfolio manager the name of the manager they are, and run one login that gets in"
     unblocks: "Login with Auth0 in the running app (Task 43). The first real login (Nov 26) reached the API, which verified the token and refused it: no FRIIS role. No login has got a user in yet"
-    how: "Nov 26: the tenant passes `uv run python -m friis.auth check-auth0` for http://localhost:5173 (a Single Page Application, the callback and logout address, the API https://friis-api). Left in the Auth0 dashboard (deploy/README.md, 'Login with Auth0', steps 3 and 4): create the roles portfolio_manager, risk_manager, compliance_officer and cio, assign exactly one to the user, and create, deploy and add to the post-login trigger the Action. The Action now writes two claims: the role, and for a portfolio manager the manager they are, from the user's app_metadata ('portfolio_manager': 'Rahul Kapoor', the name as the data has it; ADR-015). Without that name a portfolio manager reads no portfolio's rows. Add http://localhost:5173 to Allowed Web Origins (not readable from outside), and http://localhost:8080/ to the three lists before Docker. Then 'Log in again': a refusal says what the token lacks (F71), and GET /api/v1/auth/me shows the role and `manages`. No client secret is needed"
+    how: "Nov 26: the tenant passes `uv run python -m friis.auth check-auth0` for http://localhost:5173 (a Single Page Application, the callback and logout address, the API https://friis-api). Left in the Auth0 dashboard (deploy/README.md, 'Login with Auth0', steps 3 and 4): create the roles portfolio_manager, risk_manager, compliance_officer and cio, assign exactly one to the user, and create, deploy and add to the post-login trigger the Action. The Action now writes two claims: the role, and for a portfolio manager the manager they are, from the user's app_metadata ('portfolio_manager': 'Rahul Kapoor', the name as the data has it; ADR-015). Without that name a portfolio manager reads no portfolio's rows. Add http://localhost:5173 to Allowed Web Origins (not readable from outside), and http://localhost:8080/ to the three lists before Docker. Then 'Log in again': a refusal says what the token lacks (F71), and GET /api/v1/auth/me shows the role and `manages`. No client secret is needed. Since Nov 26 a new person can also create their own account ('Create an account' on the login screen): they wait until you give the account one role under User Management, Users, and that is the approval (deploy/README.md, 'New users: they sign up, you approve'). It needs the same roles and the same Action"
     task: "43"
   - id: A11
     kind: Action
@@ -133,15 +133,16 @@ items:
   # ---- Decisions ------------------------------------------------------------------------
   - id: D1
     kind: Decision
+    status: Decided
     item: Parallel agent steps or sequential pattern (mentor)
     unblocks: "Course 5 pattern compliance (ADR-001, ADR-013)"
-    how: "Decided by the owner and built Nov 25 (ADR-013): a supervisor (A1) over four specialists. GPT-5 Mini proposes the specialists once, code completes the proposal and joins it with the rules' floor, and A3 runs with A4, then A5 with A6. Live, 3 x 120: the same facts in 120 of 120. Running together saved 6 ms at the median (the shorter step is a local query). Still to do: confirm the hierarchical pattern with the mentor; execution: sequential in config/agents.yaml puts it back to one specialist at a time"
+    how: "Decided by the owner on Nov 26: hierarchical. A supervisor (A1) over four specialists, built Nov 25 (ADR-013): GPT-5 Mini proposes the specialists once, code completes the proposal and joins it with the rules' floor, and A3 runs with A4, then A5 with A6. The switch stays: execution: sequential in config/agents.yaml runs one specialist at a time, with the same agents and the same answers (Course 5 recommends the sequential pattern and names the hierarchical one for a multi-agent architecture). Live, 3 x 120: the same facts in 120 of 120; running together saved 6 ms at the median"
     task: "24, 34"
   - id: D2
     kind: Decision
     item: Mentor sign-off of ADR-001 and ADR-002 (Gate 1)
     unblocks: "Accepted ADRs become signed off"
-    how: "Present docs/adr/ADR-001 and ADR-002"
+    how: "Present docs/adr/ADR-001 and ADR-002. Ways to close it, listed for the owner on Nov 26: (1) ten minutes at the next mentor session with the two PDFs; (2) send the two PDFs and ask for a written 'accepted', recorded with its date in docs/mentor-reviews.md; (3) take it at the final review, and record the reviewers' comments as the sign-off; (4) the owner accepts both as the project's decision-maker, as for D1, and the ADRs then say so instead of 'mentor sign-off at Gate 1'"
     task: "7"
   - id: D3
     kind: Decision
@@ -173,9 +174,10 @@ items:
     task: "19, 25"
   - id: D9
     kind: Decision
+    status: Open
     item: Verify latency after deployment, including cold startup
     unblocks: "Task 29 meets 3 s single / 6 s multi-agent in the Nov 15 warm-index local-DB acceptance run: P95 2.103 s / 1.496 s. The default evidence writer removes the extra model call; the earlier design limitation no longer applies"
-    how: "Keep the targets and measure from the deployed region with its real database and traffic. Account separately for startup embedding of 374 chunks; Astra DB keys remain pending"
+    how: "Deferred by the owner on Nov 26 until FRIIS is deployed: keep the targets and measure from the deployed region with its real database and traffic, cold start included. From the laptop, about 420 ms from the model's region, on Nov 26: P95 3.561 s single route to the checked answer (misses 3 s), 5.851 s multi-agent (passes 6 s)"
     task: "29, 40"
   - id: D10
     kind: Decision
@@ -210,7 +212,7 @@ items:
     status: Open
     item: "CR-18: a paraphrase set for the offline rules"
     unblocks: "An honest routing score; the rules were tuned with the golden questions visible"
-    how: "v1 (Nov 20) stopped being unseen when F49 fixed a rule from it, v2 (Nov 25) when F55 withdrew a sentence from the planner's prompt. v3 built Nov 26 to measure D15: eval/paraphrase_v3.jsonl, 36 rewordings of 12 more golden items. Its first run, unseen, live: routing 0.944, task success 0.806, escalation recall 1.000, the same facts in three runs for 35 of 36. It stopped being unseen the same day (F72, F73). Still open: a person must confirm each rewording keeps its meaning (PR-027 reads as a request, not a question; PS-012 asks which investments are 'being evaluated', which is looser than 'decisions under review'). Build v4 before the next change to a rule or to the planner: python eval/build_paraphrase.py --generate --set v4 (add it to SETS)"
+    how: "v1 (Nov 20) stopped being unseen when F49 fixed a rule from it, v2 (Nov 25) when F55 withdrew a sentence from the planner's prompt. v3 built Nov 26 to measure D15: eval/paraphrase_v3.jsonl, 36 rewordings of 12 more golden items. Its first run, unseen, live: routing 0.944, task success 0.806, escalation recall 1.000, the same facts in three runs for 35 of 36. It stopped being unseen the same day (F72, F73). Still open: a person must confirm each rewording keeps its meaning (PR-027 reads as a request, not a question; PS-012 asks which investments are 'being evaluated', which is looser than 'decisions under review'). Build v4 before the next change to a rule or to the planner: python eval/build_paraphrase.py --generate --set v4 (add it to SETS). The review itself, one sitting: open eval/reviews/FRIIS_Review_Workbook.xlsx, sheet Paraphrase (108 rows since Nov 26: the three sets, each rewording beside the question it rewords). In each row fill the yellow columns: Verdict (Agree if it asks the same thing, Correct if the meaning moved), Correction (how it moved) and Reviewer. Save, close Excel, then run uv run python eval/review_workbook.py import"
     task: "24, 28"
   - id: D15
     kind: Decision
@@ -228,10 +230,10 @@ items:
     task: "22"
   - id: D17
     kind: Decision
-    status: Open
+    status: Decided
     item: "F61: how far one question must give the same plan every time, with the model asked on every question and nothing cached"
     unblocks: "A repeatability figure (SLO 20) that does not depend on GPT-5 Mini's choice on a borderline question"
-    how: "Everything after the plan is code and repeats. The plan is GPT-5 Mini's where no rule settles the route, and the endpoint refuses seed, temperature and top_p (tried Nov 25), so its choice cannot be pinned. Nov 25: the same facts in 118, 119 and 120 of 120 over the three full runs (target 0.98, met), and in 49 of 52 on the dev split in the evening (0.942, missed). Nov 26: the rule-based way was tried and withdrawn (D15, F72): it made 36 of 36 rewordings repeat, and cost routing. Left to decide: accept the target as measured on the full set (recommended), or a second attempt at D15 with a narrower prompt, measured on a fourth reworded set. Keeping each question's plan is a cache, ruled out on Nov 24"
+    how: "Decided by the owner on Nov 26: accept repeatability as measured on the full set. Everything after the plan is code and repeats; the plan is GPT-5 Mini's where no rule settles the route, and the endpoint refuses seed, temperature and top_p, so its choice cannot be pinned. Nov 25: the same facts in 118, 119 and 120 of 120 over the three full runs (target 0.98, met); 49 of 52 on the dev split one evening, on a failing connection. Two borderline policy questions (GQ-020, GQ-045) can change plan between runs, and when unsure the planner names the larger plan. The rule-based way was tried and withdrawn the same day (D15, F72). Keeping each question's plan is a cache, ruled out on Nov 24"
     task: "24, 33"
 
   - id: D12

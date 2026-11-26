@@ -316,6 +316,18 @@ describe("loadConfig", () => {
     expect(await loadConfig(missing)).toEqual({ apiUrl: "http://localhost:8000" });
     expect(await loadConfig(broken)).toEqual({ apiUrl: "http://localhost:8000" });
   });
+
+  it("reads an address without a host as this site's own, for one container that serves both", async () => {
+    // deploy/single: nginx serves the page and passes /api on, so the API is at the
+    // page's own address, whatever that address turns out to be on the host.
+    const same = vi.fn(async () => new Response(JSON.stringify({ apiUrl: "/" })));
+    expect(await loadConfig(same)).toEqual({ apiUrl: window.location.origin });
+    const under = vi.fn(async () => new Response(JSON.stringify({ apiUrl: "/friis/" })));
+    expect(await loadConfig(under)).toEqual({ apiUrl: `${window.location.origin}/friis` });
+    // A full address is used as it is, less a final slash.
+    const full = vi.fn(async () => new Response(JSON.stringify({ apiUrl: "https://api.example.test/" })));
+    expect(await loadConfig(full)).toEqual({ apiUrl: "https://api.example.test" });
+  });
 });
 
 describe("Sign-in (FRIIS_AUTH_MODE=jwt)", () => {
@@ -342,6 +354,7 @@ describe("Sign-in with Auth0 (FRIIS_AUTH_MODE=auth0)", () => {
     return {
       resume: vi.fn(async () => loggedIn),
       login: vi.fn(async () => undefined),
+      signup: vi.fn(async () => undefined),
       token: vi.fn(async () => "auth0-access-token"),
       name: vi.fn(async () => "risk@example.com"),
       logout: vi.fn(),
@@ -383,6 +396,43 @@ describe("Sign-in with Auth0 (FRIIS_AUTH_MODE=auth0)", () => {
     const user = userEvent.setup();
     show(<AskScreen />, api, async () => auth0);
     expect(await screen.findByRole("alert")).toHaveTextContent("This login has no FRIIS role.");
+    await user.click(screen.getByRole("button", { name: "Log out of Auth0" }));
+    expect(auth0.logout).toHaveBeenCalled();
+  });
+
+  it("offers a new user Auth0's sign-up page", async () => {
+    const user = userEvent.setup();
+    const auth0 = fakeAuth0(false);
+    show(<AskScreen />, fakeApi("auth0"), async () => auth0);
+    await user.click(await screen.findByRole("button", { name: "Create an account" }));
+    expect(auth0.signup).toHaveBeenCalled();
+    expect(auth0.login).not.toHaveBeenCalled();
+    expect(screen.getByText(/An administrator approves a new account/)).toBeInTheDocument();
+  });
+
+  it("tells someone whose account has no role yet that it is waiting for approval", async () => {
+    // A new account at Auth0 has no FRIIS role. Giving it one is how the owner approves
+    // it; until then the page says to wait, in its own words, and who is waiting.
+    const api = fakeApi("auth0");
+    vi.mocked(api.me).mockRejectedValue(
+      new ApiProblem(
+        "Forbidden",
+        403,
+        "This login has no FRIIS role: the role claim in its token is empty.",
+        "r-1",
+        "urn:friis:problem:awaiting-approval",
+      ),
+    );
+    const auth0 = fakeAuth0(true);
+    const user = userEvent.setup();
+    show(<AskScreen />, api, async () => auth0);
+    expect(await screen.findByRole("heading", { name: "Your account is waiting for approval" })).toBeInTheDocument();
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveTextContent("risk@example.com"); // whom the administrator approves
+    expect(notice).toHaveTextContent("has no FRIIS role yet");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument(); // nothing went wrong
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    expect(auth0.login).toHaveBeenCalled(); // a new token, once a role has been given
     await user.click(screen.getByRole("button", { name: "Log out of Auth0" }));
     expect(auth0.logout).toHaveBeenCalled();
   });

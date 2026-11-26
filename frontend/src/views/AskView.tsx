@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "motion/react";
 import { type CSSProperties, type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { type Api, ApiProblem } from "../api/client";
@@ -10,10 +9,8 @@ import { Icon } from "../components/Icon";
 import { Pipeline } from "../components/Pipeline";
 import { RunSlip } from "../components/RunSlip";
 import { REVIEWERS } from "../roles";
-import { EXAMPLES, SUGGESTIONS } from "../suggestions";
-import { EASE_OUT, Presence } from "../ui/motion";
-
-export { EXAMPLES, SUGGESTIONS };
+import { SUGGESTIONS } from "../suggestions";
+import { EASE_OUT, m, Presence } from "../ui/motion";
 
 /** The longest question the API accepts, and where the box starts counting down. */
 const LONGEST = 2000;
@@ -297,7 +294,7 @@ export function AskView({
         )}
 
         {latest && !running && (
-          <motion.div
+          <m.div
             key={latest.id}
             className="turn"
             ref={newest}
@@ -315,7 +312,7 @@ export function AskView({
               requestId={latest.requestId}
               reviewer={reviewer}
             />
-          </motion.div>
+          </m.div>
         )}
 
         {(running || (problem !== null && events.length > 0)) && (
@@ -343,7 +340,7 @@ export function AskView({
 
         <Presence>
           {problem && (
-            <motion.div
+            <m.div
               key="problem"
               className="problem"
               role="alert"
@@ -355,7 +352,7 @@ export function AskView({
                 <strong>{problem.title}.</strong> {problem.detail}
               </p>
               {problem.requestId && <p className="quiet">Request ID: {problem.requestId}</p>}
-            </motion.div>
+            </m.div>
           )}
         </Presence>
         <div ref={end} className="thread__end" />

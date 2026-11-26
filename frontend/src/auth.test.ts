@@ -94,7 +94,12 @@ describe("connectAuth0", () => {
     expect(await auth0.name()).toBe("Signed in");
 
     await auth0.login();
-    expect(client.loginWithRedirect).toHaveBeenCalled();
+    expect(client.loginWithRedirect).toHaveBeenLastCalledWith();
+    // A new user leaves for Auth0's sign-up page, and comes back the same way.
+    await auth0.signup();
+    expect(client.loginWithRedirect).toHaveBeenLastCalledWith({
+      authorizationParams: { screen_hint: "signup" },
+    });
     auth0.logout();
     expect(client.logout).toHaveBeenCalledWith({ logoutParams: { returnTo: ROOT } });
   });

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /** Remember a small choice between visits; work without storage (private windows). */
-export function recall(key: string): string | null {
+function recall(key: string): string | null {
   try {
     return window.localStorage.getItem(key);
   } catch {

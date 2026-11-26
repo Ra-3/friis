@@ -132,6 +132,8 @@ def test_a_login_without_exactly_one_friis_role_is_not_let_in_and_is_told_why(ro
     with pytest.raises(NoRole) as refused:
         verifier().read(token(**{ROLE_CLAIM: roles}))
     assert why in str(refused.value)
+    # Only a login with no role at all is waiting for approval: the others are mistakes.
+    assert refused.value.awaiting_approval == (roles in ("", []))
 
 
 def test_a_refusal_quotes_a_few_short_names_however_many_the_token_carries():
@@ -259,6 +261,14 @@ def test_a_bad_token_is_401_a_login_with_no_role_403_and_no_keys_503(client):
     assert f"carries no {ROLE_CLAIM} claim" in no_role.json()["detail"]
     two = client.get(f"{V1}/auth/me", headers=bearer(**{ROLE_CLAIM: ["cio", "risk_manager"]}))
     assert two.status_code == 403 and "has 2 FRIIS roles" in two.json()["detail"]
+    # Someone who has just signed up has no role yet: the same 403, named as waiting for
+    # approval, so a page can say so in its own words. The other refusals are an
+    # administrator's to put right, and carry no such name.
+    new_user = client.get(f"{V1}/auth/me", headers=bearer(**{ROLE_CLAIM: []}))
+    assert new_user.status_code == 403
+    assert new_user.json()["type"] == "urn:friis:problem:awaiting-approval"
+    assert "no role is assigned to this user at Auth0" in new_user.json()["detail"]
+    assert no_role.json()["type"] == two.json()["type"] == "about:blank"
     client.app.state.auth0 = verifier(TenantKeys(down=True))
     down = client.get(f"{V1}/auth/me", headers=bearer())
     assert down.status_code == 503 and "identity provider" in down.json()["detail"]

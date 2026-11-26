@@ -10,6 +10,7 @@ from fastapi import Depends, HTTPException, Request, Security
 from fastapi.exceptions import RequestValidationError
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 
+from friis.api.errors import AWAITING_APPROVAL, NamedProblem
 from friis.auth import Caller, InvalidToken, read_token
 from friis.auth.auth0 import Auth0Verifier, AuthUnavailable, NoRole
 from friis.auth.users import UserRepository
@@ -118,6 +119,9 @@ def get_caller(
     except NoRole as refused:
         # Logged in, and not allowed in: an administrator gives the role at Auth0. The
         # refusal says what the token carried (no claim, no role, another name, two).
+        if refused.awaiting_approval:
+            # A new account nobody has approved yet: the page says to wait.
+            raise NamedProblem(403, str(refused), AWAITING_APPROVAL) from None
         raise HTTPException(403, str(refused)) from None
     except AuthUnavailable:
         raise HTTPException(

@@ -100,7 +100,7 @@ Browsers' `EventSource` can only `GET` without custom headers, so the web client
 | Bodies | JSON, snake_case, validated by Pydantic v2. Unknown roles or enum values get 422 |
 | Caller | Set by `FRIIS_AUTH_MODE`. `auth0`: a bearer token checked on every request (signature, issuer, audience, expiry, exactly one FRIIS role). `jwt`: the token from `POST /api/v1/auth/token`. `header` (development and tests only): the `X-FRIIS-Role` header |
 | Request ID | Send `X-Request-ID` to correlate logs and traces, or the API makes one. Every response returns it, with `X-Response-Time-ms` |
-| Errors | RFC 9457 `application/problem+json`: `type`, `title`, `status`, `detail`, `instance`, `request_id`, and `errors` for validation failures |
+| Errors | RFC 9457 `application/problem+json`: `type`, `title`, `status`, `detail`, `instance`, `request_id`, and `errors` for validation failures. `type` is `about:blank` except where a client must tell one refusal from another by more than its words: `urn:friis:problem:awaiting-approval` on the 403 for a login whose account has no FRIIS role yet (Auth0 mode), which the web client shows as an account waiting for approval |
 | Caching | Every response carries `Cache-Control: no-store` |
 | Database outage | A request that needs the database gets 503 with `Retry-After: 5`, never a 500 or a hang. `/health` stays 200 |
 | Text fields | Questions, thread IDs and notes refuse control characters: 422 |

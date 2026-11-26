@@ -2,9 +2,9 @@ import type { IconName } from "./components/Icon";
 
 /** The screens of the web client. Each is a real address (a folder with its own
     index.html in the static export), so a link to one can be shared and reloaded. */
-export type View = "ask" | "queue" | "operations" | "admin" | "status";
+type View = "ask" | "queue" | "operations" | "admin" | "status";
 
-export interface Screen {
+interface Screen {
   view: View;
   href: string;
   label: string;
