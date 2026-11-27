@@ -2,7 +2,7 @@
 
 The implementation held to its specification: a traceability matrix, a code review, a scorecard, the gaps and what to do about them · reviewed Nov 27, 2026, at commit `64c5a54`
 
-**Who wrote this, and how far to trust it.** This review was written by Claude, the coding assistant that also wrote much of this code under the owner's direction. It is therefore not an independent audit. To make up for that, every status names the file, the test or the report it rests on, so a reader can check it. No source code was changed for this review. One thing changed after it, at the owner's word and on the same day: a small LCEL chain was added (CD-C2-4, review log F89), and that row and the counts show the state with it. A second batch that day added one operation and built another (the plan before a run, and ingestion from the Admin screen; review log F90 to F93): the three rows that count operations say 28, with 27 live. No requirement's status changed with it.
+**Who wrote this, and how far to trust it.** This review was written by Claude, the coding assistant that also wrote much of this code under the owner's direction. It is therefore not an independent audit. To make up for that, every status names the file, the test or the report it rests on, so a reader can check it. No source code was changed for this review. One thing changed after it, at the owner's word and on the same day: a small LCEL chain was added (CD-C2-4, review log F89), and that row and the counts show the state with it. A second batch that day added one operation and built another (the plan before a run, and ingestion from the Admin screen; review log F90 to F93): the three rows that count operations say 28, with 27 live. No requirement's status changed with it. A third batch closed three of the gaps listed below, each marked where it stands: the rate limit (F94), the 30-day purge (F75) and the summary's check for an instruction (F80). The scores are those of the review and were not raised.
 
 **What was examined:** the 107 Python files of `src/friis` (16,721 lines), the 62 test files, the web client, the configuration, the seven migrations, the deployment files, the eleven documents and the evaluation reports. **What was run for it:** the whole backend test suite on Nov 27 (1,192 passed, 5 skipped, 97.88% branch coverage); on Nov 26 the linters, the security scans, the web client's gates, and the smoke test, browser check and observability check against the container image.
 
@@ -237,7 +237,7 @@ Each finding was checked in the code or in a report on the day of this review.
 | --- | --- | --- |
 | Security | **No real login has succeeded.** Auth0 is built and tested against a stand-in; the owner's tenant issues tokens with no role (A9) | Critical |
 | Security | **A key must be rotated.** The Astra DB token was shown in a session log (K2) | Critical |
-| Security | **No rate limiting,** in the API or in nginx. Login and the per-question caps (8 model calls, $0.05, 15 s) limit the damage; nothing limits how often one caller asks | High |
+| Security | **No rate limiting,** in the API or in nginx. Login and the per-question caps (8 model calls, $0.05, 15 s) limit the damage; nothing limits how often one caller asks. *Closed the same day (F94): the one-container image's nginx limits questions and logins for each caller* | High |
 | Security | **Scans that need a host have never run:** Trivy on the image, OWASP ZAP on the address | High |
 | Security | **The default login mode is `header`,** which trusts a role the caller writes. The Azure script refuses it; a deployment made by hand with default settings would be open | Medium |
 | Security | **Few security headers.** Static pages send `X-Content-Type-Options` and `Referrer-Policy`; there is no Content-Security-Policy and no Strict-Transport-Security | Medium |
@@ -249,7 +249,7 @@ Each finding was checked in the code or in a report on the day of this review.
 | Scalability | Tested to 32 concurrent users with no error, and latency over target at that load (Nov 20) | Medium |
 | Maintainability | `graph.py` holds the wiring and most node logic in one file | Medium |
 | Technical debt | A product feature is cut: FR-24, resuming after sign-off | Medium |
-| Technical debt | Conversation turns are documented as kept for 30 days, and nothing deletes one (finding F75) | Medium |
+| Technical debt | Conversation turns are documented as kept for 30 days, and nothing deletes one (finding F75). *Closed the same day: older turns are deleted at each start* | Medium |
 | Technical debt | The summary's check does not refuse a sentence that tells the reader what to do (finding F80) | Medium |
 | Technical debt | Two declared dependencies are imported nowhere: `pgvector`, and `ragas` in the `eval` extra, which brings seven LangChain packages into the lock file | Low |
 | Technical debt | One operation in the contract answers 501: `POST /api/v1/payments/webhook` (ingestion was built on Nov 27, review log F92) | Low |
@@ -314,7 +314,7 @@ These scores are the reviewer's judgement, not measurements. Each rests on the s
 **High priority: with the deployment**
 
 3. Deploy, and treat the script's first run as its test. Then measure SLO 4 there.
-4. Add rate limiting in front of the two question endpoints: nginx's `limit_req` does it in a few lines of the template.
+4. Add rate limiting in front of the two question endpoints: nginx's `limit_req` does it in a few lines of the template. *Done on Nov 27 (F94).*
 5. Run Trivy on the image and OWASP ZAP on the address.
 6. Done on Nov 27: LCEL has one small chain, the evaluation's judge (review log F89).
 7. Record one green CI pipeline.
@@ -323,7 +323,7 @@ These scores are the reviewer's judgement, not measurements. Each rests on the s
 
 8. Add a Content-Security-Policy and Strict-Transport-Security to the nginx template.
 9. Make the service refuse to start in `header` mode when `FRIIS_ENVIRONMENT` is not `local`.
-10. Decide when the 30-day purge runs, or remove the claim (F75); make the summary check refuse an instruction (F80).
+10. Decide when the 30-day purge runs, or remove the claim (F75); make the summary check refuse an instruction (F80). *Both done on Nov 27.*
 11. Have a second person sign the golden and attack sets, and read a sample of answers in Langfuse's queue.
 12. Split `graph.py`: the wiring in one file, each agent's node beside its logic.
 13. Rehearse a rollback; deploy the monitoring rules with a place for alerts to go.
@@ -360,7 +360,7 @@ These scores are the reviewer's judgement, not measurements. Each rests on the s
 | --- | --- |
 | The site deploys and nobody can log in | The Auth0 tenant issues no role yet |
 | A leaked key is deployed | The Astra DB token was shown in a log |
-| One caller runs up cost or crowds out others | There is no rate limit |
+| One caller runs up cost or crowds out others | There is no rate limit. *Since Nov 27 there is one, in the one-container image (F94)* |
 | Answers are slower than measured | The database is an ocean away from the application |
 | The first Azure run fails part-way | The script has never run against Azure; `--delete` removes what it made |
 
@@ -368,6 +368,6 @@ These scores are the reviewer's judgement, not measurements. Each rests on the s
 
 1. Auth0 roles and Action, then one login (A9). Rotate the Astra DB token (K2).
 2. `az login`, deploy, add the address at Auth0, log in on the deployed site.
-3. Measure latency there; run Trivy and OWASP ZAP; add the rate limit.
+3. Measure latency there; run Trivy and OWASP ZAP; add the rate limit (*added on Nov 27, F94*).
 4. Settle the answer for gRPC, WebSocket and the other absent deliverables before the review.
 5. Have a second person sign the evaluation sets.

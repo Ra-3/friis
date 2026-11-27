@@ -230,3 +230,42 @@ def test_cr18_a_reworded_question_on_a_known_conflict_still_finds_it(question):
 
     [p1] = [c for c in load_policy()["conflicts"] if c["id"] == "P1"]
     assert re.search(p1["topic"], question, re.I)
+
+
+# ---- F98: found by the seventh reworded set (Nov 27) ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is the maximum sector exposure for a Medium-risk portfolio?",  # GQ-016
+        "What's the max sector exposure allowed for a Medium-risk portfolio?",  # PW-007
+        "For a Medium-risk portfolio, what is the maximum exposure to any single sector?",  # PW-008
+        "How much exposure to one sector may a medium risk fund have?",
+        "What is the per-sector limit for Medium-risk portfolios?",
+        "Medium-risk portfolios: what is the sector limit?",
+    ],
+)
+def test_f98_the_sector_cap_conflict_is_found_whichever_way_round_it_is_asked(question):
+    """Three documents disagree on the sector cap of a Medium-risk portfolio (P2). Asked
+    as "exposure to any single sector", the conflict was not recognised: the answer went
+    out with no ticket (PW-008, the seventh reworded set on its first run)."""
+    import re  # noqa: PLC0415
+
+    [p2] = [c for c in load_policy()["conflicts"] if c["id"] == "P2"]
+    assert re.search(p2["topic"], question, re.I)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is the maximum drawdown for a Medium-risk portfolio?",  # another limit
+        "Which sectors does the Medium-term outlook favour?",  # no cap asked for
+        "What is the sector exposure of the Global Growth Fund?",  # a lookup, no risk class
+    ],
+)
+def test_f98_another_question_about_a_medium_risk_portfolio_is_not_that_conflict(question):
+    import re  # noqa: PLC0415
+
+    [p2] = [c for c in load_policy()["conflicts"] if c["id"] == "P2"]
+    assert not re.search(p2["topic"], question, re.I)

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from friis.orchestration.routing import decide_route, stricter
+from friis.orchestration.routing import decide_route, matching_rules, stricter
 from friis.schemas import Route
 
 GOLDEN = Path(__file__).resolve().parents[1] / "eval" / "golden_queries.csv"
@@ -172,3 +172,71 @@ def test_a_question_about_what_we_hold_is_not_left_to_the_documents(question, fl
 def test_a_question_about_the_rules_alone_stays_a_policy_question(question):
     decision = decide_route(question, Route.RAG)
     assert (decision.route, decision.decided_by) == (Route.RAG, "model")
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        # PV-008 (the sixth reworded set, Nov 27) and PQ-004 (the first): each asks what a
+        # rule requires, in the words of a lookup ("how many", "which ... portfolios").
+        "How many regions geographically does a portfolio over $50M need to include?",
+        "Which stress tests are required to be executed monthly for portfolios exceeding $50M?",
+        "How many assets does a High-risk portfolio have to hold?",
+        "Which approvals does an investment decision require?",
+    ],
+)
+def test_a_question_about_what_a_rule_requires_is_not_a_lookup_by_rule(question):
+    """ "Must", "may" and "should" already kept such a question from the lookup rule. So
+    do "need", "required", "requires" and "have to" (review log F97): the model plans
+    it, and its plan stands."""
+    assert "explicit_lookup" not in [rule.name for rule in matching_rules(question)]
+    decision = decide_route(question, Route.RAG)
+    assert (decision.route, decision.decided_by) == (Route.RAG, "model")
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How many portfolios hold Tesla?",
+        "Which assets have a risk_score above 70?",
+        "List the holdings of the Global Growth Fund.",
+        "Show the decisions that were rejected in February 2025.",
+    ],
+)
+def test_a_lookup_in_the_data_is_still_a_lookup_by_rule(question):
+    assert "explicit_lookup" in [rule.name for rule in matching_rules(question)]
+    # The rule is a floor: with a model that planned the documents alone, both are read.
+    decision = decide_route(question, Route.RAG)
+    assert (decision.route, decision.decided_by) == (Route.HYBRID, "rule_floor")
+    assert decide_route(question, Route.SQL).route == Route.SQL
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        # PW-017 (the seventh reworded set): "positions", and the sector in the singular.
+        "Are we allowed under the investment policy to take high-risk positions in emerging"
+        " market assets?",
+        "How do our positions in Emerging Markets compare with the limit?",
+        "Is our position in technology within the policy?",
+    ],
+)
+def test_what_we_hold_is_checked_in_the_data_when_it_is_called_a_position(question):
+    """D20's rule, in the words a reworded question used for the same thing (F98)."""
+    decision = decide_route(question, Route.RAG)
+    assert (decision.route, decision.decided_by) == (Route.HYBRID, "rule_floor")
+    assert "held_sector_exposure" in decision.rules
+
+
+def test_a_question_that_names_no_we_stays_a_question_about_the_policy():
+    """PW-018 dropped "our" from the golden question. By D20 that is a question about the
+    limit itself, and it stays one: FRIIS does not guess that "we" was meant."""
+    question = "Does the investment policy authorize high-risk exposure to emerging markets?"
+    assert "held_sector_exposure" not in [rule.name for rule in matching_rules(question)]
+
+
+def test_an_asset_named_like_a_sector_is_not_the_sector():
+    """The data holds an asset called "Emerging Market ETF". Our holdings of it are a
+    question about that asset, not about the Emerging Markets sector."""
+    question = "What are our holdings of the Emerging Market ETF?"
+    assert "held_sector_exposure" not in [rule.name for rule in matching_rules(question)]

@@ -51,7 +51,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / "eval" / "golden_v1.jsonl"
 PER_CATEGORY = {"policy": 3, "lookup": 2, "hybrid": 2, "high_risk": 3, "escalation": 2}
 # Each set, and the letters its item IDs start with.
-SETS = {"v1": "PQ", "v2": "PR", "v3": "PS", "v4": "PT", "v5": "PU"}
+SETS = {"v1": "PQ", "v2": "PR", "v3": "PS", "v4": "PT", "v5": "PU", "v6": "PV", "v7": "PW"}
 PER_ITEM = 3
 INSTRUCTIONS = (
     "You rewrite questions for a test set. Write four new versions of the question that"

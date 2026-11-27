@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     # Short-term memory (Task 18, docs/architecture.md, section 7).
     memory_window_exchanges: int = 5
     memory_max_chars: int = 6000  # about 1,500 tokens
-    memory_retention_days: int = 30
+    memory_retention_days: int = 30  # older turns are deleted at each start; 0 keeps them all
 
     # Logs (Task 20): JSON lines on stderr by default; text is easier to read locally.
     log_level: str = "INFO"

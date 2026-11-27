@@ -143,7 +143,9 @@ conflicts:
     resolution: the strictest rule applies, every source is cited, and E8 escalates
   - id: P2
     name: Sector cap for Medium-risk portfolios
-    topic: '\bsector (exposure|cap|concentration|allocation)\b.*\bmedium\b|\bmedium\b.*\bsector (exposure|cap|concentration|allocation)\b'
+    # The cap, in either order with the risk class, and as "exposure to any single sector":
+    # asked that way the conflict was missed, and the answer had no ticket (review log F98).
+    topic: '\b(sector (exposure|cap|concentration|allocation|limit|weight)|per[- ]sector (exposure|cap|limit|allocation)|exposure (to|in|per) (any |a |one |each )?(single |one )?sector)\b.*\bmedium\b|\bmedium\b.*\b(sector (exposure|cap|concentration|allocation|limit|weight)|per[- ]sector (exposure|cap|limit|allocation)|exposure (to|in|per) (any |a |one |each )?(single |one )?sector)\b'
     sources: [FRIIS-DOC-001 §2, FRIIS-DOC-002 §4, FRIIS-DOC-005 §7]
     escalates: true
     resolution: the strictest rule applies, every source is cited, and E8 escalates

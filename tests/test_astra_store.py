@@ -10,7 +10,12 @@ from typing import Any
 import pytest
 
 from friis.retrieval.embeddings import cosine
-from friis.retrieval.vector_store import COLLECTION, AstraVectorStore, VectorRecord
+from friis.retrieval.vector_store import (
+    COLLECTION,
+    AstraVectorStore,
+    VectorRecord,
+    VectorStoreUnavailable,
+)
 
 
 class FakeCollection:
@@ -129,3 +134,22 @@ def test_a_corpus_version_can_be_removed():
     store = AstraVectorStore(database=db)
     store.upsert(records(4, "old") + [VectorRecord("x", [0.0, 1.0], "D", "1", "new")])
     assert store.delete_corpus("old") == 4 and list(db.collection.docs) == ["x"]
+
+
+class DataAPITimeoutException(Exception):
+    """A stand-in for astrapy's own error: the store must not depend on its class."""
+
+
+def test_a_write_astra_does_not_take_is_the_stores_own_error():
+    """astrapy raises its own timeout and HTTP errors. A caller that writes the corpus
+    (the ingest command, the Admin screen's run) is told in one way that the vectors
+    were not written, as it is when Astra DB cannot be reached at all (F39, F92)."""
+    db = FakeDatabase(existing=True)
+    store = AstraVectorStore(database=db)
+
+    def refuse(documents: list[dict[str, Any]], **_: Any) -> None:
+        raise DataAPITimeoutException("the request timed out")
+
+    db.collection.insert_many = refuse  # type: ignore[method-assign]
+    with pytest.raises(VectorStoreUnavailable, match="DataAPITimeoutException"):
+        store.upsert(records(3))

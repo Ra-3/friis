@@ -3,7 +3,7 @@
     uv run python eval/review_workbook.py export   # writes eval/reviews/FRIIS_Review_Workbook.xlsx
     uv run python eval/review_workbook.py import   # reads it back into eval/reviews/*.csv
 
-One sheet per set: golden (129), adversarial (40), paraphrase (180: the five reworded
+One sheet per set: golden (129), adversarial (40), paraphrase (252: the seven reworded
 sets of 36, each rewording beside the question it rewords). Each row shows an item's
 question and expected output next to the evidence a reviewer checks it against: the
 text of every cited clause, and for lookups the expected rows. The reviewer fills the

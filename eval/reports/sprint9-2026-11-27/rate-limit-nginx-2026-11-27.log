@@ -1,0 +1,15 @@
+# The rate limit of the one-container image, tried in a real nginx on the laptop, Nov 27, 2026
+# The Nov 26 image (friis:local) with the day's src, config, db, web build, nginx template and start.sh mounted over it;
+# offline stand-in (no model key), a throwaway database, FRIIS_ASKS_PER_MINUTE unset (120 a minute, 40 at once).
+# nginx logged each refusal as a warning (68 lines), and no error.
+
+PASS  70 plans at once: about 41 answered, the rest told to wait: {429: 29, 200: 41}
+PASS  a refusal is a problem in the API's own shape, with how long to wait: {"type": "about:blank", "title": "Too Many Requests", "status": 429, "detail": "Too many requests from this address in one minute. Wait a minute and try again."
+PASS  120 health probes in a row are all answered
+PASS  60 tool calls in a row are all answered: Counter({200: 60})
+PASS  the page itself is served
+PASS  another address still gets its answers: first {200: 41, 429: 19}, second {200: 10}
+PASS  writing a first address of one's own does not escape the count: {429: 20}
+7 of 7 checks passed
+
+32 of 32 calls passed; 28 operations checked

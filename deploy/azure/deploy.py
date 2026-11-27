@@ -29,6 +29,7 @@ one that CLI knows, and its own packer leaves `.env` out of what `az acr build` 
 """
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -62,6 +63,7 @@ PLAIN = (
     "FRIIS_AUTH0_ROLE_CLAIM",
     "FRIIS_AUTH0_MANAGER_CLAIM",
     "FRIIS_TRACE_CONTENT",
+    "FRIIS_ASKS_PER_MINUTE",  # how many questions one address may ask (deploy/single/start.sh)
 )
 # What the app cannot start without, by login mode.
 REQUIRED = {
@@ -97,6 +99,14 @@ class Names:
     @property
     def server(self) -> str:
         return f"{self.registry}.azurecr.io"
+
+
+def merged(file: Mapping[str, str | None], shell: Mapping[str, str]) -> dict[str, str | None]:
+    """`.env`, with the shell's value where the shell sets one of the names this script
+    passes on. So the cloud's own database can be named for one run, and `.env` keeps
+    the laptop's:  FRIIS_DATABASE_URL=... uv run python deploy/azure/deploy.py"""
+    names = {*SECRETS.values(), *PLAIN, *(n for needed in REQUIRED.values() for n in needed)}
+    return {**file, **{name: shell[name] for name in names if shell.get(name)}}
 
 
 def settings(env: Mapping[str, str | None], auth: str) -> tuple[dict[str, str], dict[str, str]]:
@@ -218,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
     from dotenv import dotenv_values  # noqa: PLC0415 - only this script needs it
 
     try:
-        secrets, plain = settings(dotenv_values(ROOT / ".env"), args.auth)
+        secrets, plain = settings(merged(dotenv_values(ROOT / ".env"), os.environ), args.auth)
     except NotReady as problem:
         print(f"Not ready: {problem}", file=sys.stderr)
         return 2

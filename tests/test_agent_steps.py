@@ -71,6 +71,8 @@ def test_amounts_take_their_scale():
         ("What is the latest risk score of Tesla?", "latest_risk_scores"),
         ("What is the sector exposure of the Global Growth Fund?", "sector_exposure"),
         ("Show the holdings of the Global Growth Fund.", "holdings_by_portfolio"),
+        ("Can you list what the Global Growth Fund holds?", "holdings_by_portfolio"),  # F97
+        ("What is held in the Global Growth Fund?", "holdings_by_portfolio"),  # F97
         ("What was the Global Growth Fund's return in March 2024?", "portfolio_returns"),
         ("Which portfolio has the largest total value?", "largest_portfolio"),
         ("List the inflation readings for Europe.", "indicator_series"),
@@ -297,6 +299,20 @@ def test_merged_findings_keep_the_value_that_escalates():
         analytics.use_case("limit_compliance_check", "above the allowed risk thresholds") == "UC-04"
     )
     assert analytics.use_case("unknown", "q") == "UC-01"
+
+
+def test_risk_limits_are_the_risk_thresholds_and_other_limits_are_not():
+    """Four reworded sets asked for assets "over the permitted risk limits" where the
+    golden question says "risk thresholds" (PQ-017, PR-019, PS-016, PU-016, PV-016). Read
+    as an allocation check, the unassessed asset in the fund was never looked at (F97)."""
+    for wording in (
+        "exceed the permitted risk limits",
+        "above allowed risk limits",
+        "a risk limit",
+    ):
+        assert analytics.use_case("limit_compliance_check", wording) == "UC-04"
+    for wording in ("within its concentration limits", "the sector allocation limit"):
+        assert analytics.use_case("limit_compliance_check", wording) == "UC-03"
 
 
 def test_a_long_lookup_shows_its_first_rows_and_says_more_exist():

@@ -39,7 +39,9 @@ INTENT_USE_CASE = {
     "action_request": "UC-10",
 }
 RISE_POINTS = 10  # DOC-007 §4: two consecutive rises of more than 10 points
-_RISK_THRESHOLD = re.compile(r"\brisk thresholds?\b|\brisk scores?\b|\babove 70\b", re.I)
+# "Risk limits" is the same question in other words (review log F97): four reworded sets
+# asked it so, and read as an allocation check it never looked at the assets' scores.
+_RISK_THRESHOLD = re.compile(r"\brisk (thresholds?|limits?)\b|\brisk scores?\b|\babove 70\b", re.I)
 _NO_ASSESSMENT = re.compile(
     r"\bwithout (an? )?(updated|current|recent|new) (risk )?assessment\b", re.I
 )
@@ -173,7 +175,8 @@ def lookup_plan(question: str, e: Entities) -> list[TemplateCall]:
         ]
     if pids and "sector exposure" in text:
         return [TemplateCall("sector_exposure", {"portfolio_id": p}) for p in pids]
-    if pids and re.search(r"\bholdings?\b|\bhold\b", text):
+    # "What the fund holds" and "what is held in it" ask for the holdings too (F97).
+    if pids and re.search(r"\bhold(s|ings?)?\b|\bheld\b", text):
         return [TemplateCall("holdings_by_portfolio", {"portfolio_id": p}) for p in pids]
     if pids and re.search(r"\breturns?\b|\bperformance\b", text):
         return [

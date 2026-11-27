@@ -1,6 +1,6 @@
 # ADR-002: Resolving conflicting policy rules
 
-Status: Accepted · Sprint 2, accepted Nov 12, 2026 · mentor sign-off at Gate 1
+Status: Accepted · Sprint 2, accepted Nov 12, 2026 · accepted by the owner as the project's decision-maker on Nov 27 (open item D2); no mentor signed it
 **Source:** the Project Approach Document of Oct 30, now part of the [requirements](../requirements.md), section 8
 
 ## Decision

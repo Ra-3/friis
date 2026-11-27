@@ -8,8 +8,16 @@ set -eu
 #    them. Applying them again is safe, and containers starting together take turns.
 python -m friis.db migrate
 
-# 2. nginx listens where the host says, and writes only under /tmp.
-sed "s/__PORT__/${PORT}/g" /app/deploy/nginx.conf.template > /tmp/nginx.conf
+# 2. nginx listens where the host says, and writes only under /tmp. One address may ask
+#    so many questions a minute (120 unless FRIIS_ASKS_PER_MINUTE says otherwise; raise
+#    it for a load test from one machine). Only a whole number above zero is taken: the
+#    value goes into nginx's own configuration.
+asks="${FRIIS_ASKS_PER_MINUTE:-120}"
+case "$asks" in
+    '' | *[!0-9]* | 0*) echo "FRIIS_ASKS_PER_MINUTE must be a whole number above zero" >&2; exit 1 ;;
+esac
+sed -e "s/__PORT__/${PORT}/g" -e "s/__ASKS_PER_MINUTE__/${asks}/g" \
+    /app/deploy/nginx.conf.template > /tmp/nginx.conf
 
 # 3. The API hears only this container; nginx is the one door. --proxy-headers lets the
 #    API see the caller's scheme and address as nginx passes them on.

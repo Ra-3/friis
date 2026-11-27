@@ -160,7 +160,7 @@ FRIIS keeps short-term memory only: the turns of one conversation, so that a fol
 | What a turn holds | The thread, the turn number, the speaker, the text, the asking role, the request ID and, with login, the owner |
 | What the prompt sees | The latest 5 exchanges, cut to 6,000 characters from the oldest end |
 | Older turns | Counted and stated ("N earlier turns omitted"), never silently dropped and not summarised |
-| How long | 30 days, then purged |
+| How long | 30 days (`memory_retention_days`); older turns are deleted at each start of the service |
 | Who can read a thread | With login, its owner; a reviewer reads it through a ticket's packet. In `header` mode there are no owners (review log F42) |
 
 A question without a `thread_id` is not stored. The code is `src/friis/memory.py`, and its settings are `FRIIS_MEMORY_WINDOW_EXCHANGES`, `FRIIS_MEMORY_MAX_CHARS` and `FRIIS_MEMORY_RETENTION_DAYS`.

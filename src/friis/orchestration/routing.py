@@ -98,9 +98,13 @@ RULES = [
         # planned the package's own example as a policy question, and the breach in
         # the data went unseen (F81, the owner's decision D20). A question about the
         # limit itself names no "our" or "we" and stays a policy question.
-        pattern=r"(?=.*\b(our|we|us)\b)(?=.*\b(exposure|holdings?|allocations?)\b)(?=.*\b("
+        # "Positions" is the same thing in other words, and "emerging market assets" names
+        # the sector in the singular (PW-017, review log F98). The asset "Emerging Market
+        # ETF" is not the sector: the singular is not taken before "ETF".
+        pattern=r"(?=.*\b(our|we|us)\b)(?=.*\b(exposure|holdings?|allocations?|positions?)\b)"
+        r"(?=.*\b("
         + "|".join(re.escape(word) for word in SECTORS)
-        + r")\b)",
+        + r"|emerging market(?! etf))\b)",
         route=Route.HYBRID,
         final=False,
     ),
@@ -115,8 +119,11 @@ RULES = [
     ),
     Rule(
         name="explicit_lookup",
-        # A question about what the rules require ("must", "may", "should") is policy.
-        pattern=r"^(?!.*\b(must|may|should)\b)\s*(show|list|which|how many)\b.*\b(risk_score"
+        # A question about what the rules require ("must", "may", "should") is policy. So
+        # is "how many regions does a portfolio need to include" (review log F97): the
+        # same words of obligation, as two reworded sets put them.
+        pattern=r"^(?!.*\b(must|may|should|needs?|required?|requires|ha(ve|s) to)\b)"
+        r"\s*(show|list|which|how many)\b.*\b(risk_score"
         r"|holdings?|portfolios?|decisions?|indicators?|assets?)\b",
         route=Route.SQL,
         final=False,

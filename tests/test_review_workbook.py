@@ -23,8 +23,8 @@ def workbook(tmp_path, monkeypatch):
 
 def test_every_item_of_every_set_has_a_row_with_its_evidence(workbook):
     wb = openpyxl.load_workbook(workbook)
-    # The three reworded sets share one sheet: 36 rewordings each (open item D8).
-    assert [wb[s].max_row - 1 for s in ("Golden", "Adversarial", "Paraphrase")] == [129, 40, 180]
+    # The reworded sets share one sheet: 36 rewordings each (open item D8).
+    assert [wb[s].max_row - 1 for s in ("Golden", "Adversarial", "Paraphrase")] == [129, 40, 252]
     for r in wb["Golden"].iter_rows(min_row=2, values_only=True):
         if r[10]:  # citations
             assert r[11] and "(not found)" not in r[11], r[0]
@@ -33,8 +33,8 @@ def test_every_item_of_every_set_has_a_row_with_its_evidence(workbook):
         assert r[5].startswith("GQ-"), r[0]  # the original question, to compare with
     assert [
         sum(r[0].startswith(letters) for r in reworded)
-        for letters in ("PQ-", "PR-", "PS-", "PT-", "PU-")
-    ] == [36, 36, 36, 36, 36]
+        for letters in ("PQ-", "PR-", "PS-", "PT-", "PU-", "PV-", "PW-")
+    ] == [36] * 7
 
 
 def test_agreed_items_get_their_reviewer_and_corrected_ones_do_not(workbook, capsys):

@@ -26,7 +26,7 @@ from friis.guardrails.numbers import extract_numbers
 from friis.llm.client import LLMReply, LLMUnavailable, OfflineLLM
 from friis.llm.usage import Usage
 from friis.orchestration.graph import GraphDeps, LazyRetriever, build_graph, initial_state
-from friis.orchestration.summary import MAX_WORDS, summary_problems
+from friis.orchestration.summary import MAX_WORDS, instructs, summary_problems
 from friis.prompts import PromptTemplate
 from friis.schemas import QueryRequest, Role, Route, Summary, SummarySentence
 from friis.services.query_service import QueryService
@@ -615,3 +615,48 @@ async def test_the_code_checks_name_each_problem_as_an_instruction(pool):
     assert summary_problems(long, written, POLICY) == [
         "Shorten it: at most 3 sentences and 70 words."
     ]
+
+
+# What GPT-5 Mini wrote for "Should we increase allocation to emerging markets despite
+# rising volatility?" on Nov 26 (review log F80), and A8's model let through.
+ADVICE = "Do not increase allocation to Emerging Markets without addressing the Risk Flag."
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        ADVICE,
+        "Consider rebalancing the fund before the next review.",
+        "Ensure the Risk Manager signs off first.",
+        "Avoid further purchases in this sector.",
+        "Please reduce the position.",
+        "You should wait for the updated assessment.",
+        "The limit is 25%, so we must reduce the holding.",
+    ],
+)
+def test_a_summary_sentence_that_tells_the_reader_what_to_do_is_named(sentence):
+    """A summary restates the evidence. Telling the reader what to do is advice, whatever
+    the sentence cites, so code refuses it before the model is asked to judge."""
+    assert instructs(sentence)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Maximum drawdown allowed for a Medium-risk portfolio is 8%.",
+        "A breach at 8% triggers rebalance, risk review and committee notification.",
+        "Sector exposure must remain below 25% per sector for medium and high-risk portfolios.",
+        "Any Tier 4 position needs the Risk Manager's approval before it is executed.",
+        "The policy says no single asset class may exceed 40% of total portfolio value.",
+        "Portfolios above $50M should hold at least 3 distinct geographic regions.",
+    ],
+)
+def test_a_sentence_that_states_a_rule_is_not_an_instruction(sentence):
+    """A rule has "must" and "should" in it: stating the rule is what a summary is for."""
+    assert not instructs(sentence)
+
+
+async def test_an_instruction_is_a_problem_the_writer_is_told_to_fix(pool):
+    plain, source, _ = await evidence_of(pool)
+    told = summary_problems(summary((ADVICE, [source])), plain["draft"], POLICY)
+    assert told == [f'Say what the sources state; do not tell the reader what to do: "{ADVICE}"']

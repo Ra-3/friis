@@ -27,7 +27,7 @@ Each section keeps the answers as they were given on its date. Where the build h
 | RAGAS will score RAG quality (Nov 13) | RAGAS was not adopted. FRIIS's own judge (`friis.evaluation.judge`) and code checks score every SLO |
 | Astra DB and Langfuse wait for keys (Nov 13, 15) | Langfuse is live since Nov 15 and Astra DB since Nov 20 |
 | 14 of 20 SLOs are not measured (Nov 13) | Every SLO is measured. Latency is the one that fails ([readiness review](production-readiness.md)) |
-| Streamlit UI, 15 endpoints, 271 tests (Nov 6) | A React web client on Next.js, 28 operations, 1,233 backend tests |
+| Streamlit UI, 15 endpoints, 271 tests (Nov 6) | A React web client on Next.js, 28 operations, 1,280 backend tests |
 
 ## Nov 6 · Backend wiring
 
@@ -426,7 +426,7 @@ scores = await self.chain.ainvoke({"item": item, "obs": obs})
 | Decision | Asked | Today |
 | --- | --- | --- |
 | D1: parallel steps or the sequential pattern | Nov 13, 15 | The owner chose the hierarchical pattern with parallel stages and it is built; on Nov 26 the owner settled it, keeping the switch to sequential |
-| D2: sign-off of ADR-001 and ADR-002 for Gate 1 | Nov 13 | Open |
+| D2: sign-off of ADR-001 and ADR-002 for Gate 1 | Nov 13 | Closed on Nov 27 without a mentor's signature: the owner accepts both as the project's decision-maker. What reviewers say of them on Nov 28 is recorded here |
 | D3: the judge model | Nov 6, 13 | Decided by the owner on Nov 20: gpt-5-mini |
 | API decisions M1–M9 | Nov 6 | In the [API reference](api.md) |
 

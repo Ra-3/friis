@@ -5,7 +5,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import FastAPI
@@ -41,7 +41,7 @@ from friis.db.pool import make_pool
 from friis.escalation.postgres import PostgresEscalationRepository
 from friis.escalation.repository import EscalationRepository, InMemoryEscalationRepository
 from friis.llm.client import client_from_environment
-from friis.memory import InMemoryThreadMemory, PostgresThreadMemory
+from friis.memory import InMemoryThreadMemory, PostgresThreadMemory, ThreadMemory
 from friis.observability.langfuse_trace import observer_from_environment
 from friis.observability.metrics import Metrics
 from friis.observability.ops_feed import ObservedEscalations, OpsFeed
@@ -166,18 +166,40 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     warm = (
         asyncio.create_task(_warm(retriever, app.state.tracer)) if retriever is not None else None
     )
+    # Keep the retention period the documents state (review log F75): in the background,
+    # so a slow database never delays the start.
+    purge = asyncio.create_task(
+        purge_old_turns(app.state.memory, app.state.settings.memory_retention_days)
+    )
     try:
         yield
     finally:
-        if warm is not None:
-            warm.cancel()
-            with suppress(asyncio.CancelledError):
-                await warm
+        for task in (warm, purge):
+            if task is not None:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
         if pool is not None:
             await pool.close()
         if app.state.langfuse is not None:
             # Close startup/request spans before flushing their buffered observations.
             await asyncio.to_thread(app.state.langfuse.shutdown)
+
+
+async def purge_old_turns(memory: ThreadMemory, days: int) -> int | None:
+    """Delete the conversation turns older than the retention period, once at each start
+    and with one statement (review log F75; decided under the owner's delegation of
+    Nov 27). Returns how many went. Zero days keeps every turn. A database that does not
+    answer is a warning, never a failed start: the next start tries again."""
+    if days <= 0:
+        return None
+    try:
+        removed = await memory.purge(timedelta(days=days))
+    except Exception as exc:  # startup never fails on this
+        log.warning("old conversation turns not purged at startup: %s", type(exc).__name__)
+        return None
+    log.info("conversation turns older than %d days purged at startup: %d", days, removed)
+    return removed
 
 
 async def _warm(retriever: LazyRetriever, tracer: Tracer) -> None:

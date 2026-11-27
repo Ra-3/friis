@@ -10,27 +10,27 @@ rows:
   - row: 7
     starts: "Repo + GitHub Flow"
     status: In Progress
-    evidence: "Done: .env.example, merge-request templates (.gitlab/), conventional commits. Open: a GitHub PR template and protected main (repository settings, owner)"
+    evidence: "Done: .env.example, merge-request templates (.gitlab/), a pull-request template (.github/, Nov 27), conventional commits, and gitleaks over the whole history (Nov 26: no secret in 41 commits). Open: that main is protected is a repository setting, for the owner to confirm"
   - row: 16
     starts: "Dockerfile + docker-compose"
     status: In Progress
     evidence: "Dockerfile, docker-compose.yml and pre-commit (ruff, mypy, gitleaks) exist; CI builds the image. Nov 26: both images built and run on the laptop for the first time (API 715 MB, web 85 MB): smoke test 31 of 31 and browser check 41 of 41 against the containers. The same day a third image holds both parts behind one address (deploy/single, make single-image): the same two checks and the observability check, 7 of 7, through its nginx, live. Open: one docker compose up of the whole stack, which uses the database .env names (Task 56)"
   - row: 20
     starts: "Docs-as-code"
-    status: In Progress
-    evidence: "ADR-001 to ADR-015 and Mermaid diagrams in docs/. Nov 25: the 25 documents were merged into 11, one concern each, with one PDF for each (README, Documents; scripts/build_pdfs.py). Open: board cards linked to issues/PRs"
+    status: Done
+    evidence: "ADR-001 to ADR-015 and Mermaid diagrams in docs/; thirteen documents, one concern each, with a PDF for each (README, Documents; scripts/build_pdfs.py). The board's cards are not linked to issues or pull requests: a one-person repository has none, and each tracker row names its evidence instead (closed so on Nov 27)"
   - row: 22
     starts: "ADR-002 policy-conflict rule"
     status: Done
-    evidence: "ADR-002 accepted; P1-P7 in config/policy_limits.yaml; strictest rule, both cited, E8. Mentor sign-off is open item D2"
+    evidence: "ADR-002 accepted; P1-P7 in config/policy_limits.yaml; strictest rule, both cited, E8. No mentor signed it: the owner accepted it as the project's decision-maker on Nov 27 (D2)"
   - row: 23
     starts: "CI v1"
     status: Done
     evidence: ".github/workflows/ci.yml and .gitlab-ci.yml: lint, types, tests, evaluation gates, image build; both call make check"
   - row: 28
     starts: "Golden set v1"
-    status: In Progress
-    evidence: "129 items (eval/golden_v1.jsonl) from eval/build_golden.py: 120 in the package's proportions (36, 24, 24, 24, 12) and, since Nov 26, its nine other example queries (37, 27, 25, 26, 14 in all). Every item carries the package's four labels: query type, risk level, retrieval mode and escalation (review log F81, the owner's decision D19). Open: independent review (eval/reviews/FRIIS_Review_Workbook.xlsx)"
+    status: Done
+    evidence: "129 items (eval/golden_v1.jsonl) from eval/build_golden.py: 120 in the package's proportions (36, 24, 24, 24, 12) and, since Nov 26, its nine other example queries (37, 27, 25, 26, 14 in all). Every item carries the package's four labels: query type, risk level, retrieval mode and escalation (review log F81, the owner's decision D19). Not read line by line by a person: closed without a signature on Nov 27 (open item A2); the reviewer's workbook stays in eval/reviews"
   - row: 29
     starts: "Eval harness"
     status: Done
@@ -131,3 +131,15 @@ rows:
     starts: "UI: risk-tier badge"
     status: Done
     evidence: "frontend/: the answer sheet shows who decides, quoted clauses under their references, rows as a table, numbered sources, the risk level, confidence against the 0.70 line and the routing slip (which agent did what, and who chose the route); the review queue shows the six-part ticket packet and records the decision once"
+  - row: 89
+    starts: "Prod environment as code"
+    status: In Progress
+    evidence: "The environment is code: deploy/azure/deploy.py (12 tests; --plan prints every command with the keys hidden), render.yaml and deploy/single/. How to go back to the version before is written in deploy/README.md. Open: the drill itself, which needs two deployments (A7). No blue-green or canary split is planned for one replica"
+  - row: 92
+    starts: "CHANGELOG, tag v0.9"
+    status: In Progress
+    evidence: "CHANGELOG.md written on Nov 27: 0.1 (Prototype 1), 0.2 (Prototype 2), 0.9 (Prototype 3), and 1.0 waiting for go-live, each with its commit. Open: the tags themselves, which the owner approves, and the deployment (A7)"
+  - row: 96
+    starts: "Final SLO run on full golden set"
+    status: Done
+    evidence: "Tracker Task 55. Nov 26: the 129 golden questions with the judge, published to Langfuse (eval/reports/sprint9-2026-11-26/live-golden-129-judged.md): task success 0.953, routing 0.977, escalation recall 1.000, SQL correctness 1.000, cost $0.00035 a question; by the judge (gpt-5-mini, the writer's own model): faithfulness 0.905, accuracy 0.928. Nov 25: the 40 attacks, all blocked (live-adversarial-plan-hybrid.md), and 3 x 120 for repeatability. All from the owner's laptop, so SLO 4 fails there (P95 3.423 s on a single route) and is measured again where FRIIS runs (D9)"

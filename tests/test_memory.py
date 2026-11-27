@@ -1,12 +1,15 @@
 """Task 18: short-term memory per thread, its window, and the thread endpoint."""
 
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from friis.api.app import create_app
+from friis.api.app import create_app, purge_old_turns
+from friis.db.migrate import migrate
 from friis.db.pool import make_pool
 from friis.memory import InMemoryThreadMemory, PostgresThreadMemory, Turn, window
 from friis.settings import Settings
@@ -92,3 +95,48 @@ def test_a_question_without_a_thread_id_is_not_stored():
     with TestClient(app) as c:
         c.post("/api/v1/queries", headers=PM, json={"question": "One-off question here?"})
     assert app.state.memory._threads == {}
+
+
+class Unreachable(InMemoryThreadMemory):
+    """A store whose database does not answer."""
+
+    async def purge(self, older_than: timedelta) -> int:
+        raise OSError("connection refused")
+
+
+@pytest.mark.anyio
+async def test_the_start_up_purge_keeps_the_retention_period_and_never_fails_a_start(caplog):
+    """F75: the documents say a turn is kept for 30 days. `purge_old_turns` is what the
+    service runs at each start to keep that promise."""
+    memory = InMemoryThreadMemory()
+    await memory.append("t1", "user", "What is the Tier 4 cap?", "portfolio_manager", "r1")
+    assert await purge_old_turns(memory, days=30) == 0  # nothing is that old
+    assert len(await memory.history("t1")) == 1
+    assert await purge_old_turns(memory, days=0) is None  # zero days: kept for ever
+    assert len(await memory.history("t1")) == 1
+    # A database that does not answer is a warning: the next start tries again.
+    with caplog.at_level("WARNING", logger="friis.api"):
+        assert await purge_old_turns(Unreachable(), days=30) is None
+    assert "old conversation turns not purged at startup: OSError" in caplog.text
+
+
+def test_the_service_purges_old_turns_when_it_starts(scratch_database: str):
+    """One turn from 31 days ago and one from today: after a start only today's is left."""
+    migrate(scratch_database)
+    with psycopg.connect(scratch_database, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO conversation_turns (thread_id, turn, speaker, text, created_at)"
+            " VALUES ('old', 1, 'user', 'a question of last month', now() - interval '31 days'),"
+            "        ('new', 1, 'user', 'a question of today', now())"
+        )
+    settings = Settings(_env_file=None, ticket_store="postgres", database_url=scratch_database)
+    with TestClient(create_app(settings)) as api:
+        assert api.get("/health").status_code == 200
+        left: list[tuple[str]] = []
+        for _ in range(100):  # the purge runs in the background of the start
+            with psycopg.connect(scratch_database) as conn:
+                left = conn.execute("SELECT thread_id FROM conversation_turns").fetchall()
+            if left == [("new",)]:
+                break
+            time.sleep(0.05)
+    assert left == [("new",)]

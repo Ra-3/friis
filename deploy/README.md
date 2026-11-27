@@ -21,7 +21,7 @@ Every question makes model calls and database round trips, so distance is latenc
 - **Put the API next to the model.** The Azure OpenAI resource is in East US 2. From a laptop about 420 ms away, each model call cost roughly 0.4 s more and each new connection 1.4 s.
   - On Azure, deploy to East US 2.
   - On AWS, us-east-1 or us-east-2 are the nearest.
-- **Put the database next to the API.** Neon's `production` branch is in `aws-ap-southeast-1` (Singapore). From a US region that is a long round trip on every query. Either move the data to a Neon project near the API, or deploy the API near Singapore and accept the distance to the model. This is the owner's choice (open item D9).
+- **Put the database next to the API.** Neon's `production` branch is in `aws-ap-southeast-1` (Singapore). From a US region that is a long round trip on every query. Either move the data to a Neon project near the API, or deploy the API near Singapore and accept the distance to the model. This is the owner's choice (open item D9). "A database beside the app", below, is the first way: Neon has a region in East US 2 itself.
 
 ## Settings
 
@@ -218,6 +218,47 @@ uv run python deploy/azure/deploy.py --delete      # when the demo is over: remo
 - **The database** is the one `.env` names, Neon `production`. The container applies pending migrations when it starts (0007 on its first start, open item A12).
 - **Login is on.** `--auth auth0` is the default and needs open item A9 done before anyone gets in: add the printed address to the application's three lists, then run `check-auth0 --web` with it. `--auth jwt` uses FRIIS's own login instead (`FRIIS_JWT_SECRET` in `.env`, users from `python -m friis.auth create-user`), which works without Auth0. `header` is refused.
 - **Latency there is not SLO 4's figure** until it is measured (open item D9): the model is in the same region, and Neon is in Singapore, so each database statement crosses the Pacific.
+
+#### A database beside the app
+
+The model, the container and Astra DB are then all in the eastern United States, and the database is the one part that is not. A question asks the database once (a policy question) to five times or more (a full review with a ticket), and each statement from Virginia to Singapore is about 230 ms. Neon offers `azure-eastus2`, the model's own region, and a Neon project cannot change its region, so the way is a second project:
+
+```bash
+neon projects create --name friis-eastus2 --region-id azure-eastus2   # prints the new project's ID
+export CLOUD_DB="$(neon connection-string --project-id <id>)"         # the direct address; it holds the password, so print it nowhere
+FRIIS_DATABASE_URL="$CLOUD_DB" uv run python -m friis.db migrate seed load-data
+FRIIS_DATABASE_URL="$CLOUD_DB" uv run python -m friis.retrieval ingest   # the chunks' text; with the Astra keys unset in the shell it writes no vector
+FRIIS_DATABASE_URL="$CLOUD_DB" uv run python deploy/azure/deploy.py --always-on
+```
+
+- **The shell names the cloud's database for one run** (`deploy.merged`): `.env` keeps the laptop's, and the app's secret gets the cloud's. Only the names the script passes on are taken from the shell.
+- Tickets, conversations and the audit log start empty there. The Singapore project is not touched and stays the laptop's database.
+- `--always-on` keeps one replica running: no first request waits for a container to start.
+- **Not done yet** (Nov 27): this was written with the commands' own help and has not been run.
+
+#### How many questions one address may ask
+
+The one-container image's nginx limits what costs money or can be guessed at (review log F94). Nothing else is limited.
+
+| Calls | Limit for one address | Over it |
+| --- | --- | --- |
+| A question, its stream, the plan before a run | 120 a minute, 40 at once | 429 in the API's error shape, with `Retry-After: 60` |
+| FRIIS's own login (`jwt` mode) | 10 a minute, 5 at once | The same |
+
+- `FRIIS_ASKS_PER_MINUTE` changes the first figure (`deploy/single/start.sh` takes a whole number above zero and nothing else). Raise it for a load test from one machine: `FRIIS_ASKS_PER_MINUTE=6000 uv run python deploy/azure/deploy.py`.
+- **Who a caller is:** behind a host's load balancer every request arrives from the balancer, so nginx counts the last address the balancer put in `X-Forwarded-For`, and believes that header only from a private network. A caller who writes the header themselves is still counted under their real address.
+- Tried in a real nginx on Nov 27 ([log](../eval/reports/sprint9-2026-11-27/rate-limit-nginx-2026-11-27.log)): 70 plans at once gave 41 answers and 29 refusals; a second address was not held back by the first; 120 health probes and 60 tool calls were all answered.
+
+#### Going back to the version before
+
+Every run of the script builds an image named by its commit and the minute (`friis:<commit>-<yyyymmddhhmm>`), and the registry keeps them all. To put the last one back, point the app at its image again:
+
+```bash
+az acr repository show-tags --name <registry> --repository friis --orderby time_desc --output table
+az containerapp update --name friis --resource-group friis-demo --image <registry>.azurecr.io/friis:<the tag before>
+```
+
+The settings and the secrets stay as they are; only the image changes. A migration is never undone by this: FRIIS's migrations only add, so the version before runs on the newer schema. **Not drilled yet:** it needs two deployments.
 
 Any host that runs one container works the same way (Fly.io, Google Cloud Run): give it the same variables, and add its address at Auth0.
 

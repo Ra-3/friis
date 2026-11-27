@@ -140,21 +140,25 @@ class AstraVectorStore:
     def upsert(self, records: list[VectorRecord]) -> None:
         for start in range(0, len(records), self.BATCH):
             batch = records[start : start + self.BATCH]
-            # Replace: drop any earlier copy of these chunks, then write them in one call.
-            self._collection.delete_many({"_id": {"$in": [r.chunk_id for r in batch]}})
-            self._collection.insert_many(
-                [
-                    {
-                        "_id": r.chunk_id,
-                        "$vector": r.vector,
-                        "doc_id": r.doc_id,
-                        "section": r.section,
-                        "corpus_version": r.corpus_version,
-                    }
-                    for r in batch
-                ],
-                ordered=False,
-            )
+            documents = [
+                {
+                    "_id": r.chunk_id,
+                    "$vector": r.vector,
+                    "doc_id": r.doc_id,
+                    "section": r.section,
+                    "corpus_version": r.corpus_version,
+                }
+                for r in batch
+            ]
+            try:
+                # Replace: drop any earlier copy of these chunks, then write them in one call.
+                self._collection.delete_many({"_id": {"$in": [r.chunk_id for r in batch]}})
+                self._collection.insert_many(documents, ordered=False)
+            except Exception as exc:  # astrapy raises its own timeout and HTTP errors
+                # A batch may now be missing: writing the corpus again puts it back.
+                raise VectorStoreUnavailable(
+                    f"Astra DB did not take the vectors: {type(exc).__name__}"
+                ) from exc
 
     def search(self, vector: list[float], k: int) -> list[tuple[str, float]]:
         hits = self._collection.find({}, sort={"$vector": vector}, limit=k, include_similarity=True)

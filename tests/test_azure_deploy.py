@@ -117,3 +117,21 @@ def test_the_plan_prints_without_azure_and_without_a_key(capsys, monkeypatch, tm
     printed = capsys.readouterr().out
     assert "az containerapp create" in printed and "az acr build" in printed
     assert not [key for key in KEYS if key in printed]
+
+
+def test_the_shell_names_the_clouds_own_database_for_one_run():
+    """`.env` keeps the laptop's database. For a deployment the cloud's own is named in
+    the shell, and only the names this script passes on are taken from there."""
+    cloud = "postgresql://u:cloud-password@ep-y.eastus2.azure.neon.tech/neondb"
+    shell = {"FRIIS_DATABASE_URL": cloud, "FRIIS_ASKS_PER_MINUTE": "600", "HOME": "/Users/x"}
+    env = deploy.merged(ENV, shell)
+    assert env["FRIIS_DATABASE_URL"] == cloud and "HOME" not in env
+    assert env["AZURE_OPENAI_API_KEY"] == "model-key"  # what the shell does not set stays
+    secrets, plain = deploy.settings(env, "auth0")
+    assert secrets["database-url"] == cloud
+    assert plain["FRIIS_ASKS_PER_MINUTE"] == "600"  # a setting, not a secret
+    # An empty value in the shell does not blank what `.env` has.
+    assert (
+        deploy.merged(ENV, {"FRIIS_DATABASE_URL": ""})["FRIIS_DATABASE_URL"]
+        == ENV["FRIIS_DATABASE_URL"]
+    )

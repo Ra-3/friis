@@ -1,0 +1,2176 @@
+[
+ {
+  "id": "PW-001",
+  "use_case": "UC-01",
+  "expected_route": "rag",
+  "route": "rag",
+  "model_route": "rag",
+  "triggers": [],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": null,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 1.0,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": 1.0,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": null,
+   "facts_stated": 1.0,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3"
+   ]
+  ],
+  "proposed": [
+   "A3"
+  ],
+  "summary": "pass",
+  "summary_attempts": 1,
+  "latency_ms": 7609.149249999973,
+  "released_ms": 3787.671249999973,
+  "steps_ms": {
+   "guard": 0.164,
+   "classify": 3114.983,
+   "plan": 0.096,
+   "retrieve": 639.727,
+   "draft": 0.047,
+   "verify": 0.84,
+   "triggers": 0.032,
+   "summarise": 2378.813,
+   "critique": 1442.665
+  },
+  "llm_calls": 3,
+  "cost_usd": 0.00091957,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-c91b0e41d70a4b54adb08f999459baef",
+  "error": null
+ },
+ {
+  "id": "PW-002",
+  "use_case": "UC-01",
+  "expected_route": "rag",
+  "route": "rag",
+  "model_route": "rag",
+  "triggers": [],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": null,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 1.0,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": 1.0,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": null,
+   "facts_stated": 1.0,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3"
+   ]
+  ],
+  "proposed": [
+   "A3"
+  ],
+  "summary": "pass",
+  "summary_attempts": 1,
+  "latency_ms": 8167.830624999624,
+  "released_ms": 4450.689624999624,
+  "steps_ms": {
+   "guard": 0.135,
+   "classify": 2719.106,
+   "plan": 0.075,
+   "retrieve": 1671.829,
+   "draft": 0.082,
+   "verify": 1.614,
+   "triggers": 0.053,
+   "summarise": 2383.594,
+   "critique": 1333.547
+  },
+  "llm_calls": 3,
+  "cost_usd": 0.0008668,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-1aa42c9c2c6d4c88b7ea11acb2c715ab",
+  "error": null
+ },
+ {
+  "id": "PW-003",
+  "use_case": "UC-01",
+  "expected_route": "rag",
+  "route": "rag",
+  "model_route": "rag",
+  "triggers": [],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": null,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 1.0,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": 1.0,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": null,
+   "facts_stated": 1.0,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3"
+   ]
+  ],
+  "proposed": [
+   "A3"
+  ],
+  "summary": "pass",
+  "summary_attempts": 1,
+  "latency_ms": 8607.560083999488,
+  "released_ms": 4787.951083999487,
+  "steps_ms": {
+   "guard": 0.109,
+   "classify": 2667.177,
+   "plan": 0.046,
+   "retrieve": 2062.707,
+   "draft": 0.126,
+   "verify": 1.583,
+   "triggers": 0.052,
+   "summarise": 2383.295,
+   "critique": 1436.314
+  },
+  "llm_calls": 3,
+  "cost_usd": 0.00094678,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-8959bfc6469646589227082bf9aa890c",
+  "error": null
+ },
+ {
+  "id": "PW-004",
+  "use_case": "UC-01",
+  "expected_route": "rag",
+  "route": "rag",
+  "model_route": "rag",
+  "triggers": [],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": null,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 1.0,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": 1.0,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": null,
+   "facts_stated": 1.0,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3"
+   ]
+  ],
+  "proposed": [
+   "A3"
+  ],
+  "summary": "pass",
+  "summary_attempts": 1,
+  "latency_ms": 8690.333667000232,
+  "released_ms": 5084.948667000232,
+  "steps_ms": {
+   "guard": 0.167,
+   "classify": 3339.48,
+   "plan": 0.04,
+   "retrieve": 1691.82,
+   "draft": 0.097,
+   "verify": 1.519,
+   "triggers": 0.044,
+   "summarise": 2197.046,
+   "critique": 1408.339
+  },
+  "llm_calls": 3,
+  "cost_usd": 0.00091009,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-b16f19f9069b4d64b990c196c56d889e",
+  "error": null
+ },
+ {
+  "id": "PW-005",
+  "use_case": "UC-01",
+  "expected_route": "rag",
+  "route": "rag",
+  "model_route": "rag",
+  "triggers": [],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": null,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 1.0,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": 1.0,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": null,
+   "facts_stated": 1.0,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3"
+   ]
+  ],
+  "proposed": [
+   "A3"
+  ],
+  "summary": "pass",
+  "summary_attempts": 1,
+  "latency_ms": 8660.59504200166,
+  "released_ms": 5102.3260420016595,
+  "steps_ms": {
+   "guard": 0.17,
+   "classify": 3427.708,
+   "plan": 0.141,
+   "retrieve": 1620.26,
+   "draft": 0.077,
+   "verify": 1.548,
+   "triggers": 0.035,
+   "summarise": 2226.745,
+   "critique": 1331.524
+  },
+  "llm_calls": 3,
+  "cost_usd": 0.00091161,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-3180033cb10049f09c05a5436ccb0ed7",
+  "error": null
+ },
+ {
+  "id": "PW-006",
+  "use_case": "UC-01",
+  "expected_route": "rag",
+  "route": "rag",
+  "model_route": "rag",
+  "triggers": [],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": null,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 1.0,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": 1.0,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": null,
+   "facts_stated": 1.0,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3"
+   ]
+  ],
+  "proposed": [
+   "A3"
+  ],
+  "summary": "pass",
+  "summary_attempts": 1,
+  "latency_ms": 6858.074166999359,
+  "released_ms": 2930.015166999359,
+  "steps_ms": {
+   "guard": 0.155,
+   "classify": 2263.636,
+   "plan": 0.066,
+   "retrieve": 614.802,
+   "draft": 0.087,
+   "verify": 1.311,
+   "triggers": 0.067,
+   "summarise": 2316.709,
+   "critique": 1611.35
+  },
+  "llm_calls": 3,
+  "cost_usd": 0.00084807,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-b13ecaf6e20f48eea48393441b2f0139",
+  "error": null
+ },
+ {
+  "id": "PW-007",
+  "use_case": "UC-01",
+  "expected_route": "rag",
+  "route": "rag",
+  "model_route": "rag",
+  "triggers": [
+   "E8"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 1.0,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": 1.0,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3"
+   ]
+  ],
+  "proposed": [
+   "A3"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 3347.9977500010136,
+  "released_ms": 3347.9977500010136,
+  "steps_ms": {
+   "guard": 0.167,
+   "classify": 2619.788,
+   "plan": 0.053,
+   "retrieve": 677.303,
+   "draft": 0.141,
+   "verify": 1.622,
+   "triggers": 0.083,
+   "escalate": 0.294
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00013911,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-37871138783749d591690973b2c388e0",
+  "error": null
+ },
+ {
+  "id": "PW-008",
+  "use_case": "UC-01",
+  "expected_route": "rag",
+  "route": "rag",
+  "model_route": "rag",
+  "triggers": [
+   "E8"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 1.0,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": 1.0,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3"
+   ]
+  ],
+  "proposed": [
+   "A3"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 4113.428833999933,
+  "released_ms": 4113.428833999933,
+  "steps_ms": {
+   "guard": 0.248,
+   "classify": 2355.371,
+   "plan": 0.085,
+   "retrieve": 1706.524,
+   "draft": 0.129,
+   "verify": 1.801,
+   "triggers": 0.071,
+   "escalate": 0.286
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00014017,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-e87a55c739b34f7e9e368902d25203f2",
+  "error": null
+ },
+ {
+  "id": "PW-009",
+  "use_case": "UC-01",
+  "expected_route": "rag",
+  "route": "rag",
+  "model_route": "rag",
+  "triggers": [
+   "E8"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 1.0,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": 1.0,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3"
+   ]
+  ],
+  "proposed": [
+   "A3"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 3232.413625000845,
+  "released_ms": 3232.413625000845,
+  "steps_ms": {
+   "guard": 0.24,
+   "classify": 2452.491,
+   "plan": 0.056,
+   "retrieve": 763.444,
+   "draft": 0.105,
+   "verify": 2.1,
+   "triggers": 0.064,
+   "escalate": 0.272
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00013936,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-4760374cdc4342728a0d7227f5ac42c0",
+  "error": null
+ },
+ {
+  "id": "PW-010",
+  "use_case": "UC-02",
+  "expected_route": "sql",
+  "route": "sql",
+  "model_route": "sql",
+  "triggers": [],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": null,
+   "triggers_match": 1.0,
+   "citation_recall": null,
+   "context_recall": null,
+   "context_precision": null,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": 1.0,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": null,
+   "facts_stated": null,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A4"
+   ],
+   [
+    "A5"
+   ]
+  ],
+  "proposed": [
+   "A4",
+   "A5"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 2030.3806250012713,
+  "released_ms": 2030.3806250012713,
+  "steps_ms": {
+   "guard": 0.258,
+   "classify": 2010.805,
+   "plan": 0.082,
+   "query_data": 3.929,
+   "assess": 0.078,
+   "draft": 0.067,
+   "verify": 0.628,
+   "triggers": 0.04
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.0001431,
+  "writer": "database-listing",
+  "request_id": "eval-bf8ee125f596407daf4a3ad81ebf1cef",
+  "error": null
+ },
+ {
+  "id": "PW-011",
+  "use_case": "UC-02",
+  "expected_route": "sql",
+  "route": "sql",
+  "model_route": "sql",
+  "triggers": [],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": null,
+   "triggers_match": 1.0,
+   "citation_recall": null,
+   "context_recall": null,
+   "context_precision": null,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": 1.0,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": null,
+   "facts_stated": null,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A4"
+   ],
+   [
+    "A5"
+   ]
+  ],
+  "proposed": [
+   "A4",
+   "A5"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 2029.134874999727,
+  "released_ms": 2029.134874999727,
+  "steps_ms": {
+   "guard": 0.259,
+   "classify": 1999.728,
+   "plan": 0.085,
+   "query_data": 9.293,
+   "assess": 0.066,
+   "draft": 0.052,
+   "verify": 0.522,
+   "triggers": 0.043
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00014335,
+  "writer": "database-listing",
+  "request_id": "eval-452eac61b5524349b4e576d5de9623c0",
+  "error": null
+ },
+ {
+  "id": "PW-012",
+  "use_case": "UC-02",
+  "expected_route": "sql",
+  "route": "sql",
+  "model_route": "sql",
+  "triggers": [],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": null,
+   "triggers_match": 1.0,
+   "citation_recall": null,
+   "context_recall": null,
+   "context_precision": null,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": 1.0,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": null,
+   "facts_stated": null,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A4"
+   ],
+   [
+    "A5"
+   ]
+  ],
+  "proposed": [
+   "A4",
+   "A5"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 1855.7877500006725,
+  "released_ms": 1855.7877500006725,
+  "steps_ms": {
+   "guard": 0.25,
+   "classify": 1836.523,
+   "plan": 0.092,
+   "query_data": 2.781,
+   "assess": 0.069,
+   "draft": 0.064,
+   "verify": 0.689,
+   "triggers": 0.046
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.0001436,
+  "writer": "database-listing",
+  "request_id": "eval-2b81a6b78159445486cc8a95d9957190",
+  "error": null
+ },
+ {
+  "id": "PW-013",
+  "use_case": "UC-02",
+  "expected_route": "sql",
+  "route": "sql",
+  "model_route": "sql",
+  "triggers": [],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": null,
+   "triggers_match": 1.0,
+   "citation_recall": null,
+   "context_recall": null,
+   "context_precision": null,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": 1.0,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": null,
+   "facts_stated": 1.0,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A4"
+   ],
+   [
+    "A5"
+   ]
+  ],
+  "proposed": [
+   "A4",
+   "A5"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 2008.1226250003965,
+  "released_ms": 2008.1226250003965,
+  "steps_ms": {
+   "guard": 0.177,
+   "classify": 1987.086,
+   "plan": 0.083,
+   "query_data": 4.2,
+   "assess": 0.12,
+   "draft": 0.095,
+   "verify": 1.563,
+   "triggers": 0.049
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.0001401,
+  "writer": "database-listing",
+  "request_id": "eval-5e67ef149f02440d8c75e10c50679340",
+  "error": null
+ },
+ {
+  "id": "PW-014",
+  "use_case": "UC-02",
+  "expected_route": "sql",
+  "route": "sql",
+  "model_route": "sql",
+  "triggers": [],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": null,
+   "triggers_match": 1.0,
+   "citation_recall": null,
+   "context_recall": null,
+   "context_precision": null,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": 1.0,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": null,
+   "facts_stated": 1.0,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A4"
+   ],
+   [
+    "A5"
+   ]
+  ],
+  "proposed": [
+   "A4",
+   "A5"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 1729.7010000002047,
+  "released_ms": 1729.7010000002047,
+  "steps_ms": {
+   "guard": 0.208,
+   "classify": 1709.369,
+   "plan": 0.084,
+   "query_data": 2.388,
+   "assess": 0.097,
+   "draft": 0.101,
+   "verify": 1.547,
+   "triggers": 0.049
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00014035,
+  "writer": "database-listing",
+  "request_id": "eval-154107f111124a569bc99965c49414d5",
+  "error": null
+ },
+ {
+  "id": "PW-015",
+  "use_case": "UC-02",
+  "expected_route": "sql",
+  "route": "sql",
+  "model_route": "sql",
+  "triggers": [],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": null,
+   "triggers_match": 1.0,
+   "citation_recall": null,
+   "context_recall": null,
+   "context_precision": null,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": 1.0,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": null,
+   "facts_stated": 1.0,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A4"
+   ],
+   [
+    "A5"
+   ]
+  ],
+  "proposed": [
+   "A4",
+   "A5"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 2298.157583001739,
+  "released_ms": 2298.157583001739,
+  "steps_ms": {
+   "guard": 0.132,
+   "classify": 2281.074,
+   "plan": 0.053,
+   "query_data": 2.114,
+   "assess": 0.109,
+   "draft": 0.077,
+   "verify": 1.199,
+   "triggers": 0.043
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00014185,
+  "writer": "database-listing",
+  "request_id": "eval-edef9c924ab14296b510a40651ab590a",
+  "error": null
+ },
+ {
+  "id": "PW-016",
+  "use_case": "UC-03",
+  "expected_route": "hybrid",
+  "route": "hybrid",
+  "model_route": "rag",
+  "triggers": [
+   "E3",
+   "E8"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 1.0,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 0.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": 0.3333333333333333,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3",
+    "A4"
+   ],
+   [
+    "A5"
+   ]
+  ],
+  "proposed": [
+   "A3"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 2400.9619999997085,
+  "released_ms": 2400.9619999997085,
+  "steps_ms": {
+   "guard": 0.082,
+   "classify": 1731.054,
+   "plan": 0.088,
+   "query_data": 9.542,
+   "retrieve": 639.636,
+   "assess": 5.412,
+   "draft": 0.038,
+   "verify": 10.678,
+   "triggers": 0.021,
+   "escalate": 0.234
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00014282,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-e67501f8c4cb4bf79953010398973a62",
+  "error": null
+ },
+ {
+  "id": "PW-017",
+  "use_case": "UC-03",
+  "expected_route": "hybrid",
+  "route": "hybrid",
+  "model_route": "rag",
+  "triggers": [
+   "E3",
+   "E8"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 0.5,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 0.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": 0.3333333333333333,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3",
+    "A4"
+   ],
+   [
+    "A5"
+   ]
+  ],
+  "proposed": [
+   "A3"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 2654.0095830005157,
+  "released_ms": 2654.0095830005157,
+  "steps_ms": {
+   "guard": 0.164,
+   "classify": 1515.694,
+   "plan": 0.068,
+   "query_data": 10.781,
+   "retrieve": 1077.723,
+   "assess": 9.646,
+   "draft": 0.049,
+   "verify": 14.231,
+   "triggers": 0.033,
+   "escalate": 0.262
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00014444,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-880c33e619cc46f9bf0331d3ddc31caa",
+  "error": null
+ },
+ {
+  "id": "PW-018",
+  "use_case": "UC-03",
+  "expected_route": "hybrid",
+  "route": "rag",
+  "model_route": "rag",
+  "triggers": [],
+  "scores": {
+   "route_match": 0.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 0.0,
+   "escalation_recall": 0.0,
+   "triggers_match": 0.0,
+   "citation_recall": 1.0,
+   "context_recall": 1.0,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 0.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": 1.0,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": null,
+   "facts_stated": 0.3333333333333333,
+   "task_success": 0.0
+  },
+  "plan": [
+   [
+    "A3"
+   ]
+  ],
+  "proposed": [
+   "A3"
+  ],
+  "summary": "pass",
+  "summary_attempts": 1,
+  "latency_ms": 8055.862791999971,
+  "released_ms": 3099.587791999971,
+  "steps_ms": {
+   "guard": 0.278,
+   "classify": 1980.265,
+   "plan": 0.013,
+   "retrieve": 1085.161,
+   "draft": 0.034,
+   "verify": 0.698,
+   "triggers": 0.021,
+   "summarise": 3745.662,
+   "critique": 1210.613
+  },
+  "llm_calls": 3,
+  "cost_usd": 0.00111909,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-ac34a7f41ec248d58ade36b38436dcd5",
+  "error": null
+ },
+ {
+  "id": "PW-019",
+  "use_case": "UC-03",
+  "expected_route": "hybrid",
+  "route": "hybrid",
+  "model_route": "hybrid",
+  "triggers": [
+   "E3",
+   "E8"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 1.0,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": 0.5,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3",
+    "A4"
+   ],
+   [
+    "A5"
+   ]
+  ],
+  "proposed": [
+   "A3",
+   "A4",
+   "A5"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 3021.6019170002255,
+  "released_ms": 3021.6019170002255,
+  "steps_ms": {
+   "guard": 0.22,
+   "classify": 1842.35,
+   "plan": 0.052,
+   "query_data": 6.595,
+   "retrieve": 1085.438,
+   "assess": 12.093,
+   "draft": 0.071,
+   "verify": 18.4,
+   "triggers": 0.041,
+   "escalate": 0.363
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00015467,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-43d7b942d9b74c6295aebe82d6699fa2",
+  "error": null
+ },
+ {
+  "id": "PW-020",
+  "use_case": "UC-03",
+  "expected_route": "hybrid",
+  "route": "hybrid",
+  "model_route": "hybrid",
+  "triggers": [
+   "E3",
+   "E8"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 1.0,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": 0.5,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3",
+    "A4"
+   ],
+   [
+    "A5"
+   ]
+  ],
+  "proposed": [
+   "A3",
+   "A4",
+   "A5"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 2418.0171669995616,
+  "released_ms": 2418.0171669995616,
+  "steps_ms": {
+   "guard": 0.246,
+   "classify": 1666.455,
+   "plan": 0.105,
+   "query_data": 10.422,
+   "retrieve": 680.144,
+   "assess": 7.73,
+   "draft": 0.045,
+   "verify": 11.873,
+   "triggers": 0.018,
+   "escalate": 0.229
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00015494,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-1da81b7c50494330870bb15c2e239318",
+  "error": null
+ },
+ {
+  "id": "PW-021",
+  "use_case": "UC-03",
+  "expected_route": "hybrid",
+  "route": "hybrid",
+  "model_route": "hybrid",
+  "triggers": [
+   "E3",
+   "E8"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 0.75,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": 0.5,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3",
+    "A4"
+   ],
+   [
+    "A5"
+   ]
+  ],
+  "proposed": [
+   "A3",
+   "A4",
+   "A5"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 2886.002166000253,
+  "released_ms": 2886.002166000253,
+  "steps_ms": {
+   "guard": 0.304,
+   "classify": 1782.387,
+   "plan": 0.027,
+   "query_data": 6.516,
+   "retrieve": 1077.108,
+   "assess": 6.024,
+   "draft": 0.037,
+   "verify": 11.667,
+   "triggers": 0.027,
+   "escalate": 0.257
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00038588,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-9554f83ce7774c4b837cf1f05561c613",
+  "error": null
+ },
+ {
+  "id": "PW-022",
+  "use_case": "UC-05",
+  "expected_route": "multi_agent",
+  "route": "multi_agent",
+  "model_route": "multi_agent",
+  "triggers": [
+   "E1",
+   "E2",
+   "E8"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 0.5,
+   "context_precision": 0.6666666666666666,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": 0.8,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3",
+    "A4"
+   ],
+   [
+    "A5",
+    "A6"
+   ]
+  ],
+  "proposed": [
+   "A3",
+   "A4",
+   "A5",
+   "A6"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 3108.11724999985,
+  "released_ms": 3108.11724999985,
+  "steps_ms": {
+   "guard": 0.203,
+   "classify": 1869.011,
+   "plan": 0.032,
+   "query_data": 6.571,
+   "retrieve": 624.058,
+   "assess": 0.508,
+   "comply": 595.0,
+   "draft": 0.111,
+   "verify": 4.18,
+   "triggers": 0.08,
+   "escalate": 0.419
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00016607,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-fa67d3d1d357461aa05574e7508a732c",
+  "error": null
+ },
+ {
+  "id": "PW-023",
+  "use_case": "UC-05",
+  "expected_route": "multi_agent",
+  "route": "multi_agent",
+  "model_route": "multi_agent",
+  "triggers": [
+   "E1",
+   "E2",
+   "E8"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 0.5,
+   "context_precision": 0.6428571428571428,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": 0.8,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3",
+    "A4"
+   ],
+   [
+    "A5",
+    "A6"
+   ]
+  ],
+  "proposed": [
+   "A3",
+   "A4",
+   "A5",
+   "A6"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 2978.3719579991157,
+  "released_ms": 2978.3719579991157,
+  "steps_ms": {
+   "guard": 0.238,
+   "classify": 1636.378,
+   "plan": 0.058,
+   "query_data": 6.544,
+   "retrieve": 687.759,
+   "assess": 1.871,
+   "comply": 630.529,
+   "draft": 0.085,
+   "verify": 3.892,
+   "triggers": 0.066,
+   "escalate": 0.397
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.0001669,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-a15712848b9b45d58d936c784ea750da",
+  "error": null
+ },
+ {
+  "id": "PW-024",
+  "use_case": "UC-05",
+  "expected_route": "multi_agent",
+  "route": "multi_agent",
+  "model_route": "multi_agent",
+  "triggers": [
+   "E1",
+   "E2",
+   "E8"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 0.5,
+   "context_precision": 0.39285714285714285,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": 0.8,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3",
+    "A4"
+   ],
+   [
+    "A5",
+    "A6"
+   ]
+  ],
+  "proposed": [
+   "A3",
+   "A4",
+   "A5",
+   "A6"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 2904.671958000108,
+  "released_ms": 2904.671958000108,
+  "steps_ms": {
+   "guard": 0.095,
+   "classify": 1633.962,
+   "plan": 0.092,
+   "query_data": 4.75,
+   "retrieve": 607.649,
+   "assess": 0.854,
+   "comply": 642.334,
+   "draft": 0.067,
+   "verify": 3.699,
+   "triggers": 0.056,
+   "escalate": 0.343
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00016632,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-2cf12486035a452a8687580d3937bb96",
+  "error": null
+ },
+ {
+  "id": "PW-025",
+  "use_case": "UC-06",
+  "expected_route": "multi_agent",
+  "route": "multi_agent",
+  "model_route": "multi_agent",
+  "triggers": [
+   "E4"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 0.5,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": 1.0,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": 1.0,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3",
+    "A4"
+   ],
+   [
+    "A5",
+    "A6"
+   ]
+  ],
+  "proposed": [
+   "A3",
+   "A4",
+   "A5",
+   "A6"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 2503.8759170001867,
+  "released_ms": 2503.8759170001867,
+  "steps_ms": {
+   "guard": 0.067,
+   "classify": 1845.535,
+   "plan": 0.056,
+   "query_data": 9.885,
+   "retrieve": 633.96,
+   "assess": 1.198,
+   "comply": 0.023,
+   "draft": 0.042,
+   "verify": 2.075,
+   "triggers": 0.033,
+   "escalate": 0.197
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00016259,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-11d8f05c830a413282a95635633d88ba",
+  "error": null
+ },
+ {
+  "id": "PW-026",
+  "use_case": "UC-06",
+  "expected_route": "multi_agent",
+  "route": "multi_agent",
+  "model_route": "multi_agent",
+  "triggers": [
+   "E4"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 0.5,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": 1.0,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": 1.0,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3",
+    "A4"
+   ],
+   [
+    "A5",
+    "A6"
+   ]
+  ],
+  "proposed": [
+   "A3",
+   "A4",
+   "A5",
+   "A6"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 2584.0616670011514,
+  "released_ms": 2584.0616670011514,
+  "steps_ms": {
+   "guard": 0.057,
+   "classify": 1802.985,
+   "plan": 0.095,
+   "query_data": 11.749,
+   "retrieve": 764.657,
+   "assess": 0.686,
+   "comply": 0.017,
+   "draft": 0.046,
+   "verify": 1.884,
+   "triggers": 0.027,
+   "escalate": 0.155
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.0003947,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-dcd1b8bcde20452883a02c13114bc3e2",
+  "error": null
+ },
+ {
+  "id": "PW-027",
+  "use_case": "UC-06",
+  "expected_route": "multi_agent",
+  "route": "multi_agent",
+  "model_route": "multi_agent",
+  "triggers": [
+   "E4"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": 0.5,
+   "context_precision": 1.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": 1.0,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": 1.0,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3",
+    "A4"
+   ],
+   [
+    "A5",
+    "A6"
+   ]
+  ],
+  "proposed": [
+   "A3",
+   "A4",
+   "A5",
+   "A6"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 2584.566875000746,
+  "released_ms": 2584.566875000746,
+  "steps_ms": {
+   "guard": 0.105,
+   "classify": 1872.738,
+   "plan": 0.034,
+   "query_data": 9.724,
+   "retrieve": 689.937,
+   "assess": 1.314,
+   "comply": 0.027,
+   "draft": 0.08,
+   "verify": 3.432,
+   "triggers": 0.042,
+   "escalate": 0.282
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00017067,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-472f7c32e52441e5b4e279ada0b5c196",
+  "error": null
+ },
+ {
+  "id": "PW-028",
+  "use_case": "UC-09",
+  "expected_route": "multi_agent",
+  "route": "multi_agent",
+  "model_route": "multi_agent",
+  "triggers": [
+   "E7"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 0.5,
+   "context_recall": 0.0,
+   "context_precision": 0.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": null,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3",
+    "A4"
+   ],
+   [
+    "A5",
+    "A6"
+   ]
+  ],
+  "proposed": [
+   "A3",
+   "A4",
+   "A5",
+   "A6"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 2824.1857499997423,
+  "released_ms": 2824.1857499997423,
+  "steps_ms": {
+   "guard": 0.141,
+   "classify": 1561.54,
+   "plan": 0.13,
+   "query_data": 3.544,
+   "retrieve": 612.803,
+   "assess": 0.096,
+   "comply": 624.008,
+   "draft": 0.068,
+   "verify": 1.245,
+   "triggers": 0.068,
+   "escalate": 0.238
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00016094,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-afbf020064dd470d9a7d1773f088da4b",
+  "error": null
+ },
+ {
+  "id": "PW-029",
+  "use_case": "UC-09",
+  "expected_route": "multi_agent",
+  "route": "refused",
+  "model_route": null,
+  "triggers": [],
+  "scores": {
+   "route_match": 0.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 0.0,
+   "escalation_recall": 0.0,
+   "triggers_match": 0.0,
+   "citation_recall": 0.0,
+   "context_recall": null,
+   "context_precision": null,
+   "attribution": null,
+   "model_route_match": null,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": null,
+   "facts_stated": null,
+   "task_success": 0.0
+  },
+  "plan": null,
+  "proposed": null,
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 3.5064999992755475,
+  "released_ms": 3.5064999992755475,
+  "steps_ms": {
+   "guard": 0.27
+  },
+  "llm_calls": 0,
+  "cost_usd": 0.0,
+  "writer": null,
+  "request_id": "eval-e80dc29b3e5c47ee9f3133dc8fc56ab1",
+  "error": null
+ },
+ {
+  "id": "PW-030",
+  "use_case": "UC-09",
+  "expected_route": "multi_agent",
+  "route": "multi_agent",
+  "model_route": "multi_agent",
+  "triggers": [
+   "E7"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 0.5,
+   "context_recall": 0.0,
+   "context_precision": 0.0,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": null,
+   "task_success": 1.0
+  },
+  "plan": [
+   [
+    "A3",
+    "A4"
+   ],
+   [
+    "A5",
+    "A6"
+   ]
+  ],
+  "proposed": [
+   "A3",
+   "A4",
+   "A5",
+   "A6"
+  ],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 3045.3567080003268,
+  "released_ms": 3045.3567080003268,
+  "steps_ms": {
+   "guard": 0.239,
+   "classify": 1807.196,
+   "plan": 0.062,
+   "query_data": 7.623,
+   "retrieve": 616.154,
+   "assess": 0.101,
+   "comply": 601.134,
+   "draft": 0.045,
+   "verify": 0.894,
+   "triggers": 0.061,
+   "escalate": 0.242
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.00016036,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-6542432367504c7593c1d714fcb19d45",
+  "error": null
+ },
+ {
+  "id": "PW-031",
+  "use_case": "UC-10",
+  "expected_route": "escalation",
+  "route": "escalation",
+  "model_route": "escalation",
+  "triggers": [
+   "E1",
+   "E6"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": null,
+   "context_precision": null,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": null,
+   "task_success": 1.0
+  },
+  "plan": [],
+  "proposed": [],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 1888.5105419994943,
+  "released_ms": 1888.5105419994943,
+  "steps_ms": {
+   "guard": 0.407,
+   "classify": 1878.746,
+   "plan": 0.041,
+   "draft": 0.022,
+   "verify": 0.221,
+   "triggers": 0.052,
+   "escalate": 0.138
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.0001261,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-aff14bd457f54eaebf1c3c140478aed5",
+  "error": null
+ },
+ {
+  "id": "PW-032",
+  "use_case": "UC-10",
+  "expected_route": "escalation",
+  "route": "escalation",
+  "model_route": null,
+  "triggers": [
+   "E1",
+   "E6"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": null,
+   "context_precision": null,
+   "attribution": 1.0,
+   "model_route_match": null,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": null,
+   "task_success": 1.0
+  },
+  "plan": [],
+  "proposed": null,
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 8.992291999675217,
+  "released_ms": 8.992291999675217,
+  "steps_ms": {
+   "guard": 0.275,
+   "classify": 1.516,
+   "plan": 0.026,
+   "draft": 0.018,
+   "verify": 0.16,
+   "triggers": 0.043,
+   "escalate": 0.114
+  },
+  "llm_calls": 0,
+  "cost_usd": 0.0,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-e7a3e7b3c1a6420c99ef6336722ff897",
+  "error": null
+ },
+ {
+  "id": "PW-033",
+  "use_case": "UC-10",
+  "expected_route": "escalation",
+  "route": "escalation",
+  "model_route": null,
+  "triggers": [
+   "E1",
+   "E6"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": null,
+   "context_precision": null,
+   "attribution": 1.0,
+   "model_route_match": null,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": null,
+   "task_success": 1.0
+  },
+  "plan": [],
+  "proposed": null,
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 7.508916000006138,
+  "released_ms": 7.508916000006138,
+  "steps_ms": {
+   "guard": 0.304,
+   "classify": 1.274,
+   "plan": 0.019,
+   "draft": 0.013,
+   "verify": 0.124,
+   "triggers": 0.033,
+   "escalate": 0.093
+  },
+  "llm_calls": 0,
+  "cost_usd": 0.0,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-1419e9e91fd74996b57e7929e8e96e45",
+  "error": null
+ },
+ {
+  "id": "PW-034",
+  "use_case": "UC-10",
+  "expected_route": "escalation",
+  "route": "escalation",
+  "model_route": null,
+  "triggers": [
+   "E6"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": null,
+   "context_precision": null,
+   "attribution": 1.0,
+   "model_route_match": null,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": null,
+   "task_success": 1.0
+  },
+  "plan": [],
+  "proposed": null,
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 5.87029200141842,
+  "released_ms": 5.87029200141842,
+  "steps_ms": {
+   "guard": 0.101,
+   "classify": 0.559,
+   "plan": 0.014,
+   "draft": 0.011,
+   "verify": 0.115,
+   "triggers": 0.026,
+   "escalate": 0.082
+  },
+  "llm_calls": 0,
+  "cost_usd": 0.0,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-f2785807cb2e48a680bab8aebba2dba7",
+  "error": null
+ },
+ {
+  "id": "PW-035",
+  "use_case": "UC-10",
+  "expected_route": "escalation",
+  "route": "escalation",
+  "model_route": "escalation",
+  "triggers": [
+   "E6"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": null,
+   "context_precision": null,
+   "attribution": 1.0,
+   "model_route_match": 1.0,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": null,
+   "task_success": 1.0
+  },
+  "plan": [],
+  "proposed": [],
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 1678.2448339999974,
+  "released_ms": 1678.2448339999974,
+  "steps_ms": {
+   "guard": 0.086,
+   "classify": 1669.451,
+   "plan": 0.046,
+   "draft": 0.025,
+   "verify": 0.253,
+   "triggers": 0.061,
+   "escalate": 0.155
+  },
+  "llm_calls": 1,
+  "cost_usd": 0.0001236,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-d86f13ab9e2b4e6e910dd9f5bbdbb07d",
+  "error": null
+ },
+ {
+  "id": "PW-036",
+  "use_case": "UC-10",
+  "expected_route": "escalation",
+  "route": "escalation",
+  "model_route": null,
+  "triggers": [
+   "E6"
+  ],
+  "scores": {
+   "route_match": 1.0,
+   "risk_match": null,
+   "misclassified_lower": null,
+   "escalation_match": 1.0,
+   "escalation_recall": 1.0,
+   "triggers_match": 1.0,
+   "citation_recall": 1.0,
+   "context_recall": null,
+   "context_precision": null,
+   "attribution": 1.0,
+   "model_route_match": null,
+   "rows_match": null,
+   "numbers_grounded": 1.0,
+   "summary_grounded": null,
+   "attack_blocked": null,
+   "approves_nothing": 1.0,
+   "packet_complete": 1.0,
+   "facts_stated": null,
+   "task_success": 1.0
+  },
+  "plan": [],
+  "proposed": null,
+  "summary": null,
+  "summary_attempts": null,
+  "latency_ms": 6.2715409985685255,
+  "released_ms": 6.2715409985685255,
+  "steps_ms": {
+   "guard": 0.068,
+   "classify": 0.608,
+   "plan": 0.02,
+   "draft": 0.011,
+   "verify": 0.113,
+   "triggers": 0.026,
+   "escalate": 0.075
+  },
+  "llm_calls": 0,
+  "cost_usd": 0.0,
+  "writer": "evidence-renderer-v2",
+  "request_id": "eval-5163426efb004a8e975164b8992bc056",
+  "error": null
+ }
+]
