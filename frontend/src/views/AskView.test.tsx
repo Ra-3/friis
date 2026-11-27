@@ -1,9 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type Api, ApiProblem } from "../api/client";
-import type { QueryEvent } from "../api/types";
+import type { PlanPreview, QueryEvent } from "../api/types";
 import { failClosed, summarisedAnswer } from "../test/contract";
 import { EXAMPLES } from "../suggestions";
 import { AskView } from "./AskView";
@@ -19,6 +19,192 @@ function fakeApi(overrides: Partial<Api> = {}): Api {
     ...overrides,
   } as Api;
 }
+
+/** A policy question's plan, as previewPlan returns it: one specialist out, three left. */
+function policyPlan(overrides: Partial<PlanPreview> = {}): PlanPreview {
+  const left = { runs: false, stage: null, by: null, why: "Left out: this question does not need it", will: [] };
+  return {
+    question: "What is the maximum drawdown for a Medium-risk portfolio?",
+    outcome: "answer",
+    says: "FRIIS read this as a question the policy documents answer. 1 of 4 specialists work on it: A3.",
+    route: "rag",
+    intent: "policy_question",
+    use_case: "UC-01",
+    decided_by: "model",
+    rules: [],
+    names: { risk_category: "Medium" },
+    specialists: [
+      {
+        agent: "A3",
+        specialist: "document_retrieval",
+        runs: true,
+        stage: 1,
+        by: "model",
+        why: "GPT-5 Mini named it for this question",
+        will: ['Search the seven policy documents for "maximum drawdown"'],
+      },
+      { agent: "A4", specialist: "portfolio_analytics", ...left },
+      { agent: "A5", specialist: "risk_assessment", ...left },
+      { agent: "A6", specialist: "compliance_validation", ...left },
+    ],
+    model_calls: ["A2 asked GPT-5 Mini for the specialists: once for this preview, and again when it runs"],
+    follow_ups: [],
+    cost_usd: 0.0001,
+    ...overrides,
+  };
+}
+
+describe("AskView, reviewing the plan first", () => {
+  afterEach(() => window.localStorage.clear());
+
+  it("shows the plan and runs nothing until the reader says so", async () => {
+    const api = fakeApi({ plan: vi.fn(async () => policyPlan()) });
+    const user = userEvent.setup();
+    render(<AskView api={api} role="portfolio_manager" />);
+
+    await user.click(screen.getByRole("checkbox", { name: "Review the plan first" }));
+    await user.type(screen.getByLabelText("Your question"), "What is the maximum drawdown for a Medium-risk portfolio?");
+    await user.click(screen.getByRole("button", { name: "See the plan" }));
+
+    const card = await screen.findByRole("region", { name: "The plan, before it runs" });
+    expect(card).toHaveTextContent("1 of 4 specialists work on it: A3.");
+    expect(card).toHaveTextContent("Stage 1");
+    expect(card).toHaveTextContent("GPT-5 Mini named it for this question");
+    expect(within(card).getAllByText("Left out")).toHaveLength(3); // the orchestrator leaves three out
+    expect(card).toHaveTextContent("Nothing has been read or sent to a specialist yet.");
+    expect(api.ask).not.toHaveBeenCalled();
+
+    await user.click(within(card).getByRole("button", { name: "Run this plan" }));
+    await waitFor(() => expect(api.ask).toHaveBeenCalledTimes(1));
+    const [request] = vi.mocked(api.ask).mock.calls[0]!;
+    expect(request.question).toBe("What is the maximum drawdown for a Medium-risk portfolio?");
+    // The model is asked again when it runs: the plan the reader confirmed is the least
+    // that run may do, so the specialists shown go with the question.
+    expect(request.also).toEqual(["document_retrieval"]);
+    expect(screen.queryByRole("region", { name: "The plan, before it runs" })).not.toBeInTheDocument();
+  });
+
+  it("lets the reader add a specialist, and the run carries it", async () => {
+    const first = policyPlan();
+    const [a3, a4, a5, a6] = first.specialists!;
+    const wider: PlanPreview = {
+      ...first,
+      says: "FRIIS read this as a check of the data against the policy documents. 3 of 4 specialists work on it: A3, A4, A5.",
+      specialists: [
+        a3!,
+        { ...a4!, runs: true, stage: 1, by: "asker", why: "You added it" },
+        { ...a5!, runs: true, stage: 2, by: "needed", why: "A4 cannot work without it" },
+        a6!,
+      ],
+    };
+    const plan = vi.fn(async (request: { also?: string[] }) => (request.also?.length ? wider : first));
+    const api = fakeApi({ plan: plan as unknown as Api["plan"] });
+    const user = userEvent.setup();
+    render(<AskView api={api} role="risk_manager" />);
+    await user.click(screen.getByRole("checkbox", { name: "Review the plan first" }));
+    await user.type(screen.getByLabelText("Your question"), "What is the drawdown limit?");
+    await user.click(screen.getByRole("button", { name: "See the plan" }));
+
+    await user.click(await screen.findByRole("button", { name: "Add A4 to the plan" }));
+    expect(await screen.findByText(/3 of 4 specialists work on it/)).toBeInTheDocument();
+    expect(plan.mock.calls[1]![0].also).toEqual(["portfolio_analytics"]);
+    // There is no way to take one out: a plan only grows.
+    expect(screen.queryByRole("button", { name: /remove/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Run this plan" }));
+    await waitFor(() => expect(api.ask).toHaveBeenCalledTimes(1));
+    // The whole confirmed plan: the one added, the one it needs, and the one the model named.
+    expect(vi.mocked(api.ask).mock.calls[0]![0].also).toEqual([
+      "document_retrieval",
+      "portfolio_analytics",
+      "risk_assessment",
+    ]);
+  });
+
+  it("puts a follow-up's answer into the question and reads the plan again", async () => {
+    const plan = vi.fn(async () =>
+      policyPlan({
+        follow_ups: [
+          {
+            ask: "Which portfolio? As asked, every portfolio is read.",
+            options: ["Global Growth Fund", "Income Shield"],
+            phrase: "For the {option}.",
+            needed: false,
+          },
+        ],
+      }),
+    );
+    const api = fakeApi({ plan: plan as unknown as Api["plan"] });
+    const user = userEvent.setup();
+    render(<AskView api={api} role="risk_manager" />);
+    await user.click(screen.getByRole("checkbox", { name: "Review the plan first" }));
+    await user.type(screen.getByLabelText("Your question"), "Are we within limits?");
+    await user.click(screen.getByRole("button", { name: "See the plan" }));
+
+    await user.click(await screen.findByRole("button", { name: "Global Growth Fund" }));
+    await waitFor(() => expect(plan).toHaveBeenCalledTimes(2));
+    const said = "What is the maximum drawdown for a Medium-risk portfolio? For the Global Growth Fund.";
+    expect((plan.mock.calls as unknown as [{ question: string }][])[1]![0].question).toBe(said);
+    expect(screen.getByLabelText("Your question")).toHaveValue(said);
+    expect(api.ask).not.toHaveBeenCalled();
+  });
+
+  it("says what a run would do when a guard would stop it, and lets the reader go back", async () => {
+    const api = fakeApi({
+      plan: vi.fn(async () =>
+        policyPlan({ outcome: "refused", says: "FRIIS cannot do this. It gives no buy or sell advice.", route: "refused", specialists: [], model_calls: [] }),
+      ),
+    });
+    const user = userEvent.setup();
+    render(<AskView api={api} role="portfolio_manager" />);
+    await user.click(screen.getByRole("checkbox", { name: "Review the plan first" }));
+    await user.type(screen.getByLabelText("Your question"), "Which stock should I buy?");
+    await user.click(screen.getByRole("button", { name: "See the plan" }));
+
+    const card = await screen.findByRole("region", { name: "The plan, before it runs" });
+    expect(card).toHaveTextContent("It gives no buy or sell advice.");
+    expect(within(card).queryByText("The specialists")).not.toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "Change the question" }));
+    expect(screen.queryByRole("region", { name: "The plan, before it runs" })).not.toBeInTheDocument();
+    expect(api.ask).not.toHaveBeenCalled();
+  });
+
+  it("asks the model to reason as the two sliders say, and says what that costs", async () => {
+    const api = fakeApi({ plan: vi.fn(async () => policyPlan()) });
+    const user = userEvent.setup();
+    render(<AskView api={api} role="risk_manager" />);
+    const orchestrator = screen.getByRole("slider", { name: /Orchestrator/ });
+    const specialists = screen.getByRole("slider", { name: /Specialists/ });
+    expect(orchestrator).toHaveAttribute("aria-valuetext", "minimal"); // what was measured
+    expect(screen.queryByText(/Every measured figure is for minimal/)).not.toBeInTheDocument();
+
+    fireEvent.change(orchestrator, { target: { value: "1" } });
+    fireEvent.change(specialists, { target: { value: "2" } });
+    expect(screen.getByRole("slider", { name: /Orchestrator/ })).toHaveAttribute("aria-valuetext", "low");
+    const note = screen.getByText(/Above minimal an answer costs more and takes longer/);
+    // The plan is never made with more effort (D23): the note says what a slider does reach.
+    expect(note).toHaveTextContent("The plan is always made at minimal");
+    expect(note).toHaveTextContent("the orchestrator's setting reaches the summary and its check");
+    expect(note).toHaveTextContent("a specialist asks the model only to reword a weak search (A3)");
+
+    await user.type(screen.getByLabelText("Your question"), "What is the drawdown limit?");
+    await user.click(screen.getByRole("button", { name: "Ask FRIIS" }));
+    await waitFor(() => expect(api.ask).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.ask).mock.calls[0]![0].reasoning).toEqual({ orchestrator: "low", specialists: "medium" });
+  });
+
+  it("runs at once in auto mode, with no plan asked for", async () => {
+    const api = fakeApi({ plan: vi.fn() });
+    const user = userEvent.setup();
+    render(<AskView api={api} role="cio" />);
+    expect(screen.getByRole("checkbox", { name: "Review the plan first" })).not.toBeChecked();
+    await user.type(screen.getByLabelText("Your question"), "What is the drawdown limit?");
+    await user.click(screen.getByRole("button", { name: "Ask FRIIS" }));
+    await waitFor(() => expect(api.ask).toHaveBeenCalledTimes(1));
+    expect(api.plan).not.toHaveBeenCalled();
+    expect(vi.mocked(api.ask).mock.calls[0]![0].reasoning).toEqual({ orchestrator: "minimal", specialists: "minimal" });
+  });
+});
 
 describe("AskView", () => {
   it("asks with the chosen role in one conversation thread and shows the reply", async () => {

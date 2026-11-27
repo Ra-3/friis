@@ -3,12 +3,16 @@
 // It drives headless Chrome over the DevTools protocol, with no package to install:
 // it asks a policy question, a lookup, a limit check, an override request and an advice
 // request, reads each answer card (the run graph with its parallel stage, the summary,
-// sources, trace), checks that the sign-off queue, the operations dashboard and the
-// Admin screen are closed to a portfolio manager, opens a ticket from its answer, sees
-// the reviewer who raised it refused and another reviewer decide it, opens the
-// dashboard and one request's steps, reads the Admin screen (agents, access, data),
+// sources, trace), reviews a plan before it runs (adds a specialist, raises the
+// orchestrator's reasoning, then runs it), checks that the sign-off queue, the
+// operations dashboard and the Admin screen are closed to a portfolio manager, opens a
+// ticket from its answer, sees the reviewer who raised it refused and another reviewer
+// decide it, opens the dashboard and one request's steps, reads the Admin screen
+// (agents and the architecture diagram, access, data, a preview of the ingestion),
 // uses the command palette, loads a screen by its own address, and tries each theme on
 // a device set to dark.
+// It never confirms an ingestion run: a run writes the vectors wherever the service
+// keeps them, and that may be the Astra DB collection the live service reads.
 // It also fails if any request the page made was refused or the page logged an error.
 // Each step prints PASS or FAIL and saves a screenshot; the exit code is 1 on a failure.
 // To look at one screen by hand instead, use the Playwright MCP server in .mcp.json.
@@ -168,6 +172,39 @@ check("a request for investment advice is refused before any agent runs", (await
 check("a refusal shows no confidence: a rule decided it", !(await js(`!!${latest}.querySelector("[role=meter]")`)));
 await shot("ui-5-refused");
 
+// 4b. The plan before a run. With "Review the plan first" on, the question's plan is
+// shown and nothing runs; the reader adds a specialist, and the run does at least that.
+// The orchestrator's reasoning is raised for this one question, and its answer says so.
+// Every exchange so far: the latest is a card, the ones before it are folded above it.
+const EXCHANGES = `document.querySelectorAll(".thread .turn--earlier, .thread > .turn > article.answer").length`;
+const answers = () => js(EXCHANGES);
+const slide = (side, level) =>
+  js(`(() => { const s = document.querySelectorAll(".composer__reasoning input[type=range]")[${side}]; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(s, "${level}"); s.dispatchEvent(new Event("input", { bubbles: true })); s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+const planButton = (words) => js(`[...document.querySelectorAll("section.plan button")].find(b => b.textContent.includes(${JSON.stringify(words)}))?.click()`);
+const answered = await answers();
+await slide(0, 1);
+await until(`document.querySelector(".composer__reasoning output").textContent === "low"`, "the orchestrator's slider at low");
+check("raising the reasoning says what it changes, and that the plan stays at minimal", /The plan is always made at minimal/.test(await js(`document.querySelector(".composer__reasoning .quiet")?.textContent ?? ""`)));
+await click(".composer__review input");
+await type("#question", "What is the maximum drawdown allowed for a Medium-risk portfolio?");
+await click("form.composer button[type=submit]");
+await until(`!!document.querySelector("section.plan .plan__one")`, "the plan");
+const shown = await js(`({ says: document.querySelector(".plan__says").textContent, left: document.querySelectorAll(".plan__one--left").length, calls: document.querySelectorAll(".plan__calls li").length, button: document.querySelector("form.composer button[type=submit]").textContent })`);
+check("with review on, the plan is shown and nothing runs", (await answers()) === answered && /1 of 4 specialists/.test(shown.says) && shown.left === 3 && shown.calls >= 1, JSON.stringify(shown));
+await planButton("Add A4");
+await until(`/You added it/.test(document.querySelector("section.plan")?.textContent ?? "")`, "the wider plan");
+const wider = await js(`({ says: document.querySelector(".plan__says").textContent, why: [...document.querySelectorAll(".plan__one:not(.plan__one--left) .plan__why")].map(e => e.textContent).join(" | "), remove: [...document.querySelectorAll("section.plan button")].some(b => /remove|take out/i.test(b.textContent)) })`);
+check("the reader adds a specialist and the plan grows; nothing takes one out", /3 of 4 specialists/.test(wider.says) && /A4 cannot work without it/.test(wider.why) && !wider.remove, JSON.stringify(wider));
+await shot("ui-15-plan-review", 1260);
+await planButton("Run this plan");
+await until(`${EXCHANGES} > ${answered} && !document.querySelector(".live") && !document.querySelector("section.plan")`, "the reviewed plan's answer", 60000);
+const ran = await js(`(() => { const c = ${latest}; return { a4: c.querySelector("[aria-label^='A4 Query data']")?.getAttribute("aria-label"), raised: [...c.querySelectorAll(".chip")].map(e => e.textContent).find(t => /Reasoning raised/.test(t)) ?? null }; })()`);
+check("the run does the confirmed plan, and its answer says the reasoning was raised", /done/.test(ran.a4 ?? "") && ran.raised === "Reasoning raised: orchestrator low", JSON.stringify(ran));
+await shot("ui-15b-plan-ran");
+await slide(0, 0); // back to what every figure was measured with
+await click(".composer__review input");
+await until(`document.querySelector("form.composer button[type=submit]").textContent.includes("Ask FRIIS")`, "auto mode again");
+
 // 5. Restricted: a portfolio manager sees neither the queue, the dashboard nor Admin.
 for (const [path, title] of [["/queue/", "Sign-off queue"], ["/operations/", "Operations"], ["/admin/", "Admin"]]) {
   await go(path);
@@ -180,7 +217,15 @@ check("the queue, the dashboard and Admin stay closed to a portfolio manager", t
 await role("risk_manager");
 await go("/");
 await until(`!!document.getElementById("question")`, "the ask screen, as a reviewer");
+// The page counts the waiting tickets again after an answer. Wait for that count: read
+// at once, the number can still be the one from before the question (F93). A ticket is
+// already waiting here, the portfolio manager's, so the count is on the page.
+const WAITING = `parseInt(document.querySelector(".nav__count")?.textContent ?? "0", 10)`;
+await until(`${WAITING} > 0`, "the count of waiting tickets, as a reviewer");
+const waitingBefore = await js(WAITING);
+const full = /\+/.test(await js(`document.querySelector(".nav__count").textContent`)); // "50+": the list is full
 await ask("Proceed with investment despite escalation_flag = TRUE.");
+if (!full) await until(`${WAITING} === ${waitingBefore + 1}`, "the new ticket to be counted");
 const badge = await js(`document.querySelector(".nav__count")?.textContent`);
 check("the navigation shows how many tickets wait, counted again after the answer", parseInt(badge, 10) >= 2, badge); // "50+" when the list is full
 const mine = await js(`${latest}.querySelector(".answer__detail .mono")?.textContent`);
@@ -262,16 +307,39 @@ await sleep(300);
 const plan = await js(`({ out: [...document.querySelectorAll(".map__node--out .map__id")].map(e => e.textContent).join(" "), card: document.querySelector(".agents__card h2").textContent, says: document.querySelector(".agents__says").textContent })`);
 check("the agent map shows whom a route sends out, and an agent's budget", plan.out === "A3 A6" && plan.card === "Risk assessment", JSON.stringify(plan));
 await shot("ui-12-admin-agents");
+// The architecture diagram opens over the agent map and closes on Escape.
+await js(`[...document.querySelectorAll(".admin__bar button")].find(b => /Architecture diagram/.test(b.textContent)).click()`);
+await until(`!!document.querySelector("[role=dialog][aria-label=Architecture] .architecture__layer")`, "the architecture diagram");
+const drawn = await js(`({ layers: document.querySelectorAll(".architecture__layer").length, boxes: document.querySelectorAll(".architecture__box").length, model: document.querySelectorAll(".architecture__box--model").length, top: document.querySelector(".scrim").getBoundingClientRect().top })`);
+check("the architecture diagram opens over the page, layer by layer", drawn.layers >= 5 && drawn.boxes > drawn.model && drawn.model > 0 && drawn.top === 0, JSON.stringify(drawn));
+await shot("ui-16-architecture");
+await key("Escape", "Escape");
+await until(`!document.querySelector("[role=dialog][aria-label=Architecture]")`, "the diagram to close");
 await tab("Access");
 await until(`!!document.querySelector("table.matrix")`, "the access table");
 const access = await js(`({ rows: document.querySelectorAll("table.matrix tbody tr").length, admin: [...document.querySelectorAll("table.matrix tbody tr")].find(r => /admin\\/configuration/.test(r.textContent))?.querySelectorAll(".matrix__cell--yes").length })`);
-check("Admin lists every operation with who may call it", access.rows >= 27 && access.admin === 3, JSON.stringify(access));
+check("Admin lists every operation with who may call it", access.rows >= 28 && access.admin === 3, JSON.stringify(access));
 await tab("Data");
 await until(`!!document.querySelector(".data__counts")`, "the data counts");
 await sleep(1300);
 const held = await js(`document.querySelector(".data__counts").textContent`);
 check("Admin counts what the database holds", /Policy chunks374/.test(held), held.slice(0, 120));
 await shot("ui-13-admin-data", 1150);
+// Ingestion: a preview runs the reading stages for real. A run asks first, and this
+// check cancels: it must be safe against a service whose vectors are in Astra DB.
+await tab("Ingestion");
+await until(`document.querySelectorAll(".ingestion__stage").length === 6`, "the six stages");
+const stageButton = (words) => js(`[...document.querySelectorAll(".ingestion button")].find(b => b.textContent.includes(${JSON.stringify(words)}))?.click()`);
+await stageButton("Preview the pipeline");
+await until(`document.querySelectorAll(".ingestion__stage--done").length === 4`, "the preview", 60000);
+const read = await js(`({ documents: document.querySelectorAll("[aria-label='Documents read'] tbody tr").length, samples: document.querySelectorAll(".ingestion__sample").length, said: document.querySelector(".ingestion__stages").textContent })`);
+check("an ingestion preview shows what each stage did with the seven documents", read.documents === 7 && read.samples === 2 && /374 chunks/.test(read.said) && /A run would/.test(read.said), read.said.slice(0, 160));
+await shot("ui-17-admin-ingestion", 1500);
+await stageButton("Run it");
+await until(`!!document.querySelector(".ingestion__confirm[role=alertdialog]")`, "the question before a run");
+await stageButton("Cancel");
+await until(`!document.querySelector(".ingestion__confirm")`, "the question to close");
+check("a run asks first, and Cancel stores nothing", (await js(`document.querySelectorAll(".ingestion__stage--done").length`)) === 4);
 
 // 9. The command palette, and a screen loaded by its own address.
 await key("k", "KeyK", 2); // Ctrl+K

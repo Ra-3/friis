@@ -27,7 +27,7 @@ Each section keeps the answers as they were given on its date. Where the build h
 | RAGAS will score RAG quality (Nov 13) | RAGAS was not adopted. FRIIS's own judge (`friis.evaluation.judge`) and code checks score every SLO |
 | Astra DB and Langfuse wait for keys (Nov 13, 15) | Langfuse is live since Nov 15 and Astra DB since Nov 20 |
 | 14 of 20 SLOs are not measured (Nov 13) | Every SLO is measured. Latency is the one that fails ([readiness review](production-readiness.md)) |
-| Streamlit UI, 15 endpoints, 271 tests (Nov 6) | A React web client on Next.js, 27 operations, 1,158 backend tests |
+| Streamlit UI, 15 endpoints, 271 tests (Nov 6) | A React web client on Next.js, 28 operations, 1,233 backend tests |
 
 ## Nov 6 · Backend wiring
 
@@ -362,7 +362,7 @@ scores = await self.chain.ainvoke({"item": item, "obs": obs})
 | Property | Hypothesis tries inputs nobody wrote down (`test_properties.py`) |
 | Concurrency and chaos | 40 reviewers racing on one ticket; the database down |
 | Mutation | Small bugs planted in the money and safety logic must be caught (`scripts/mutation_gate.py`) |
-| End to end | The smoke test over all 27 operations; a real browser driving the pages |
+| End to end | The smoke test over all 28 operations; a real browser driving the pages |
 
 **2. Protocols.**
 
@@ -376,7 +376,7 @@ scores = await self.chain.ainvoke({"item": item, "obs": obs})
 
 **3. Connecting to the database.** psycopg 3 with an async connection pool, opened when the application starts (`db/pool.py`). Connections are autocommit, each statement has a five-second limit, and an idle connection is tested before use. The address is Neon's direct one; a local PostgreSQL is chosen only if Neon does not answer at startup. Astra DB is reached over HTTPS with `astrapy`.
 
-**4. API endpoints.** 27 operations, listed in the [project documentation](PROJECT.md), section 7.
+**4. API endpoints.** 28 operations, listed in the [project documentation](PROJECT.md), section 7.
 
 **5. Python data types, and custom error handling.**
 

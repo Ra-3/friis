@@ -23,12 +23,20 @@ from friis.agents.budgets import load_budgets
 from friis.auth import OwnPortfolios
 from friis.escalation.repository import EscalationRepository
 from friis.escalation.triggers import EscalationFacts, evaluate
-from friis.llm.usage import Usage
+from friis.llm.usage import MORE_TIME, Usage
 from friis.memory import InMemoryThreadMemory, ThreadMemory
 from friis.observability.metrics import Metrics
 from friis.observability.tracing import Tracer, trace_labels
 from friis.orchestration.graph import initial_state
-from friis.schemas import Escalation, QueryRequest, QueryResponse, Role, Route
+from friis.schemas import (
+    Escalation,
+    PlanPreview,
+    QueryRequest,
+    QueryResponse,
+    Reasoning,
+    Role,
+    Route,
+)
 from friis.services.events import (
     QUERY_EVENT,
     Answered,
@@ -49,6 +57,12 @@ STOPPED_ANSWER = (
 )
 
 
+def _more_time(request: QueryRequest) -> float:
+    """The factor a question's raised reasoning effort puts on its time limits: that of
+    the higher of its two sides. 1.0 at the default."""
+    return max(MORE_TIME[effort] for effort in request.reasoning.model_dump().values())
+
+
 class QueryService:
     def __init__(
         self,
@@ -57,12 +71,60 @@ class QueryService:
         memory: ThreadMemory | None = None,
         graph: CompiledStateGraph | None = None,  # type: ignore[type-arg]
         metrics: Metrics | None = None,
+        planner: CompiledStateGraph | None = None,  # type: ignore[type-arg]
     ) -> None:
         self._escalations = escalations
         self._tracer = tracer or Tracer(sinks=[])
         self._memory = memory or InMemoryThreadMemory()
         self._graph = graph
         self._metrics = metrics
+        # The same graph built to stop after the plan (build_graph(..., plan_only=True)).
+        self._planner = planner
+
+    async def plan(
+        self,
+        request: QueryRequest,
+        role: Role,
+        request_id: str,
+        limit: OwnPortfolios | None = None,
+    ) -> PlanPreview:
+        """How FRIIS reads the question and what a run would do, with nothing run: the
+        guard, A2 and A1's plan, and then it stops. No specialist is sent out, nothing
+        joins a thread and no ticket is opened. Raises TimeoutError past the hard stop."""
+        if self._planner is None:
+            return PlanPreview(
+                question=request.question,
+                outcome="person",
+                says=FAIL_CLOSED_ANSWER,
+                route=Route.ESCALATION,
+            )
+        budget = load_budgets().graph
+        usage = Usage(
+            max_calls=budget.max_llm_calls,
+            max_cost_usd=budget.max_cost_usd,
+            reasoning=request.reasoning.model_dump(),
+        )
+        state = initial_state(
+            request.question, role.value, request_id, None, usage, None, limit, request.also
+        )
+        try:
+            final = await asyncio.wait_for(
+                self._planner.ainvoke(state, config={"recursion_limit": budget.recursion_limit}),
+                budget.timeout_s.hard_stop * _more_time(request),
+            )
+        finally:
+            self._record(usage, question=False)
+        if final.get("preview") is None:
+            # The guard stopped it before A2: a run would give this fixed refusal.
+            refusal: QueryResponse = final["response"]
+            return PlanPreview(
+                question=request.question,
+                outcome="refused",
+                says=refusal.answer,
+                route=refusal.route,
+                decided_by="guardrail",
+            )
+        return PlanPreview.model_validate(final["preview"] | {"cost_usd": usage.cost_usd})
 
     async def events(
         self,
@@ -121,6 +183,9 @@ class QueryService:
             await self._memory.append(
                 request.thread_id, "assistant", response.answer, role.value, request_id, owner_id
             )
+        if request.reasoning != Reasoning():
+            # The answer says so when it was not made at the effort the SLOs were measured with.
+            response = response.model_copy(update={"reasoning": request.reasoning})
         yield Answered(seq=next(seq), response=response)
 
     async def _run(
@@ -134,12 +199,25 @@ class QueryService:
     ) -> AsyncIterator[QueryEvent | QueryResponse]:
         """The graph's events in order, then its answer; no answer if the run stopped."""
         budget = load_budgets().graph
-        usage = Usage(max_calls=budget.max_llm_calls, max_cost_usd=budget.max_cost_usd)
+        usage = Usage(
+            max_calls=budget.max_llm_calls,
+            max_cost_usd=budget.max_cost_usd,
+            reasoning=request.reasoning.model_dump(),
+        )
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + budget.timeout_s.hard_stop
+        # A question that asks the model to reason more is given more time, by the same
+        # factor as each of its calls. At the default this is the hard stop itself.
+        deadline = loop.time() + budget.timeout_s.hard_stop * _more_time(request)
         # The graph knows the deadline too: a summary is not started without time for it.
         state = initial_state(
-            request.question, role.value, request_id, request.thread_id, usage, deadline, limit
+            request.question,
+            role.value,
+            request_id,
+            request.thread_id,
+            usage,
+            deadline,
+            limit,
+            request.also,
         )
         stream = graph.astream(
             state, config={"recursion_limit": budget.recursion_limit}, stream_mode="updates"
@@ -201,8 +279,9 @@ class QueryService:
                 },
             )
 
-    def _record(self, usage: Usage) -> None:
-        """LLM calls, tokens and cost of one question (Task 22, SLO 17)."""
+    def _record(self, usage: Usage, question: bool = True) -> None:
+        """LLM calls, tokens and cost of one question (Task 22, SLO 17). A plan preview
+        counts its model call and is not a question: it adds nothing to cost per question."""
         if self._metrics is None:
             return
         for model, used in usage.by_model.items():
@@ -210,7 +289,8 @@ class QueryService:
             self._metrics.llm_tokens.labels(model, "input").inc(used["input_tokens"])
             self._metrics.llm_tokens.labels(model, "output").inc(used["output_tokens"])
             self._metrics.llm_cost.labels(model).inc(used["cost_usd"])
-        self._metrics.question_cost.observe(usage.cost_usd)
+        if question:
+            self._metrics.question_cost.observe(usage.cost_usd)
 
     async def answer(
         self,

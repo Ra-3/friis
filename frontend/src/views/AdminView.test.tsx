@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { type Api, ApiProblem } from "../api/client";
-import type { PolicyLimits, TriggerRule } from "../api/types";
+import type { IngestionReport, PolicyLimits, TriggerRule } from "../api/types";
 import { adminConfiguration, adminData } from "../test/contract";
 import { AdminView } from "./AdminView";
 
@@ -55,6 +55,111 @@ async function open(tab: RegExp | null, api: Api = fakeApi()) {
   if (tab) await user.click(screen.getByRole("tab", { name: tab }));
   return { user, api };
 }
+
+/** A preview of the ingestion pipeline, as startIngestion returns it. */
+function ingestion(mode: "preview" | "run" = "preview"): IngestionReport {
+  const ran = mode === "run";
+  return {
+    mode,
+    corpus_version: "corpus-eb98c77a7efc",
+    stored_version: "corpus-eb98c77a7efc",
+    changes: false,
+    chunks: 374,
+    took_ms: 980.4,
+    documents: [
+      { doc_id: "FRIIS-DOC-001", file: "01_Investment_Strategy.pdf", pages: 5, sections: 7, clauses: 9, table_rows: 47, chunks: 63 },
+    ],
+    stages: [
+      { key: "read", name: "Read the PDFs", says: "7 documents, 34 pages, version corpus-eb98c77a7efc", done: true },
+      { key: "tables", name: "Tables first", says: "261 table rows, each kept with its column headings", done: true },
+      { key: "chunk", name: "One chunk per clause or row", says: "374 chunks: 48 sections, 65 clauses, 261 table rows", done: true },
+      { key: "signs", name: "Signs read as signs", says: "25 chunks carry a sign such as ≤, ≥ or →", done: true },
+      { key: "store", name: "Store the text in PostgreSQL", says: ran ? "374 chunks written" : "A run would replace the 374 chunks", done: ran },
+      { key: "embed", name: "Embed and store the vectors", says: ran ? "374 vectors written to astra-db" : "A run would embed 374 chunks", done: ran },
+    ],
+    samples: [
+      { chunk_id: "FRIIS-DOC-002:4:c1", doc_id: "FRIIS-DOC-002", section: "4", section_title: "Risk limits", page: 3, kind: "clause", text: "Maximum drawdown for a Medium-risk portfolio is 8%." },
+    ],
+  };
+}
+
+describe("AdminView, ingestion and the architecture diagram", () => {
+  it("previews the pipeline with what each stage did, and writes nothing", async () => {
+    const api = fakeApi({ ingest: vi.fn(async (_role, mode) => ingestion(mode)) });
+    const user = userEvent.setup();
+    render(<AdminView api={api} role="compliance_officer" />);
+    await user.click(await screen.findByRole("tab", { name: /Ingestion/ }));
+
+    // Before any run: the six stages, each saying what it does.
+    const pipeline = screen.getByRole("region", { name: "Ingestion pipeline" });
+    expect(within(pipeline).getAllByRole("listitem")).toHaveLength(6);
+    expect(pipeline).toHaveTextContent("A table's rows are cut before the prose around it");
+
+    await user.click(within(pipeline).getByRole("button", { name: "Preview the pipeline" }));
+    expect(await within(pipeline).findByText(/374 chunks: 48 sections, 65 clauses, 261 table rows/)).toBeInTheDocument();
+    expect(within(pipeline).getAllByText("Done")).toHaveLength(4);
+    expect(within(pipeline).getAllByText("Not in a preview")).toHaveLength(2);
+    expect(pipeline).toHaveTextContent("a run would change nothing an answer cites");
+    expect(api.ingest).toHaveBeenCalledExactlyOnceWith("compliance_officer", "preview");
+    // What was cut from each document, and a chunk as it is stored.
+    expect(within(screen.getByRole("region", { name: "Documents read" })).getByText("FRIIS-DOC-001")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Sample chunks" })).toHaveTextContent("Maximum drawdown for a Medium-risk portfolio is 8%.");
+  });
+
+  it("stores nothing until the reader confirms the run", async () => {
+    const api = fakeApi({ ingest: vi.fn(async (_role, mode) => ingestion(mode)) });
+    const user = userEvent.setup();
+    render(<AdminView api={api} role="cio" />);
+    await user.click(await screen.findByRole("tab", { name: /Ingestion/ }));
+
+    await user.click(screen.getByRole("button", { name: "Run it" }));
+    expect(api.ingest).not.toHaveBeenCalled();
+    const confirm = screen.getByRole("alertdialog", { name: "Confirm the run" });
+    expect(confirm).toHaveTextContent("This replaces every stored chunk and embeds them again.");
+    await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(api.ingest).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Run it" }));
+    await user.click(screen.getByRole("button", { name: "Store the chunks and vectors now" }));
+    expect(await screen.findByText("374 vectors written to astra-db")).toBeInTheDocument();
+    expect(api.ingest).toHaveBeenCalledExactlyOnceWith("cio", "run");
+    expect(screen.getAllByText("Done")).toHaveLength(6);
+  });
+
+  it("says why a run did not happen", async () => {
+    const api = fakeApi({
+      ingest: vi.fn(async () => {
+        throw new ApiProblem("Conflict", 409, "This service runs without a database, so nothing can be stored.");
+      }),
+    });
+    const user = userEvent.setup();
+    render(<AdminView api={api} role="risk_manager" />);
+    await user.click(await screen.findByRole("tab", { name: /Ingestion/ }));
+    await user.click(screen.getByRole("button", { name: "Preview the pipeline" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("runs without a database");
+  });
+
+  it("opens the architecture diagram over the agent map, and closes it", async () => {
+    const user = userEvent.setup();
+    render(<AdminView api={fakeApi()} role="risk_manager" />);
+    await user.click(await screen.findByRole("tab", { name: /Agents/ }));
+    await user.click(screen.getByRole("button", { name: "Architecture diagram" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Architecture" });
+    for (const layer of ["1. API", "2. Service", "3. Agents", "4. Tools", "5. Services"]) {
+      expect(within(dialog).getByText(layer)).toBeInTheDocument();
+    }
+    expect(dialog).toHaveTextContent("GPT-5 Mini names the specialists; the rules set the floor");
+    // Its figures are the running configuration's, never written into the picture.
+    const { operations, graph } = adminConfiguration();
+    expect(dialog).toHaveTextContent(operations.length + " operations");
+    expect(dialog).toHaveTextContent(
+      "One bounded run: " + graph.max_llm_calls + " model calls, $" + graph.max_cost_usd.toFixed(2) + ", " + graph.timeout_s.hard_stop + " seconds",
+    );
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Architecture" })).not.toBeInTheDocument();
+  });
+});
 
 describe("AdminView", () => {
   it("stays closed to a portfolio manager and asks the API for nothing", () => {

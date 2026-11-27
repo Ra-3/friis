@@ -60,7 +60,12 @@ def get_query_service(
 ) -> QueryService:
     state = request.app.state
     return QueryService(
-        escalations, state.tracer, state.memory, graph=state.graph, metrics=state.metrics
+        escalations,
+        state.tracer,
+        state.memory,
+        graph=state.graph,
+        metrics=state.metrics,
+        planner=getattr(state, "planner", None),
     )
 
 

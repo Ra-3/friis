@@ -1,6 +1,6 @@
 # FRIIS project documentation
 
-The whole project in one document: what it is, how it is built, how a question travels through it, and how to run it · written Nov 27, 2026, from the code at commit `64c5a54`
+The whole project in one document: what it is, how it is built, how a question travels through it, and how to run it · written Nov 27, 2026, from the code at commit `64c5a54`; sections 6.2 and 7 updated the same day for the plan before a run, the reasoning setting and ingestion from the Admin screen (review log F90 to F92)
 
 FRIIS (Finance Risk & Investment Intelligence System) is an NIIT capstone. This document was written by reading the code, and each section names the files it describes, so a statement can be checked against its source. The eleven other documents each go deeper on one concern (section 13).
 
@@ -117,7 +117,7 @@ flowchart TB
 | Request context | `api/middleware.py` | A request ID on every request and response, the root span, `Cache-Control: no-store`, and the mark that decides whether a request becomes a Langfuse trace |
 | Caller | `api/deps.py`, `auth/` | Who is asking: an Auth0 token (`auth/auth0.py`), FRIIS's own JWT (`auth/__init__.py`, `auth/users.py`), or a header in development |
 | Errors | `api/errors.py` | Every error is an RFC 9457 problem response with the request ID |
-| Routers | `api/routers/*.py` | 27 operations: questions, threads, tickets, tools, policy, login, operations, admin, probes |
+| Routers | `api/routers/*.py` | 28 operations: questions and the plan before a run, threads, tickets, tools, policy, login, operations, admin and ingestion, probes |
 | Query service | `services/query_service.py`, `services/events.py` | `answer` and `events`: the same run as one JSON response or as a stream of steps |
 | The graph | `orchestration/graph.py` | The nodes and edges of the run, and what each node does |
 | The plan | `orchestration/plan.py` | Which specialists a question needs, in which stage; the tables that tie a route to its specialists |
@@ -209,6 +209,8 @@ The wiring is in `build_graph` at the end of `orchestration/graph.py`: every spe
 4. Write the 374 chunks to PostgreSQL (`document_chunks`) with a corpus version, a hash of the PDFs.
 5. Embed each chunk with `text-embedding-3-small` and store the vector in Astra DB. Without Astra DB keys the vectors are built in memory when the API starts.
 
+Since Nov 27 a reviewer can start the same pipeline from the Admin screen (`POST /api/v1/ingestions`, `retrieval/ingestion.py`). A **preview** runs steps 1 to 3 on the real documents, reports what each did and shows a clause and a table row as they would be stored; it writes nothing and does not connect to the vector store. A **run** also does steps 4 and 5, with an `audit_log` row that says who started it, and rebuilds the service's search index. Nothing is uploaded: the evaluation's ground truth is tied to these seven documents.
+
 ### 6.3 Retrieval
 
 `HybridRetriever` in `retrieval/search.py`:
@@ -243,12 +245,13 @@ Every step opens a span on FRIIS's own tracer (`observability/tracing.py`). A fi
 
 ## 7. API reference
 
-All 27 operations, from `docs/openapi.json`. Details and schemas are in the [API reference](api.md).
+All 28 operations, from `docs/openapi.json`. Details and schemas are in the [API reference](api.md).
 
 | Endpoint | Method | Input | Output | Who may call |
 | --- | --- | --- | --- | --- |
-| `/api/v1/queries` | POST | `{question, thread_id?}` | `QueryResponse` | Any role |
+| `/api/v1/queries` | POST | `{question, thread_id?, also?, reasoning?}` | `QueryResponse` | Any role |
 | `/api/v1/queries/stream` | POST | The same | Server-sent events | Any role |
+| `/api/v1/queries/plan` | POST | The same | `PlanPreview`: the plan, before anything runs | Any role |
 | `/api/v1/threads/{thread_id}` | GET | | The thread's turns | Its owner, and reviewers |
 | `/api/v1/escalations` | GET | `?status=`, `?limit=` | Tickets, newest first | Reviewers |
 | `/api/v1/escalations/{ticket_id}` | GET | | One ticket with its packet | Reviewers |
@@ -268,8 +271,9 @@ All 27 operations, from `docs/openapi.json`. Details and schemas are in the [API
 | `/api/v1/ops/stream` | GET | | A live feed (server-sent events) | Reviewers |
 | `/api/v1/admin/configuration` | GET | | Agents, budgets, prompts, tools, access table | Reviewers |
 | `/api/v1/admin/data` | GET | | What the database holds, as counts | Reviewers |
+| `/api/v1/ingestions` | POST | `{mode}`: `preview` or `run` | `IngestionReport`: each stage and what it did | Reviewers |
 | `/health`, `/ready`, `/metrics`, `/api/v1/version` | GET | | Liveness, readiness, Prometheus metrics, version | Anyone |
-| `/api/v1/ingestions`, `/api/v1/payments/webhook` | POST | | 501: in the contract, not built | |
+| `/api/v1/payments/webhook` | POST | | 501: in the contract, not built | |
 
 ## 8. Environment variables
 
@@ -389,7 +393,7 @@ Always name the database on a `friis.db` or `friis.retrieval ingest` command: wi
 | [Architecture](architecture.md) | How it is designed |
 | [RAG pipeline](rag-pipeline.md) | Ingestion, storage, retrieval |
 | [Backend walkthrough](backend-walkthrough.md) | One question, written to be presented |
-| [API reference](api.md) | The 27 operations |
+| [API reference](api.md) | The 28 operations |
 | [Testing framework](testing.md) | How defects are caught |
 | [Evaluation plan](evaluation.md) | How quality is measured: the 20 SLOs |
 | [Observability](observability.md) | Tracing, Langfuse, the dashboard |

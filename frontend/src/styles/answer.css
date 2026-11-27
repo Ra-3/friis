@@ -487,3 +487,172 @@
     justify-self: start;
   }
 }
+
+/* ---- The plan, before a run (components/PlanReview.tsx) ---------------------------- */
+
+.plan {
+  display: grid;
+  gap: var(--s-4, 16px);
+}
+
+.plan__head h2,
+.plan h3 {
+  margin: 0;
+}
+
+.plan h3 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.plan__says {
+  margin: 6px 0 0;
+  font-size: 16px;
+}
+
+.plan__read {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 0;
+}
+
+.plan__read dt {
+  font-size: 12px;
+  color: var(--ink-3, var(--ink-2));
+}
+
+.plan__read dd {
+  margin: 2px 0 0;
+}
+
+.plan__specialists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan__one {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--r-2, 10px);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.plan__one--left {
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-2);
+}
+
+.plan__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.plan__why,
+.plan__ask p {
+  margin: 0;
+}
+
+.plan__why {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.plan__will,
+.plan__calls {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13.5px;
+}
+
+.plan__ask {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--r-2, 10px);
+  background: var(--surface-3);
+}
+
+.plan__ask--needed {
+  box-shadow: inset 3px 0 0 var(--warn, var(--line-strong));
+}
+
+.plan__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.plan__option {
+  cursor: pointer;
+  border: 0;
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.plan__option:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.plan__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.composer__review {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.composer__reasoning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.composer__reasoning legend {
+  float: left;
+  padding: 0;
+  font-weight: 600;
+}
+
+.composer__reasoning label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.composer__reasoning input[type="range"] {
+  width: 96px;
+  accent-color: var(--model);
+}
+
+.composer__reasoning output {
+  min-width: 56px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}

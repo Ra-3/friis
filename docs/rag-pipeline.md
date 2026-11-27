@@ -73,6 +73,24 @@ flowchart LR
 - **The corpus version hashes the PDFs, not the parser.** After a change to `ingest.py`, re-ingest every database that holds chunks.
 - **A sign is read by its font.** The documents draw "≤", "≥", "→", "σ", "λ" in the Symbol font and "✓", "✗" and the bullet in ZapfDingbats. The PDF library reads every font by the table for text, so they arrive as "£", "‡", "fi", "s", "l", "3", "7" and "n". `read_signs` puts the signs back before any text is built, for table cells and lines alike.
 
+### Started from the Admin screen (Nov 27)
+
+A reviewer can start the same pipeline from the web client: Admin, Ingestion (`POST /api/v1/ingestions`, `retrieval/ingestion.py`). It exists to show the pipeline at work, and to re-ingest without a terminal.
+
+| | Preview the pipeline | Run it |
+| --- | --- | --- |
+| Reads the seven PDFs, cuts the chunks, reads the signs | Yes, for real | Yes |
+| Reports each stage in numbers, with a clause and a table row as stored | Yes | Yes |
+| Writes the chunks to PostgreSQL | No: says what a run would replace | Yes, in one transaction with an audit row that names the caller's role |
+| Embeds and stores the vectors, rebuilds the search index | No: says where they would go | Yes |
+| Connects to the vector store | No | Yes |
+| Time, on the laptop, vectors in memory | 1.2 s | 16.6 s |
+
+- **Nothing is uploaded.** The corpus is the seven documents in `data/documents`. The golden set's ground truth is written from them, so a different corpus would make every measured score meaningless.
+- **A run asks first** in the page, and only a reviewer may start one (403 otherwise).
+- **If the vector store does not answer**, the text stays stored, the report says the vectors were not written, and a second run repairs it.
+- The figures are from Nov 27, on a throwaway database ([report](../eval/reports/sprint9-2026-11-27/reasoning-effort-and-plan-preview-2026-11-27.md)). A run against Astra DB has not been made from the page (open item A14).
+
 ## 4. Embeddings and Astra DB
 
 **What is embedded:** "section title: chunk text". The title is a short context header, so a bare table row still says which table it came from. The model is `text-embedding-3-small`: 1536 numbers for each text, where texts with similar meaning get vectors that point in similar directions.

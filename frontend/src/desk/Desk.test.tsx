@@ -33,6 +33,8 @@ function fakeApi(mode: LoginConfig["mode"] = "header"): Api {
     loginConfig: vi.fn(async () => ({ mode, auth0: mode === "auth0" ? AUTH0 : null })),
     me: vi.fn(async () => ({ role: "risk_manager" as const, user_id: "auth0|7", email: null })),
     ask: vi.fn(async () => ({ response: failClosed(), requestId: "req-9" })),
+    plan: vi.fn(),
+    ingest: vi.fn(),
     listTickets: vi.fn(async () => []),
     decide: vi.fn(),
     triggers: vi.fn(async () => []),

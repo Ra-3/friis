@@ -192,6 +192,22 @@ describe("AnswerSheet, the run behind the answer", () => {
     { seq: 7, type: "answered", response: answered },
   ];
 
+  it("says when the reader raised the model's reasoning effort, and only then", () => {
+    const { unmount } = render(
+      <AnswerSheet
+        question={QUESTION}
+        response={{ ...answered, reasoning: { orchestrator: "medium", specialists: "minimal" } }}
+        events={EVENTS}
+      />,
+    );
+    // Only the side that was raised is named: minimal is what every figure was measured with.
+    const raised = screen.getByText("Reasoning raised: orchestrator medium");
+    expect(raised).toHaveClass("chip--model"); // violet: it changes what GPT-5 Mini did
+    unmount();
+    render(<AnswerSheet question={QUESTION} response={answered} events={EVENTS} />);
+    expect(screen.queryByText(/Reasoning raised/)).not.toBeInTheDocument();
+  });
+
   it("says what a portfolio manager's answer was limited to, and nothing when nothing was", () => {
     // Task 44: a portfolio manager who has logged in reads their own portfolios only.
     const scope = "Limited to the 1 portfolio you manage: Global Growth Fund.";

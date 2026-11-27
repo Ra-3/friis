@@ -3,14 +3,40 @@
 import { type CSSProperties, type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { type Api, ApiProblem } from "../api/client";
-import type { QueryEvent, QueryResponse, Role, TriggerRule } from "../api/types";
+import type {
+  Effort,
+  FollowUp,
+  PlanPreview,
+  QueryEvent,
+  QueryResponse,
+  Role,
+  SpecialistName,
+  TriggerRule,
+} from "../api/types";
 import { AnswerSheet, stateOf } from "../components/AnswerSheet";
 import { Icon } from "../components/Icon";
 import { Pipeline } from "../components/Pipeline";
+import { PlanReview } from "../components/PlanReview";
 import { RunSlip } from "../components/RunSlip";
 import { REVIEWERS } from "../roles";
+import { remember, useRemembered } from "../storage";
 import { SUGGESTIONS } from "../suggestions";
 import { EASE_OUT, m, Presence } from "../ui/motion";
+
+/** Where the browser keeps the reader's choice to see a plan before it runs. */
+const REVIEW_FIRST = "friis.ask.review";
+/** And how hard they ask the model to reason: "orchestrator,specialists". */
+const REASONING = "friis.ask.reasoning";
+const EFFORTS: Effort[] = ["minimal", "low", "medium"];
+
+/** The remembered levels; anything unreadable is the default, minimal. */
+function reasoningOf(kept: string | null): { orchestrator: Effort; specialists: Effort } {
+  const [orchestrator, specialists] = (kept ?? "").split(",") as Effort[];
+  return {
+    orchestrator: EFFORTS.includes(orchestrator as Effort) ? (orchestrator as Effort) : "minimal",
+    specialists: EFFORTS.includes(specialists as Effort) ? (specialists as Effort) : "minimal",
+  };
+}
 
 /** The longest question the API accepts, and where the box starts counting down. */
 const LONGEST = 2000;
@@ -58,9 +84,20 @@ export function AskView({
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [open, setOpen] = useState<Set<number>>(new Set()); // earlier answers shown in full
   const [triggers, setTriggers] = useState<TriggerRule[]>([]);
+  // Review first: the plan is shown and nothing runs until the reader says so. Off is
+  // auto mode: the question runs as soon as it is asked.
+  const reviewing = useRemembered(REVIEW_FIRST) === "on";
+  // How hard the model is asked to reason, for each side of a run. Minimal is the
+  // default and what every measured figure used.
+  const reasoning = reasoningOf(useRemembered(REASONING));
+  const raised = reasoning.orchestrator !== "minimal" || reasoning.specialists !== "minimal";
+  const [plan, setPlan] = useState<PlanPreview | null>(null);
+  const [planning, setPlanning] = useState(false);
+  const [also, setAlso] = useState<SpecialistName[]>([]); // specialists the reader added
   const thread = useRef(newThread()); // one conversation, so follow-ups share memory
   const end = useRef<HTMLDivElement>(null);
   const newest = useRef<HTMLDivElement>(null);
+  const planned = useRef<HTMLDivElement>(null); // the plan card, while one is shown
   const shown = useRef(false); // whether this question's answer was scrolled to already
   const box = useRef<HTMLTextAreaElement>(null);
   const running = asking !== null;
@@ -81,6 +118,11 @@ export function AskView({
     api.triggers().then(setTriggers, () => undefined);
   }, [api]);
 
+  useEffect(() => {
+    // A plan that arrives is read from its top: the question box would cover its end.
+    if (plan) planned.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [plan]);
+
   const out = released !== null; // the checked answer is on the page
   useEffect(() => {
     // While a question runs, keep its steps in view.
@@ -100,10 +142,47 @@ export function AskView({
     }
   }, [out, running, exchanges.length]);
 
+  /**
+   * The specialists of the plan the reader confirmed. They go with the question, because
+   * the model is asked again when it runs (nothing is cached) and may name fewer: a run
+   * does at least what was shown. A plan only grows, so it may still do more.
+   */
+  function confirmed(shown: PlanPreview): SpecialistName[] {
+    return (shown.specialists ?? []).filter((one) => one.runs).map((one) => one.specialist);
+  }
+
+  /** Show how FRIIS reads the question and what a run would do. Nothing runs. */
+  async function preview(asked: string, extra: SpecialistName[]) {
+    setPlanning(true);
+    setProblem(null);
+    try {
+      setPlan(await api.plan({ question: asked, also: extra, reasoning }, role));
+      setAlso(extra);
+    } catch (caught) {
+      setProblem(caught instanceof ApiProblem ? caught : new ApiProblem("Something went wrong", null));
+    } finally {
+      setPlanning(false);
+    }
+  }
+
   async function ask(event?: FormEvent) {
     event?.preventDefault();
     const asked = question.trim();
-    if (asked.length < 3 || running) return;
+    if (asked.length < 3 || running || planning) return;
+    if (reviewing) await preview(asked, []);
+    else await run(asked, []);
+  }
+
+  /** Picking a follow-up's option is saying it: it joins the question, and the plan is read again. */
+  function answer(followUp: FollowUp, option: string) {
+    if (!plan) return;
+    const said = `${plan.question} ${followUp.phrase.replace("{option}", option)}`;
+    setQuestion(said);
+    void preview(said, also);
+  }
+
+  async function run(asked: string, extra: SpecialistName[]) {
+    setPlan(null);
     setAsking(asked);
     setProblem(null);
     setEvents([]);
@@ -114,7 +193,7 @@ export function AskView({
     const started = performance.now();
     try {
       const { response, requestId } = await api.ask(
-        { question: asked, thread_id: thread.current },
+        { question: asked, thread_id: thread.current, also: extra, reasoning },
         role,
         (step) => {
           heard.push(step);
@@ -140,6 +219,7 @@ export function AskView({
 
   function startOver() {
     thread.current = newThread();
+    setPlan(null);
     setExchanges([]);
     setOpen(new Set());
     setProblem(null);
@@ -161,7 +241,7 @@ export function AskView({
 
   const latest = exchanges.at(-1);
   const earlier = exchanges.slice(0, -1);
-  const fresh = exchanges.length === 0 && !running;
+  const fresh = exchanges.length === 0 && !running && plan === null;
   const reviewer = REVIEWERS.has(role);
 
   // One question box. On a new conversation it sits under the heading, where the eye
@@ -186,6 +266,35 @@ export function AskView({
         onKeyDown={onKey}
         placeholder="Ask a question, for example: is the Global Growth Fund within its concentration limits?"
       />
+      <fieldset className="composer__reasoning">
+        <legend>Reasoning</legend>
+        {(["orchestrator", "specialists"] as const).map((side) => (
+          <label key={side}>
+            <span>{side === "orchestrator" ? "Orchestrator" : "Specialists"}</span>
+            <input
+              type="range"
+              min={0}
+              max={EFFORTS.length - 1}
+              step={1}
+              value={EFFORTS.indexOf(reasoning[side])}
+              aria-valuetext={reasoning[side]}
+              onChange={(change) => {
+                const next = { ...reasoning, [side]: EFFORTS[Number(change.target.value)] ?? "minimal" };
+                remember(REASONING, `${next.orchestrator},${next.specialists}`);
+              }}
+            />
+            <output>{reasoning[side]}</output>
+          </label>
+        ))}
+        {raised && (
+          <span className="quiet">
+            Above minimal an answer costs more and takes longer. Every measured figure is for
+            minimal. The plan is always made at minimal: the orchestrator&apos;s setting reaches the
+            summary and its check, and a specialist asks the model only to reword a weak search (A3)
+            or to pick a query no rule names (A4).
+          </span>
+        )}
+      </fieldset>
       <div className="composer__actions">
         <span className="quiet">
           Advisory only. Synthetic data; not investment advice. Ctrl+Enter sends.
@@ -196,9 +305,24 @@ export function AskView({
             </span>
           )}
         </span>
-        <button type="submit" className="button" disabled={running || question.trim().length < 3}>
-          {running ? <span className="spinner" aria-hidden="true" /> : <Icon name="send" size={16} />}
-          {running ? "Asking…" : "Ask FRIIS"}
+        <label className="composer__review">
+          <input
+            type="checkbox"
+            checked={reviewing}
+            onChange={(change) => {
+              remember(REVIEW_FIRST, change.target.checked ? "on" : "off");
+              if (!change.target.checked) setPlan(null);
+            }}
+          />
+          Review the plan first
+        </label>
+        <button
+          type="submit"
+          className="button"
+          disabled={running || planning || question.trim().length < 3}
+        >
+          {running || planning ? <span className="spinner" aria-hidden="true" /> : <Icon name="send" size={16} />}
+          {running ? "Asking…" : planning ? "Planning…" : reviewing ? "See the plan" : "Ask FRIIS"}
         </button>
       </div>
     </form>
@@ -335,6 +459,23 @@ export function AskView({
                 <RunSlip events={events} running={running} times={times} />
               </section>
             )}
+          </div>
+        )}
+
+        {plan && !running && (
+          <div className="turn" ref={planned}>
+            <p className="turn__question">{plan.question}</p>
+            <PlanReview
+              plan={plan}
+              busy={planning}
+              onRun={() => void run(plan.question, confirmed(plan))}
+              onCancel={() => {
+                setPlan(null);
+                box.current?.focus();
+              }}
+              onAdd={(specialist) => void preview(plan.question, [...also, specialist])}
+              onAnswer={answer}
+            />
           </div>
         )}
 

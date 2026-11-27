@@ -286,10 +286,79 @@ What does stay in memory, and why:
 
 A report names its model, where it ran from, and how many items each number covers. It lists each item that failed and the slowest ones, and a companion `.items.json` keeps every item's scores. With Langfuse configured, each evaluated question is also a trace carrying its scores. The current results are in the [README's status table](../README.md#status).
 
+## 13. Three things an asker or a reviewer can set (Nov 27)
+
+Each was asked for by the owner on Nov 27 and is built on what sections 4 to 7 describe. None changes a run at its defaults.
+
+### 13.1 The plan, before anything runs
+
+`POST /api/v1/queries/plan` answers the question "what will FRIIS do with this?" without doing it.
+
+1. The route calls `QueryService.plan` ([query_service.py](../src/friis/services/query_service.py)).
+2. The service runs a second build of the same graph, `build_graph(deps, plan_only=True)` ([graph.py](../src/friis/orchestration/graph.py)): guard, A2 classify, A1 supervise, then a `preview` node and the end. The node functions are the ones a run uses, so the plan shown is the plan a run would make.
+3. `build_preview` ([preview.py](../src/friis/orchestration/preview.py)) turns the state into a `PlanPreview`. It decides nothing. For each of the four specialists it says whether it runs and **who put it there**:
+
+| `by` | Meaning |
+| --- | --- |
+| `model` | GPT-5 Mini named it in its proposal |
+| `stand_in` | No model key: the offline classifier named it, and it is never reported as the model's |
+| `needed` | Code completed the plan: another specialist cannot work without it (A4 needs A5) |
+| `rule` | A routing rule's floor requires it |
+| `asker` | The person asking added it |
+
+It also lists what each specialist will do (the SQL template and its parameters, the documents searched first), every call a run would make to the model, and a follow-up question when the question names no portfolio or no asset.
+
+**An asker adds, and never removes.** `QueryRequest.also` names specialists to add. In `classify`, the route rises to the smallest one that holds them (`route_of(complete([...]))`), because a plan is determined by its route. There is no way to take a specialist out: the rules' floor is what stops a limit check from being answered without the data.
+
+**Why the page sends the plan back.** Nothing is cached, so the model is asked again when the reviewed question runs, and it may name fewer specialists the second time. The page therefore sends the confirmed plan's specialists in `also`: the run does at least what was shown. It may do more, if the second ask names more.
+
+**When several agents are worth it, and when one model call is enough.** This is the question the plan answers for each question, and the preview shows the answer:
+
+- *One specialist* is enough when the answer is in one place. "What is the maximum drawdown for a Medium-risk portfolio?" is a clause: A3 retrieves it and nothing else runs.
+- *Several* are needed when the answer joins sources that must not be mixed up, or when a number must be computed and not written. "Is the Global Growth Fund within its concentration limits?" needs the limit (a clause, A3), the holdings (rows, A4) and the comparison (arithmetic, A5). A single model asked to do all three would have to be trusted to read the rows, remember the limit and divide correctly, with no step that can be checked on its own. Here each fact has one source, the arithmetic is code, and A8 refuses a number that has no source.
+- The cost of the larger plan is time (two stages, not one) and more places to fail, which is why the plan is the smallest one that holds what the question needs.
+
+### 13.2 How hard the model reasons
+
+`QueryRequest.reasoning` has two sides, each `minimal`, `low` or `medium`:
+
+| Side | Calls it reaches |
+| --- | --- |
+| `orchestrator` | A1's summary, A8's check of the summary |
+| `specialists` | A3's one rewrite of a weak search; A4's query when no rule names one. A5 and A6 never ask the model |
+| Neither | **A2's plan is always asked at `minimal`** (`PLANNER` in the graph), whatever is set |
+
+- The levels and what each allows are in [usage.py](../src/friis/llm/usage.py): `MORE_OUTPUT_TOKENS` (0, 1,024, 4,096) and `MORE_TIME` (1, 2, 4 times). Reasoning tokens are billed as output, so a higher effort without more room would cut the reply off.
+- `effort_of(usage, agent)` in the graph picks the side by the agent. The client sends it as `reasoning: {"effort": …}` ([client.py](../src/friis/llm/client.py)), and the call's span records `reasoning_effort`, so a trace says how each call was asked.
+- The run's hard stop is stretched by the higher of the two sides (`_more_time` in the query service), and the answer says the effort was raised (`QueryResponse.reasoning`).
+- `high` is not offered: it does not fit the hard stop.
+
+**Why the planner is left out.** As first built, the orchestrator's setting reached the planner too. Asked live ([report](../eval/reports/sprint9-2026-11-27/reasoning-effort-and-plan-preview-2026-11-27.md)), every raised call finished inside its allowance and each side reached only its own calls. But **more reasoning was not the same answer, more carefully**: above `minimal` the planner read one of four questions as a different use case, one that reads no data and goes to a person. The plan is what every SLO figure rests on, so the owner decided the same day that the planner stays at `minimal` (D23). A slider now changes how a summary is written and checked, or how a specialist rewords a search or picks a query; it cannot change which specialists run.
+
+### 13.3 Ingestion from the Admin screen
+
+`POST /api/v1/ingestions` ([ingestion.py](../src/friis/retrieval/ingestion.py)) is the pipeline of section 7 with a report of each stage, for reviewers only.
+
+| Stage | Preview | Run |
+| --- | --- | --- |
+| 1. Read the PDFs | Done | Done |
+| 2. Tables first | Done | Done |
+| 3. One chunk per clause or row | Done | Done |
+| 4. Signs read as signs | Done | Done |
+| 5. Store the text in PostgreSQL | Says what a run would replace | One transaction, with an `audit_log` row that says who did it |
+| 6. Embed and store the vectors | Says where they would go | Embeds the 374 chunks, writes the vectors, rebuilds the search index |
+
+- A preview takes about a second and **does not connect to the vector store**: it only names it (`store_name`). A database that is asleep cannot fail a preview.
+- A run whose vector store does not answer keeps the text and says the vectors were not written; running it again repairs it.
+- Nothing is uploaded. The evaluation's ground truth is written from these seven documents, so a different corpus would make every score meaningless.
+
 ## Where to look
 
 | To explain | Open | Its tests |
 | --- | --- | --- |
+| The plan before a run | `src/friis/orchestration/preview.py`, `graph.py` (`plan_only`) | `tests/test_plan_preview.py` |
+| Reasoning effort | `src/friis/llm/usage.py`, `client.py`, `graph.py` (`effort_of`) | `tests/test_reasoning_effort.py` |
+| Ingestion from Admin | `src/friis/retrieval/ingestion.py`, `api/routers/ingestions.py` | `tests/test_ingestion.py` |
 | Middleware | `src/friis/api/middleware.py` | `tests/test_middleware.py` |
 | Login | `src/friis/api/deps.py`, `src/friis/auth/` | `tests/test_auth0.py`, `tests/test_auth.py` |
 | The graph | `src/friis/orchestration/graph.py` | `tests/test_graph.py`, `tests/test_live_findings.py` |

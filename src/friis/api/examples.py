@@ -65,6 +65,7 @@ FAIL_CLOSED_RESPONSE: Example = {
     },
     "summary": None,  # never written for a question a person decides
     "scope": None,  # nothing was limited: set for a portfolio manager who has logged in
+    "reasoning": None,  # the default effort: set when the asker raised it
 }
 
 CITED_ANSWER_TARGET: Example = {
@@ -103,6 +104,7 @@ CITED_ANSWER_TARGET: Example = {
     },
     "summary": None,
     "scope": None,
+    "reasoning": None,
 }
 
 # The hybrid answer (ADR-013): the evidence, rendered by code, and above it the summary
@@ -144,6 +146,7 @@ SUMMARISED_ANSWER: Example = {
         "writer": "gpt-5-mini-2025-08-07",
     },
     "scope": None,
+    "reasoning": None,
 }
 
 QUERY_RESPONSES = returns(

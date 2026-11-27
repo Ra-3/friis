@@ -51,7 +51,7 @@ import json
 import logging
 import operator
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Protocol, TypedDict
@@ -74,7 +74,7 @@ from friis.guardrails.input import REFUSALS, guard_input, override_paraphrase
 from friis.guardrails.numbers import ungrounded_numbers
 from friis.guardrails.output import unauthorised_wording
 from friis.llm.client import OFFLINE, LLMClient, LLMReply, LLMUnavailable, classify_offline
-from friis.llm.usage import BudgetExceeded, Usage, using
+from friis.llm.usage import DEFAULT_EFFORT, MORE_TIME, BudgetExceeded, Usage, using
 from friis.memory import ThreadMemory, window
 from friis.observability.metrics import Metrics
 from friis.observability.tracing import (
@@ -105,7 +105,9 @@ from friis.orchestration.plan import (
     make_plan,
     route_of,
     rule_hints,
+    specialists_of,
 )
+from friis.orchestration.preview import MODEL, build_preview
 from friis.orchestration.routing import RouteDecision, decide_route, matching_rules
 from friis.orchestration.summary import evidence_lines, rewrite_request, summary_problems
 from friis.policy import load_policy
@@ -245,6 +247,11 @@ class GraphState(TypedDict, total=False):
     decision: RouteDecision
     model_route: Route | None  # GPT-5 Mini's own label; None when it was not asked or failed
     proposed: list[str] | None  # the specialists GPT-5 Mini proposed, as it named them
+    # Specialists the asker added after reading the plan (QueryRequest.also), and the
+    # ones among them that the route did not already have. A plan only grows.
+    also: list[str]
+    asked: list[str]
+    preview: dict[str, Any]  # the plan as shown before a run; only a plan-only run has it
     plan: Plan  # A1's plan: the specialists, stage by stage
     stage: int  # the stage that is out now (1 is the first); 0 before the plan
     route: Route
@@ -344,6 +351,13 @@ class LazyRetriever:
                 self._store = store.name
                 self._retriever = HybridRetriever(self._pool, store, embedder)
         return self._retriever
+
+    def forget(self) -> None:
+        """After the corpus was ingested again: the next search builds the index from
+        what is stored now."""
+        self._retriever = None
+        self._problem = "not built yet"
+        self._may_recover = True
 
     async def warm(self, timeout_s: float = 30.0, wait_s: float = 0.0) -> HybridRetriever | None:
         """Build the index, then run one search before any question is timed.
@@ -576,7 +590,26 @@ def _langgraph_ids() -> dict[str, Any]:
     return {key: told[key] for key in ("langgraph_node", "langgraph_step") if key in told}
 
 
-def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg]
+# The agents whose model calls are a specialist's; the orchestrator's side of a run is
+# A1's summary and A8's check of it.
+SPECIALIST_AGENTS = frozenset(STEP_AGENT[node] for node, _ in SPECIALISTS.values())
+# The planner is on neither side: it is always asked at the default (the owner's decision
+# D23, Nov 27). Asked with more effort it read one question of four as another use case
+# (review log F91), and the plan is what every SLO figure rests on.
+PLANNER = STEP_AGENT["classify"]
+
+
+def effort_of(usage: Usage, agent: str) -> str:
+    """How hard the model is asked to reason for a call by this agent: what the asker set
+    for its side of the run (QueryRequest.reasoning), minimal when they set nothing, and
+    always minimal for the planner."""
+    if agent == PLANNER:
+        return DEFAULT_EFFORT
+    side = "specialists" if agent in SPECIALIST_AGENTS else "orchestrator"
+    return usage.reasoning.get(side, DEFAULT_EFFORT)
+
+
+def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:  # type: ignore[type-arg]
     prompts = load_prompts()
     policy = load_policy()
     tiers = {t["tier"]: t["level"] for t in policy["risk_tiers"]["tiers"]}
@@ -607,11 +640,15 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
         (`retry=False`)."""
         once = deps.llm.model == OFFLINE or not retry
         attempts = 1 if once else 1 + deps.budgets.graph.step_retries_on_error
+        # The effort the asker set for this side of the run (QueryRequest.reasoning);
+        # minimal unless raised. More effort gets more seconds, as it gets more tokens.
+        effort = effort_of(usage, agent)
+        raised = {} if effort == DEFAULT_EFFORT else {"effort": effort}
         for attempt in range(1, attempts + 1):
             try:
                 return await asyncio.wait_for(
-                    deps.llm.complete(prompts[prompt_id], values, usage=usage),
-                    min(deps.timeout(agent), within),
+                    deps.llm.complete(prompts[prompt_id], values, usage=usage, **raised),
+                    min(deps.timeout(agent) * MORE_TIME[effort], within),
                 )
             except (LLMUnavailable, TimeoutError):
                 if attempt == attempts:
@@ -762,6 +799,17 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                     route=floor.route, decided_by="rule", rules=floor.rules, agreed=True
                 )
             route = decision.route  # a reworded override is already a rule decision (CR-08)
+            # The asker may add specialists after reading the plan (QueryRequest.also).
+            # Adding one raises the route; nothing an asker sends can lower it, and a
+            # question that is refused stays refused.
+            also = [s for s in SPECIALISTS if s in set(state.get("also") or ())]
+            asked: list[str] = []
+            if also and route != Route.ESCALATION:
+                have = specialists_of(route)
+                wider = route_of(complete([*have, *also]))
+                if wider is not None and wider != route:
+                    asked = [s for s in specialists_of(wider) if s not in have and s in also]
+                    route = wider
             if route == Route.ESCALATION and decision.decided_by == "rule":
                 intent = "action_request"
             if intent not in INTENTS:  # no label, or one outside the prompt's list
@@ -800,6 +848,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 "model_route": model_route.value if model_route else None,
                 "model_agreed": model_route == route if model_route else None,
                 "proposed": proposed,
+                "asked": asked,
             }
             span.content["output"] = {
                 "route": route.value,
@@ -817,6 +866,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
             "decision": decision,
             "model_route": model_route,
             "proposed": proposed,
+            "asked": asked,
             "route": route,
             "intent": intent,
             "case": case,
@@ -1394,7 +1444,9 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
                 clock = asyncio.get_running_loop().time
                 released |= {
                     "summarising": True,
-                    "summary_by": clock() + deps.budgets.graph.timeout_s.summary,
+                    "summary_by": clock()
+                    + deps.budgets.graph.timeout_s.summary
+                    * MORE_TIME[effort_of(state["usage"], STEP_AGENT["summarise"])],
                     "events": [{"type": "released", "response": _response(state, [], None)}],
                 }
             return released
@@ -1681,7 +1733,32 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph:  # type: ignore[type-arg
     def after_critique(state: GraphState) -> str:
         return "summarise" if state["critique"]["verdict"] == "revise" else "respond"
 
+    async def preview(state: GraphState) -> dict[str, Any]:
+        """Only in a plan-only run: the plan as a person reads it before anything runs."""
+        portfolios = state.get("own")
+        if portfolios is None:
+            portfolios = {p.id: p.name for p in load_glossary().portfolios}
+        planner = "the offline stand-in" if deps.llm.model == OFFLINE else MODEL
+        shown = build_preview(state, await deps.asset_names(), portfolios, planner)
+        return {"preview": shown.model_dump(mode="json")}
+
     graph = StateGraph(GraphState)
+    if plan_only:
+        # The same guard, the same A2 and the same plan as a run, and then it stops:
+        # no specialist is sent out, nothing is read and no ticket is opened.
+        for name, node in [
+            ("guard", guard),
+            ("classify", classify),
+            ("supervise", supervise),
+            ("preview", preview),
+        ]:
+            graph.add_node(name, node)
+        graph.add_edge(START, "guard")
+        graph.add_conditional_edges("guard", after_guard, ["classify", END])
+        graph.add_edge("classify", "supervise")
+        graph.add_edge("supervise", "preview")
+        graph.add_edge("preview", END)
+        return graph.compile()
     for name, node in [
         ("guard", guard),
         ("classify", classify),
@@ -1723,6 +1800,7 @@ def initial_state(
     usage: Usage,
     deadline: float | None = None,
     limit: OwnPortfolios | None = None,
+    also: Sequence[str] = (),
 ) -> GraphState:
     """`deadline` is the event loop's time at the run's hard stop: a step that is not
     needed for the answer (the summary) gives way to it. `limit` is set for a portfolio
@@ -1735,6 +1813,7 @@ def initial_state(
         usage=usage,
         deadline=deadline,
         limit=limit,
+        also=list(also),
         gaps={},
         missing=[],
         empty_because={},

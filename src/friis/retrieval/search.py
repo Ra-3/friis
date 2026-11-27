@@ -89,10 +89,20 @@ class Retrieved:
         return f"{self.doc_id} §{self.section}"
 
 
-def write_chunks(url: str, corpus_version: str, chunks: list[Chunk]) -> int:
-    """Replace every stored chunk with this corpus, in one transaction."""
+def write_chunks(
+    url: str, corpus_version: str, chunks: list[Chunk], audit: dict[str, str] | None = None
+) -> int:
+    """Replace every stored chunk with this corpus, in one transaction. `audit` is the
+    row a run started from the API leaves in `audit_log`, written in that transaction:
+    the corpus changes and says who changed it, or neither happens."""
     with psycopg.connect(url) as conn, conn.transaction():
         conn.execute("DELETE FROM document_chunks")
+        if audit is not None:
+            conn.execute(
+                "INSERT INTO audit_log (event, request_id, actor_role, detail)"
+                " VALUES (%(event)s, %(request_id)s, %(actor_role)s, %(detail)s::jsonb)",
+                audit,
+            )
         with conn.cursor() as cur:
             cur.executemany(
                 _INSERT,

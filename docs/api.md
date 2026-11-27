@@ -1,6 +1,6 @@
 # FRIIS API Reference
 
-API version `v1` · Tracker Task 14 · updated Nov 25, 2026 · 27 operations
+API version `v1` · Tracker Task 14 · updated Nov 27, 2026 · 28 operations
 
 The FRIIS API is a FastAPI service. It answers questions with citations, exposes the deterministic tools, runs the human sign-off queue and serves the operations dashboard. The machine-readable contract is [`docs/openapi.json`](openapi.json): a test fails when the app drifts from it, so every API change is a reviewable diff. The design decisions are in [ADR-003](adr/ADR-003-api-design.md) and [ADR-005](adr/ADR-005-protocols-and-cloud.md).
 
@@ -28,6 +28,7 @@ Business endpoints sit under `/api/v1`. Probes sit at the root so a host can cal
 | --- | --- | --- | --- |
 | Questions | `POST /api/v1/queries` | Ask a question; get a cited answer or a handoff to a person | Any role |
 | | `POST /api/v1/queries/stream` | The same run, as server-sent events while it happens | Any role |
+| | `POST /api/v1/queries/plan` | The plan of a question, before it runs: how it was read, which specialists go out and which are left, what each will do, what goes to the model, and a follow-up question when the question leaves something open. Nothing is read, written or answered | Any role |
 | | `GET /api/v1/threads/{thread_id}` | A conversation's history and what the next prompt will see | Its owner and reviewers, once login is on |
 | Sign-off | `GET /api/v1/escalations` | List tickets, newest first (`?status=`, `?limit=` up to 200) | Reviewers |
 | | `GET /api/v1/escalations/{ticket_id}` | One ticket with its six-part packet | Reviewers |
@@ -47,16 +48,21 @@ Business endpoints sit under `/api/v1`. Probes sit at the root so a host can cal
 | | `GET /api/v1/ops/stream` | A live, redacted feed of requests and tickets (SSE) | Reviewers |
 | Admin | `GET /api/v1/admin/configuration` | What the process runs on: agents and budgets, pinned prompts, tools, the graph's switches and plan, the targets, and who may call each operation | Reviewers |
 | | `GET /api/v1/admin/data` | What the database holds, as counts: migrations, the corpus by document, the reference tables, tickets, conversations | Reviewers |
+| | `POST /api/v1/ingestions` | Read the seven policy PDFs again. `mode: preview` runs the reading stages and says what each did; `mode: run` also replaces the stored chunks and their vectors, with an audit row. Nothing is uploaded | Reviewers |
 | Probes | `GET /health`, `GET /ready`, `GET /api/v1/version`, `GET /metrics` | Liveness, readiness, version, Prometheus metrics | Anyone |
-| To be completed | `POST /api/v1/ingestions`, `POST /api/v1/payments/webhook` | Each answers 501 and names what builds it | |
+| To be completed | `POST /api/v1/payments/webhook` | Answers 501 and names what builds it | |
 
 Reviewers are `risk_manager`, `compliance_officer` and `cio`. The tool endpoints call the same functions the agents call, so a reviewer can re-check any number in an answer.
 
-The two Admin operations are read-only and carry no secret, no prompt text, no question and no answer. The configuration is built from the objects the graph runs on (`friis/admin_view.py`), and its access table from each route's own dependencies, so neither can say something the service does not do. The data view is one SQL statement of counts; without a database (`FRIIS_TICKET_STORE=memory`) its `database` is null and the counts are empty.
+**The plan before a run** (`previewPlan`, Nov 27). The request is a `QueryRequest`; the reply is a `PlanPreview`. It runs the guard, A2 and A1's plan on the same graph a question runs on, and stops there (`build_graph(deps, plan_only=True)`), so the plan shown is made by the code that would make it in a run. It costs one model call, the planner's, and it is logged and counted but never sent to Langfuse. The model is asked again when the question runs, because nothing is cached ([ADR-012](adr/ADR-012-model-on-every-question-nothing-cached.md)): the web client therefore sends the confirmed plan's specialists back in `also`, and a run does at least what was shown.
+
+**Ingestion from the Admin screen** (`startIngestion`, Nov 27). A preview takes about a second and writes nothing; it does not connect to the vector store. A run writes the chunks' text in one transaction with an `audit_log` row (`corpus_ingested`, the request ID, the caller's role), embeds the chunks, writes the vectors where the service keeps them and rebuilds the search index. It answers 409 when the service runs without a database, or when a PDF holds a sign with no known reading. If the vector store does not answer, the text stays stored and the report says the vectors were not written.
+
+The two Admin reads carry no secret, no prompt text, no question and no answer. The configuration is built from the objects the graph runs on (`friis/admin_view.py`), and its access table from each route's own dependencies, so neither can say something the service does not do. The data view is one SQL statement of counts; without a database (`FRIIS_TICKET_STORE=memory`) its `database` is null and the counts are empty.
 
 ## 3. Which endpoints reach the model
 
-Only the two question endpoints, and only indirectly: the route calls `QueryService`, which runs the agent graph, whose nodes call GPT-5 Mini through one client. No router imports that client.
+Only the two question endpoints and the plan preview, and only indirectly: the route calls `QueryService`, which runs the agent graph, whose nodes call GPT-5 Mini through one client. No router imports that client. A preview makes the planner's call and no other. An ingestion run calls the embedding model, never GPT-5 Mini.
 
 | Question | Model calls |
 | --- | --- |
@@ -110,7 +116,14 @@ Browsers' `EventSource` can only `GET` without custom headers, so the web client
 
 ## 6. Main schemas
 
-**`QueryRequest`**: `question` (3–2000 characters), `thread_id` (optional).
+**`QueryRequest`**: `question` (3–2000 characters), `thread_id` (optional), and two settings an asker may leave out:
+
+| Field | Values | What it does |
+| --- | --- | --- |
+| `also` | Up to four of `document_retrieval`, `portfolio_analytics`, `risk_assessment`, `compliance_validation` | Specialists the asker wants in the plan. The plan grows to the smallest route that holds them; a specialist it already has changes nothing. There is no field that removes one, and a question the rules hand to a person stays with a person |
+| `reasoning` | `{orchestrator, specialists}`, each `minimal`, `low` or `medium` | How hard GPT-5 Mini is asked to reason. `orchestrator` reaches the summary (A1) and its check (A8); `specialists` reaches a call only when a specialist asks the model (A3's one rewrite, A4's query when no rule names one). **The plan (A2) is always made at `minimal`**, whatever is set (the owner's decision D23). The default is `minimal`, which every SLO was measured with |
+
+A raised effort gets more output tokens (1,024 more at `low`, 4,096 at `medium`, because reasoning tokens are billed as output) and more time (twice and four times each call's limit, and the same on the run's hard stop). The levels and both allowances are in `friis/llm/usage.py`.
 
 **`QueryResponse`**
 
@@ -125,6 +138,22 @@ Browsers' `EventSource` can only `GET` without custom headers, so the web client
 | `data_provenance` | `{tool, table, params}[]` | Data sources |
 | `escalation` | `{required, triggers, assigned_to, ticket_id}` | `ticket_id` links to the ticket |
 | `scope` | string or null | Set when the rows behind the answer were limited to the portfolios the caller manages; it names them ([ADR-015](adr/ADR-015-a-portfolio-managers-own-portfolios.md)). Null when nothing was limited |
+| `reasoning` | `{orchestrator, specialists}` or null | Set only when the asker raised the reasoning effort; null for a run at the default |
+
+**`PlanPreview`** (the reply of `POST /api/v1/queries/plan`)
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `outcome` | `answer` · `refused` · `person` | What a run would do: work on it, refuse it at the guard, or hand it to a person with no specialist |
+| `says` | string | One sentence a reader can check: how FRIIS read the question and how many specialists work on it |
+| `route`, `intent`, `use_case`, `decided_by`, `rules` | as in a run | The same fields a run's first step decides |
+| `names` | object | What the question names: a portfolio, an asset, a sector, a threshold |
+| `specialists` | `{agent, specialist, runs, stage, by, why, will}[]` | All four, in order. `by` says who put one in: `model`, `stand_in` (no model key), `rule`, `needed` (another specialist cannot work without it) or `asker`. `will` lists what it would do, with the SQL template and its parameters |
+| `model_calls` | string[] | Every call a run would make to the model; everything else is code |
+| `follow_ups` | `{ask, options, phrase, needed}[]` | A question back to the asker when the question names no portfolio or no asset. Picking an option adds `phrase` to the question. `needed` is true when the run would go to a person without it |
+| `cost_usd` | number | What this preview cost |
+
+**`IngestionReport`** (the reply of `POST /api/v1/ingestions`): `mode`, `corpus_version`, `stored_version`, `changes` (whether a run would change what is stored), `chunks`, `took_ms`, `documents` (each with its pages, sections, clauses, table rows and chunks), six `stages` (`read`, `tables`, `chunk`, `signs`, `store`, `embed`, each with what it did and whether it was done), and two `samples`: a clause and a table row as they are stored.
 
 **`EscalationTicket`**: `ticket_id`, `created_at`, `status` (`pending` · `approved` · `rejected`), `triggers`, `assigned_to`, `context` (the packet), `decision` (`{outcome, note, decided_by, decided_at}` or null).
 
@@ -196,8 +225,10 @@ A new endpoint changes the reviewed contract. In order:
 | `friis/api/deps.py` | Dependencies: settings, the caller and their role, the reviewer check, the services |
 | `friis/api/middleware.py` | The request ID, timing, the root span, probes |
 | `friis/api/errors.py` | Problem JSON for every error path |
-| `friis/api/routers/` | `health`, `auth`, `queries`, `threads`, `escalations`, `policy`, `tools`, `ops`, `admin`, `planned` |
+| `friis/api/routers/` | `health`, `auth`, `queries`, `threads`, `escalations`, `policy`, `tools`, `ops`, `admin`, `ingestions`, `planned` |
 | `friis/admin_view.py` | The Admin page's two views: the configuration, and what the database holds |
+| `friis/orchestration/preview.py` | The plan of a question as a reader checks it: who named each specialist, what each will do, the follow-up questions |
+| `friis/retrieval/ingestion.py` | Ingestion as the Admin screen starts it: the preview, the run, and the report of each stage |
 | `friis/api/examples.py` | Swagger examples, checked against the code by `tests/test_openapi.py` |
 | `friis/services/query_service.py` | The answer use case: one bounded run of the graph, as a stream of events |
 | `friis/escalation/` | The ticket stores (PostgreSQL, memory), the triggers and the packet |
@@ -210,7 +241,7 @@ Asked on Nov 1 and Nov 6. Each row is how the API works today.
 
 | # | Decision | As built | Alternative |
 | --- | --- | --- | --- |
-| M1 | Endpoint set | The 25 live operations above; two still answer 501 | Only `/queries` and probes |
+| M1 | Endpoint set | The 27 live operations above; one still answers 501 (the payment webhook) | Only `/queries` and probes |
 | M2 | One answer, two forms | One JSON response, and the same run as a stream | Streaming only |
 | M3 | The caller's role | From a token once login is on; a header in development and tests | Tokens only |
 | M4 | Who may decide a ticket | A Risk Manager, Compliance Officer or CIO, once per ticket | Any reviewer decides any ticket, any number of times |

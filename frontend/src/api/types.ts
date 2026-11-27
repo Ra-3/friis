@@ -8,6 +8,12 @@ export type Role = Schemas["Role"];
 export type Route = Schemas["Route"];
 export type QueryRequest = Schemas["QueryRequest"];
 export type QueryResponse = Schemas["QueryResponse"];
+/** The plan of a question, before it runs (POST /api/v1/queries/plan). */
+export type PlanPreview = Schemas["PlanPreview"];
+export type PlannedSpecialist = Schemas["PlannedSpecialist"];
+export type FollowUp = Schemas["FollowUp"];
+/** One of the four specialists, by the name the plan gives it. */
+export type SpecialistName = PlannedSpecialist["specialist"];
 export type Summary = Schemas["Summary"];
 export type Specialist = Schemas["Planned"]["stages"][number][number];
 export type EscalationTicket = Schemas["EscalationTicket"];
@@ -35,6 +41,11 @@ export type AgentCard = Schemas["AgentCard"];
 export type SloTarget = Schemas["SloTarget"];
 export type OperationAccess = Schemas["OperationAccess"];
 export type DataOverview = Schemas["DataOverview"];
+/** The ingestion pipeline, stage by stage (POST /api/v1/ingestions). */
+export type IngestionReport = Schemas["IngestionReport"];
+/** How hard the model is asked to reason, for each side of a run. */
+export type Reasoning = Schemas["Reasoning"];
+export type Effort = NonNullable<Reasoning["orchestrator"]>;
 
 /**
  * The policy limits the deterministic tools apply (GET /api/v1/policy/limits). The

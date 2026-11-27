@@ -26,6 +26,7 @@ from friis.api.routers import (
     auth,
     escalations,
     health,
+    ingestions,
     ops,
     planned,
     policy,
@@ -104,9 +105,10 @@ OPENAPI_TAGS = [
     },
     {
         "name": "admin",
-        "description": "For reviewers, read-only: how FRIIS is configured (agents, budgets, "
-        "prompts, tools, the plan, the targets, who may call what) and what its database "
-        "holds. No key, no prompt text, no question or answer.",
+        "description": "For reviewers: how FRIIS is configured (agents, budgets, prompts, "
+        "tools, the plan, the targets, who may call what) and what its database holds, both "
+        "read-only, and one action, reading the policy PDFs again (a preview, or the run "
+        "that stores them). No key, no prompt text, no question or answer.",
     },
     {
         "name": planned.TAG,
@@ -250,19 +252,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # stand-in. Half an Azure configuration stops startup here (llm.endpoint).
     pool = app.state.db_pool
     app.state.retriever = LazyRetriever(pool) if pool is not None else None
-    app.state.graph = build_graph(
-        GraphDeps(
-            llm=client_from_environment(settings.writer_model),
-            escalations=app.state.escalations,
-            pool=pool,
-            retriever=app.state.retriever,
-            metrics=metrics,
-            tracer=tracer,
-            memory=app.state.memory,
-            web_search=web_context if settings.external_tools else None,
-            tool_timeout_s=settings.db_statement_timeout_ms / 1000,
-        )
+    graph_deps = GraphDeps(
+        llm=client_from_environment(settings.writer_model),
+        escalations=app.state.escalations,
+        pool=pool,
+        retriever=app.state.retriever,
+        metrics=metrics,
+        tracer=tracer,
+        memory=app.state.memory,
+        web_search=web_context if settings.external_tools else None,
+        tool_timeout_s=settings.db_statement_timeout_ms / 1000,
     )
+    app.state.graph = build_graph(graph_deps)
+    # The same graph, built to stop after the plan: what previewPlan runs.
+    app.state.planner = build_graph(graph_deps, plan_only=True)
 
     # Every response gets an ID, is timed and counted, and reaches the feed. An unhandled
     # error is answered here too, as the fail-closed 500.
@@ -299,6 +302,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tools.router,
         ops.router,
         admin.router,
+        ingestions.router,
         planned.router,
     ):
         app.include_router(router, prefix=settings.api_prefix)

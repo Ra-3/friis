@@ -290,6 +290,22 @@ items:
     how: "Decided by the owner on Nov 27: add one small chain and explain. Built the same day (review log F89): the evaluation's judge is one LCEL chain, read | ask | score, with FRIIS's own client as the model step, so nothing a question does has changed. The others are explained and not built: gRPC was cut in ADR-005 and server-sent events fit a one-way stream; Pages, Vercel, PyPI and the M365 agent are platforms or optional homework outside the product (docs/mentor-reviews.md, Nov 27). Still open, with the deployment (A7): a rate limit before the address is given out, a few lines in deploy/single/nginx.conf.template"
     task: "53, 56"
 
+  - id: D23
+    kind: Decision
+    status: Decided
+    item: "F91: whether the orchestrator's reasoning setting should reach the planner (A2), or only the summary and its check"
+    unblocks: "A slider that can be raised in front of reviewers without changing how a question is read"
+    how: "Decided by the owner on Nov 27: keep the planner at minimal only. Built the same day: graph.PLANNER is on neither side, so the plan is always made at the effort every SLO was measured with; the orchestrator's setting reaches the summary and its check, the specialists' setting A3's rewrite and A4's query. What led to it, measured live on 72 plans: above minimal the planner read one of four questions differently ('Should we continue investing in high-volatility assets given current market conditions?' was UC-05 in 6 of 6 plans at minimal, 3 of 6 at low, 2 of 6 at medium; the rest UC-09, which reads no data and goes to a person)"
+    task: "33, 55"
+
+  - id: A14
+    kind: Action
+    status: Open
+    item: "F92: the first ingestion run from the Admin screen against Astra DB"
+    unblocks: "Showing 'Run it' on stage against the live vector store"
+    how: "Admin, Ingestion, 'Run it', then 'Store the chunks and vectors now', once, on the service that will be shown. It replaces the 374 chunks and their vectors with the same 374 (about 17 s with vectors in memory; longer with Astra DB) and leaves an audit row. It was run live on a throwaway database only, because friis_chunks is the collection the running service reads. If it should not be pressed on stage, 'Preview the pipeline' shows every stage and writes nothing"
+    task: "22, 56"
+
   # ---- Reviews the owner fixes -----------------------------------------------------------
   - id: R1
     kind: Review

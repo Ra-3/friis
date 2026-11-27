@@ -218,7 +218,7 @@ Three things to point at in it:
 - **Every question where a trigger fired:** filter on the tag, for example `E8`.
 - **Where something went wrong:** filter on Level = Warning or Error.
 - **Dropped summaries:** filter on the score `summarised` = False. The `A8 critique` step says whether code or the model rejected it.
-- **What is not a trace.** The middleware marks every request that is neither a question nor a decision `log_only`, and every poll (`/health`, `/ready`, `/metrics`, the docs pages, every path under `/api/v1/ops/`) `probe`. Both are logged and counted, and neither is sent (review log F47, F51, F59).
+- **What is not a trace.** The middleware marks every request that is neither a question nor a decision `log_only`, and every poll (`/health`, `/ready`, `/metrics`, the docs pages, every path under `/api/v1/ops/`) `probe`. Both are logged and counted, and neither is sent (review log F47, F51, F59). A plan preview (`POST /api/v1/queries/plan`) and an ingestion started from Admin are `log_only` too: a preview answers nothing, and an ingestion run leaves its own row in the audit log. A model call's span records the reasoning effort it was asked with (`model_parameters.reasoning_effort`), so a trace shows a raised effort on the call it reached.
 - **Is it connected?** Startup logs `Langfuse is connected: traces go to …`, and `GET /ready` reports `checks.tracing` (`langfuse` or `log only`).
 
 ## 5. The operations dashboard

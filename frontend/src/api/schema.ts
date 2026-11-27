@@ -158,6 +158,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/queries/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * See how FRIIS reads a question and what a run would do, before running it
+         * @description Runs the guard, A2 and the supervisor's plan, and stops. It returns how the question was read, which of the four specialists the supervisor would send out and which it leaves, what each would do, every call a run makes to the model, and follow-up questions where the question leaves something unsaid. Nothing is read from the portfolio data, nothing joins a thread and no ticket is opened. It makes one planning call to the model (none when a rule decides the question). To add a specialist to the plan, send it in `also` here and when the question is asked; a plan only grows.
+         */
+        post: operations["previewPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/queries/stream": {
         parameters: {
             query?: never;
@@ -490,8 +510,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * To be completed (Task 43): re-ingest the policy PDFs from the API
-         * @description Ingestion itself is built (Task 16): `python -m friis.retrieval ingest` parses the seven documents into chunks in PostgreSQL and their vectors into Astra DB (ADR-007). Starting it from the API is admin-only, so it waits for login (Task 43).
+         * Read the policy PDFs again: a preview of each stage, or the run that stores them
+         * @description For reviewers. `mode: preview` parses the seven PDFs as the ingest command does and returns each stage with what it did: the documents read, the table rows found, the chunks made, the signs read, and a clause and a table row as they would be stored. It writes nothing. `mode: run` also replaces the stored chunks in one transaction with an audit row, embeds them again and rebuilds the search index. Nothing is uploaded: the corpus is the seven documents shipped with the service.
          */
         post: operations["startIngestion"];
         delete?: never;
@@ -642,6 +662,26 @@ export interface components {
              * @description The portfolio manager this login is, as the data names them. A portfolio manager who has logged in reads those portfolios' rows only; None manages none
              */
             manages?: string | null;
+        };
+        /**
+         * ChunkSample
+         * @description One chunk as it is stored: what an answer quotes, and where it is from.
+         */
+        ChunkSample: {
+            /** Chunk Id */
+            chunk_id: string;
+            /** Doc Id */
+            doc_id: string;
+            /** Section */
+            section: string;
+            /** Section Title */
+            section_title: string;
+            /** Page */
+            page: number;
+            /** Kind */
+            kind: string;
+            /** Text */
+            text: string;
         };
         /** Citation */
         Citation: {
@@ -922,6 +962,20 @@ export interface components {
             request_id: string;
         };
         /**
+         * FollowUp
+         * @description Something the question leaves unsaid, where saying it changes what is read.
+         */
+        FollowUp: {
+            /** Ask */
+            ask: string;
+            /** Options */
+            options: string[];
+            /** Phrase */
+            phrase: string;
+            /** Needed */
+            needed: boolean;
+        };
+        /**
          * GraphFacts
          * @description The graph's switches and budget (config/agents.yaml, `graph:`), and its plan.
          */
@@ -989,6 +1043,76 @@ export interface components {
             allocation_pct: number;
             /** Risk Score */
             risk_score?: number | null;
+        };
+        /** IngestedDocument */
+        IngestedDocument: {
+            /**
+             * Doc Id
+             * @example FRIIS-DOC-001
+             */
+            doc_id: string;
+            /** File */
+            file: string;
+            /** Pages */
+            pages: number;
+            /** Sections */
+            sections: number;
+            /** Clauses */
+            clauses: number;
+            /** Table Rows */
+            table_rows: number;
+            /** Chunks */
+            chunks: number;
+        };
+        /**
+         * IngestionReport
+         * @description The ingestion pipeline, stage by stage, for the seven policy PDFs.
+         */
+        IngestionReport: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "preview" | "run";
+            /** Corpus Version */
+            corpus_version: string;
+            /** Stored Version */
+            stored_version: string | null;
+            /** Changes */
+            changes: boolean;
+            /** Documents */
+            documents: components["schemas"]["IngestedDocument"][];
+            /** Stages */
+            stages: components["schemas"]["IngestionStage"][];
+            /** Samples */
+            samples: components["schemas"]["ChunkSample"][];
+            /** Chunks */
+            chunks: number;
+            /** Took Ms */
+            took_ms: number;
+        };
+        /** IngestionRequest */
+        IngestionRequest: {
+            /**
+             * Mode
+             * @default preview
+             * @enum {string}
+             */
+            mode: "preview" | "run";
+        };
+        /** IngestionStage */
+        IngestionStage: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "read" | "tables" | "chunk" | "signs" | "store" | "embed";
+            /** Name */
+            name: string;
+            /** Says */
+            says: string;
+            /** Done */
+            done: boolean;
         };
         /** Latency */
         Latency: {
@@ -1185,6 +1309,45 @@ export interface components {
             langfuse_url: string | null;
         };
         /**
+         * PlanPreview
+         * @description How FRIIS read a question and what a run would do, before anything runs.
+         */
+        PlanPreview: {
+            /** Question */
+            question: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "answer" | "refused" | "person";
+            /** Says */
+            says: string;
+            route: components["schemas"]["Route"];
+            /** Intent */
+            intent?: string | null;
+            /** Use Case */
+            use_case?: string | null;
+            /** Decided By */
+            decided_by?: string | null;
+            /** Rules */
+            rules?: string[];
+            /** Names */
+            names?: {
+                [key: string]: unknown;
+            };
+            /** Specialists */
+            specialists?: components["schemas"]["PlannedSpecialist"][];
+            /** Model Calls */
+            model_calls?: string[];
+            /** Follow Ups */
+            follow_ups?: components["schemas"]["FollowUp"][];
+            /**
+             * Cost Usd
+             * @default 0
+             */
+            cost_usd: number;
+        };
+        /**
          * Planned
          * @description The supervisor's plan: the specialists of each stage. One stage runs at the
          *     same time; the next waits for it. No stage means no specialist runs (a refusal).
@@ -1207,6 +1370,29 @@ export interface components {
              * @description The specialists GPT-5 Mini proposed; null when the rules decided alone
              */
             proposed: ("A3" | "A4" | "A5" | "A6")[] | null;
+        };
+        /** PlannedSpecialist */
+        PlannedSpecialist: {
+            /**
+             * Agent
+             * @example A3
+             */
+            agent: string;
+            /**
+             * Specialist
+             * @enum {string}
+             */
+            specialist: "document_retrieval" | "portfolio_analytics" | "risk_assessment" | "compliance_validation";
+            /** Runs */
+            runs: boolean;
+            /** Stage */
+            stage?: number | null;
+            /** By */
+            by?: ("model" | "stand_in" | "rule" | "needed" | "asker") | null;
+            /** Why */
+            why: string;
+            /** Will */
+            will?: string[];
         };
         /**
          * ProblemDetail
@@ -1279,6 +1465,9 @@ export interface components {
             question: string;
             /** Thread Id */
             thread_id?: string | null;
+            /** Also */
+            also?: ("document_retrieval" | "portfolio_analytics" | "risk_assessment" | "compliance_validation")[];
+            reasoning?: components["schemas"]["Reasoning"];
         };
         /** QueryResponse */
         QueryResponse: {
@@ -1300,6 +1489,8 @@ export interface components {
              * @description Set when the rows behind the answer were limited to the portfolios the caller manages (a portfolio manager who has logged in): it names them. None when nothing was limited.
              */
             scope?: string | null;
+            /** @description Set when the asker raised the model's reasoning effort for this question. None at the default, minimal, which is what every SLO was measured with. */
+            reasoning?: components["schemas"]["Reasoning"] | null;
         };
         /** ReadinessStatus */
         ReadinessStatus: {
@@ -1312,6 +1503,26 @@ export interface components {
             checks: {
                 [key: string]: string;
             };
+        };
+        /**
+         * Reasoning
+         * @description The reasoning effort a question asks of the model, for each side of a run. Every
+         *     SLO was measured at minimal, the default: more effort costs more and takes longer.
+         *     The plan itself is always made at minimal, whatever is set here.
+         */
+        Reasoning: {
+            /**
+             * Orchestrator
+             * @default minimal
+             * @enum {string}
+             */
+            orchestrator: "minimal" | "low" | "medium";
+            /**
+             * Specialists
+             * @default minimal
+             * @enum {string}
+             */
+            specialists: "minimal" | "low" | "medium";
         };
         /** Received */
         Received: {
@@ -2342,6 +2553,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QueryResponse"];
+                };
+            };
+            /** @description Bad Request: the body is not valid JSON */
+            400: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    previewPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanPreview"];
                 };
             };
             /** @description Bad Request: the body is not valid JSON */
@@ -3917,10 +4233,29 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["IngestionRequest"];
+            };
+        };
         responses: {
-            /** @description Internal Server Error */
-            500: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionReport"];
+                };
+            };
+            /** @description Bad Request: the body is not valid JSON */
+            400: {
                 headers: {
                     /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
                     "X-Request-ID"?: string;
@@ -3934,8 +4269,68 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Not Implemented */
-            501: {
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
                     "X-Request-ID"?: string;

@@ -32,10 +32,24 @@ def cost_usd(model: str, input_tokens: int, output_tokens: int, cached_tokens: i
     return round((fresh * full + cached_tokens * cached + output_tokens * out) / 1_000_000, 8)
 
 
+# How hard the model is asked to think before it answers ("reasoning effort"). Every
+# SLO was measured at "minimal", the default. An asker may raise it for one question
+# (QueryRequest.reasoning): the model then spends reasoning tokens, which are billed as
+# output and take time, so a call gets more tokens and more seconds. "high" is not
+# offered: it does not fit a run's hard stop.
+EFFORTS = ("minimal", "low", "medium")
+DEFAULT_EFFORT = "minimal"
+MORE_OUTPUT_TOKENS = {"minimal": 0, "low": 1024, "medium": 4096}
+MORE_TIME = {"minimal": 1.0, "low": 2.0, "medium": 4.0}  # a factor on each time limit
+
+
 @dataclass
 class Usage:
     max_calls: int = 8
     max_cost_usd: float = 0.05
+    # The effort this question asks of each side, "orchestrator" (A1, A2, A8) and
+    # "specialists" (A3, A4, A6). Set once, when the question arrives; empty is minimal.
+    reasoning: dict[str, str] = field(default_factory=dict)
     calls: int = 0
     input_tokens: int = 0
     output_tokens: int = 0

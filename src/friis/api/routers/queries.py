@@ -4,14 +4,14 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, HTTPException
 from fastapi.sse import EventSourceResponse
 
 from friis.api import examples
 from friis.api.deps import CallerDep, QueryServiceDep, RequestId
 from friis.api.errors import PROBLEM_RESPONSE
 from friis.auth import limit_of
-from friis.schemas import QueryRequest, QueryResponse
+from friis.schemas import PlanPreview, QueryRequest, QueryResponse
 from friis.services.events import Answered, Failed, QueryEvent
 
 log = logging.getLogger("friis.api")
@@ -43,6 +43,36 @@ async def create_query(
 ) -> QueryResponse:
     # A portfolio manager who has logged in reads their own portfolios only (Task 44).
     return await service.answer(body, caller.role, request_id, caller.user_id, limit_of(caller))
+
+
+@router.post(
+    "/plan",
+    operation_id="previewPlan",
+    summary="See how FRIIS reads a question and what a run would do, before running it",
+    description=(
+        "Runs the guard, A2 and the supervisor's plan, and stops. It returns how the "
+        "question was read, which of the four specialists the supervisor would send out "
+        "and which it leaves, what each would do, every call a run makes to the model, "
+        "and follow-up questions where the question leaves something unsaid. Nothing is "
+        "read from the portfolio data, nothing joins a thread and no ticket is opened. "
+        "It makes one planning call to the model (none when a rule decides the question). "
+        "To add a specialist to the plan, send it in `also` here and when the question is "
+        "asked; a plan only grows."
+    ),
+    responses={422: PROBLEM_RESPONSE, 503: PROBLEM_RESPONSE},
+)
+async def preview_plan(
+    body: Annotated[QueryRequest, Body(openapi_examples=examples.QUERY_REQUEST)],
+    caller: CallerDep,
+    request_id: RequestId,
+    service: QueryServiceDep,
+) -> PlanPreview:
+    try:
+        return await service.plan(body, caller.role, request_id, limit_of(caller))
+    except TimeoutError:
+        raise HTTPException(
+            503, "The plan could not be made in time. Nothing was run; try again."
+        ) from None
 
 
 @router.post(

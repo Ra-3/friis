@@ -33,10 +33,11 @@ ACCESS: dict[str, Any] = {
     "issueToken": ANYONE,  # the login itself; 501 unless FRIIS_AUTH_MODE=jwt
     "getLoginConfig": ANYONE,  # read before anyone has logged in; nothing in it is secret
     "getCaller": EVERY_ROLE,  # who the service takes the caller to be
-    "startIngestion": ANYONE,  # answers 501 until the ingestion endpoint is built
+    "startIngestion": REVIEWERS,  # the Admin page's one action; a preview writes nothing
     "receivePaymentWebhook": ANYONE,  # answers 501: payments omitted (D5)
     "askQuestion": EVERY_ROLE,
     "askQuestionStreaming": EVERY_ROLE,
+    "previewPlan": EVERY_ROLE,  # whoever may ask may see the plan first; nothing is read
     # Every role may call it; with login, only the thread's owner or a reviewer gets the
     # thread, anyone else a 404 (F42, tests/test_auth.py). Header mode has no owners.
     "getThread": EVERY_ROLE,
@@ -58,6 +59,8 @@ BODIES = {
         "question": "What is the maximum drawdown for a Medium-risk portfolio?"
     },
     "decideEscalation": {"outcome": "rejected", "note": "Access matrix check."},
+    "previewPlan": {"question": "What is the maximum drawdown for a Medium-risk portfolio?"},
+    "startIngestion": {"mode": "preview"},
 }
 
 

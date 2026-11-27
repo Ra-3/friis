@@ -46,12 +46,36 @@ class RiskLevel(StrEnum):
 PlainText = Annotated[str, Field(pattern=r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f]*$")]
 
 
+# The four specialists the supervisor can send out (orchestration/plan.py, SPECIALISTS).
+Specialist = Literal[
+    "document_retrieval", "portfolio_analytics", "risk_assessment", "compliance_validation"
+]
+
+
+# How hard the model is asked to reason before it answers (llm/usage.py, EFFORTS).
+Effort = Literal["minimal", "low", "medium"]
+
+
+class Reasoning(BaseModel):
+    """The reasoning effort a question asks of the model, for each side of a run. Every
+    SLO was measured at minimal, the default: more effort costs more and takes longer.
+    The plan itself is always made at minimal, whatever is set here."""
+
+    orchestrator: Effort = "minimal"  # A1's summary and A8's check of it; never A2's plan
+    specialists: Effort = "minimal"  # A3's rewrite, A4's choice of a query
+
+
 class QueryRequest(BaseModel):
     question: PlainText = Field(min_length=3, max_length=2000)
     # The same rule as GET /threads/{thread_id}, so every thread can be read back.
     thread_id: str | None = Field(
         default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$"
     )
+    # Specialists the asker adds after reading the plan (previewPlan). A plan only grows:
+    # none is removed, so a question never skips a check the rules or the model's own
+    # plan give it.
+    also: list[Specialist] = Field(default_factory=list, max_length=4)
+    reasoning: Reasoning = Field(default_factory=Reasoning)
 
 
 class Citation(BaseModel):
@@ -130,9 +154,107 @@ class QueryResponse(BaseModel):
             " nothing was limited."
         ),
     )
+    reasoning: Reasoning | None = Field(
+        None,
+        description=(
+            "Set when the asker raised the model's reasoning effort for this question. None"
+            " at the default, minimal, which is what every SLO was measured with."
+        ),
+    )
 
 
 # ---- Escalation tickets (A7) ----------------------------------------------
+
+
+class PlannedSpecialist(BaseModel):
+    agent: str = Field(examples=["A3"])
+    specialist: Specialist
+    runs: bool  # whether the supervisor sends it out for this question
+    stage: int | None = None  # the specialists of one stage run at the same time
+    # Who put it into the plan: the model (or the offline stand-in), a routing rule,
+    # another specialist that needs it, or the asker. None when it is left out.
+    by: Literal["model", "stand_in", "rule", "needed", "asker"] | None = None
+    why: str  # why it runs, or why it is left out, in a sentence
+    will: list[str] = Field(default_factory=list)  # what it will do, in order
+
+
+class FollowUp(BaseModel):
+    """Something the question leaves unsaid, where saying it changes what is read."""
+
+    ask: str
+    options: list[str]
+    # Added to the question when an option is picked; "{option}" stands for the choice.
+    phrase: str
+    needed: bool  # without an answer, the question goes to a person
+
+
+class PlanPreview(BaseModel):
+    """How FRIIS read a question and what a run would do, before anything runs."""
+
+    question: str
+    # "answer": specialists work on it. "refused": a guard stops it. "person": it is
+    # passed to a person without an answer (an override request, or nothing could route it).
+    outcome: Literal["answer", "refused", "person"]
+    says: str  # the plan in one or two sentences
+    route: Route
+    intent: str | None = None
+    use_case: str | None = None
+    decided_by: str | None = None  # who decided the route: rule, model, stand_in, ...
+    rules: list[str] = Field(default_factory=list)  # the routing rules that matched
+    names: dict[str, Any] = Field(default_factory=dict)  # what the question names
+    specialists: list[PlannedSpecialist] = Field(default_factory=list)
+    model_calls: list[str] = Field(default_factory=list)  # every call a run makes to the model
+    follow_ups: list[FollowUp] = Field(default_factory=list)
+    cost_usd: float = 0.0  # what this preview cost (one planning call, or none)
+
+
+class IngestionRequest(BaseModel):
+    # "preview" reads the PDFs and writes nothing. "run" also stores the chunks and
+    # their vectors.
+    mode: Literal["preview", "run"] = "preview"
+
+
+class IngestedDocument(BaseModel):
+    doc_id: str = Field(examples=["FRIIS-DOC-001"])
+    file: str
+    pages: int
+    sections: int
+    clauses: int
+    table_rows: int
+    chunks: int
+
+
+class IngestionStage(BaseModel):
+    key: Literal["read", "tables", "chunk", "signs", "store", "embed"]
+    name: str
+    says: str  # what the stage did, in numbers; or what a run would do
+    done: bool  # False for the two writing stages of a preview, or a stage that failed
+
+
+class ChunkSample(BaseModel):
+    """One chunk as it is stored: what an answer quotes, and where it is from."""
+
+    chunk_id: str
+    doc_id: str
+    section: str
+    section_title: str
+    page: int
+    kind: str
+    text: str
+
+
+class IngestionReport(BaseModel):
+    """The ingestion pipeline, stage by stage, for the seven policy PDFs."""
+
+    mode: Literal["preview", "run"]
+    corpus_version: str  # a hash of the PDFs
+    stored_version: str | None  # what the database held before; None without one
+    changes: bool  # whether these PDFs differ from what was stored
+    documents: list[IngestedDocument]
+    stages: list[IngestionStage]
+    samples: list[ChunkSample]  # a clause and a table row
+    chunks: int
+    took_ms: float
 
 
 class TicketStatus(StrEnum):

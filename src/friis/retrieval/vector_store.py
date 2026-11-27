@@ -167,6 +167,14 @@ class AstraVectorStore:
         return int(result.deleted_count)
 
 
+def store_name() -> str:
+    """The store the environment names, without connecting to it: building the Astra DB
+    store makes a request, and a caller that only says where vectors go must not."""
+    endpoint = os.environ.get("ASTRA_DB_API_ENDPOINT")
+    token = os.environ.get("ASTRA_DB_APPLICATION_TOKEN")
+    return AstraVectorStore.name if endpoint and token else InMemoryVectorStore.name
+
+
 def store_from_environment() -> VectorStore:
     """Astra DB when its keys are set, otherwise the in-memory stand-in."""
     endpoint = os.environ.get("ASTRA_DB_API_ENDPOINT")

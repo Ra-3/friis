@@ -346,4 +346,4 @@ def test_the_access_matrix_holds_with_the_role_taken_from_a_login(client, databa
             status = call(client, op, method, url, None, headers)
             if status == 401 or (role in ACCESS[op]) == (status == 403):
                 violations.append((op, role.value, status))
-    assert violations == [] and checks == 70  # 14 secured operations x (4 roles + no token)
+    assert violations == [] and checks == 80  # 16 secured operations x (4 roles + no token)

@@ -1179,6 +1179,239 @@
         ]
       }
     },
+    "/api/v1/queries/plan": {
+      "post": {
+        "tags": [
+          "queries"
+        ],
+        "summary": "See how FRIIS reads a question and what a run would do, before running it",
+        "description": "Runs the guard, A2 and the supervisor's plan, and stops. It returns how the question was read, which of the four specialists the supervisor would send out and which it leaves, what each would do, every call a run makes to the model, and follow-up questions where the question leaves something unsaid. Nothing is read from the portfolio data, nothing joins a thread and no ticket is opened. It makes one planning call to the model (none when a rule decides the question). To add a specialist to the plan, send it in `also` here and when the question is asked; a plan only grows.",
+        "operationId": "previewPlan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              },
+              "examples": {
+                "globalGrowthFund": {
+                  "summary": "A limit check on the Global Growth Fund",
+                  "value": {
+                    "question": "Is the Global Growth Fund within its concentration limits?",
+                    "thread_id": "pm-session-1"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanPreview"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: the body is not valid JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ]
+      }
+    },
     "/api/v1/queries/stream": {
       "post": {
         "tags": [
@@ -5736,18 +5969,30 @@
     "/api/v1/ingestions": {
       "post": {
         "tags": [
-          "to be completed"
+          "admin"
         ],
-        "summary": "To be completed (Task 43): re-ingest the policy PDFs from the API",
-        "description": "Ingestion itself is built (Task 16): `python -m friis.retrieval ingest` parses the seven documents into chunks in PostgreSQL and their vectors into Astra DB (ADR-007). Starting it from the API is admin-only, so it waits for login (Task 43).",
+        "summary": "Read the policy PDFs again: a preview of each stage, or the run that stores them",
+        "description": "For reviewers. `mode: preview` parses the seven PDFs as the ingest command does and returns each stage with what it did: the documents read, the table rows found, the chunks made, the signs read, and a clause and a table row as they would be stored. It writes nothing. `mode: run` also replaces the stored chunks in one transaction with an audit row, embeds them again and rebuilds the search index. Nothing is uploaded: the corpus is the seven documents shipped with the service.",
         "operationId": "startIngestion",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestionRequest",
+                "default": {
+                  "mode": "preview"
+                }
+              }
+            }
+          }
+        },
         "responses": {
-          "501": {
-            "description": "Not Implemented",
+          "200": {
+            "description": "Successful Response",
             "content": {
-              "application/problem+json": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProblemDetail"
+                  "$ref": "#/components/schemas/IngestionReport"
                 }
               }
             },
@@ -5814,8 +6059,167 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: the body is not valid JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
-        }
+        },
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ]
       }
     },
     "/api/v1/payments/webhook": {
@@ -6158,6 +6562,50 @@
         ],
         "title": "CallerInfo",
         "description": "Who the service takes the caller to be, from the token (or, in header mode, the header)."
+      },
+      "ChunkSample": {
+        "properties": {
+          "chunk_id": {
+            "type": "string",
+            "title": "Chunk Id"
+          },
+          "doc_id": {
+            "type": "string",
+            "title": "Doc Id"
+          },
+          "section": {
+            "type": "string",
+            "title": "Section"
+          },
+          "section_title": {
+            "type": "string",
+            "title": "Section Title"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chunk_id",
+          "doc_id",
+          "section",
+          "section_title",
+          "page",
+          "kind",
+          "text"
+        ],
+        "title": "ChunkSample",
+        "description": "One chunk as it is stored: what an answer quotes, and where it is from."
       },
       "Citation": {
         "properties": {
@@ -6801,6 +7249,38 @@
         "title": "Failed",
         "description": "Sent by a streaming adapter, never by the service, when a run breaks."
       },
+      "FollowUp": {
+        "properties": {
+          "ask": {
+            "type": "string",
+            "title": "Ask"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Options"
+          },
+          "phrase": {
+            "type": "string",
+            "title": "Phrase"
+          },
+          "needed": {
+            "type": "boolean",
+            "title": "Needed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ask",
+          "options",
+          "phrase",
+          "needed"
+        ],
+        "title": "FollowUp",
+        "description": "Something the question leaves unsaid, where saying it changes what is read."
+      },
       "GraphFacts": {
         "properties": {
           "answer_writer": {
@@ -6951,6 +7431,177 @@
           "allocation_pct"
         ],
         "title": "HoldingInput"
+      },
+      "IngestedDocument": {
+        "properties": {
+          "doc_id": {
+            "type": "string",
+            "title": "Doc Id",
+            "examples": [
+              "FRIIS-DOC-001"
+            ]
+          },
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "sections": {
+            "type": "integer",
+            "title": "Sections"
+          },
+          "clauses": {
+            "type": "integer",
+            "title": "Clauses"
+          },
+          "table_rows": {
+            "type": "integer",
+            "title": "Table Rows"
+          },
+          "chunks": {
+            "type": "integer",
+            "title": "Chunks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "doc_id",
+          "file",
+          "pages",
+          "sections",
+          "clauses",
+          "table_rows",
+          "chunks"
+        ],
+        "title": "IngestedDocument"
+      },
+      "IngestionReport": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "preview",
+              "run"
+            ],
+            "title": "Mode"
+          },
+          "corpus_version": {
+            "type": "string",
+            "title": "Corpus Version"
+          },
+          "stored_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored Version"
+          },
+          "changes": {
+            "type": "boolean",
+            "title": "Changes"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/IngestedDocument"
+            },
+            "type": "array",
+            "title": "Documents"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/IngestionStage"
+            },
+            "type": "array",
+            "title": "Stages"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/ChunkSample"
+            },
+            "type": "array",
+            "title": "Samples"
+          },
+          "chunks": {
+            "type": "integer",
+            "title": "Chunks"
+          },
+          "took_ms": {
+            "type": "number",
+            "title": "Took Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "corpus_version",
+          "stored_version",
+          "changes",
+          "documents",
+          "stages",
+          "samples",
+          "chunks",
+          "took_ms"
+        ],
+        "title": "IngestionReport",
+        "description": "The ingestion pipeline, stage by stage, for the seven policy PDFs."
+      },
+      "IngestionRequest": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "preview",
+              "run"
+            ],
+            "title": "Mode",
+            "default": "preview"
+          }
+        },
+        "type": "object",
+        "title": "IngestionRequest"
+      },
+      "IngestionStage": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "read",
+              "tables",
+              "chunk",
+              "signs",
+              "store",
+              "embed"
+            ],
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "says": {
+            "type": "string",
+            "title": "Says"
+          },
+          "done": {
+            "type": "boolean",
+            "title": "Done"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "says",
+          "done"
+        ],
+        "title": "IngestionStage"
       },
       "Latency": {
         "properties": {
@@ -7400,6 +8051,110 @@
         ],
         "title": "OpsSummary"
       },
+      "PlanPreview": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "answer",
+              "refused",
+              "person"
+            ],
+            "title": "Outcome"
+          },
+          "says": {
+            "type": "string",
+            "title": "Says"
+          },
+          "route": {
+            "$ref": "#/components/schemas/Route"
+          },
+          "intent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intent"
+          },
+          "use_case": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Case"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Rules"
+          },
+          "names": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Names"
+          },
+          "specialists": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedSpecialist"
+            },
+            "type": "array",
+            "title": "Specialists"
+          },
+          "model_calls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Model Calls"
+          },
+          "follow_ups": {
+            "items": {
+              "$ref": "#/components/schemas/FollowUp"
+            },
+            "type": "array",
+            "title": "Follow Ups"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "question",
+          "outcome",
+          "says",
+          "route"
+        ],
+        "title": "PlanPreview",
+        "description": "How FRIIS read a question and what a run would do, before anything runs."
+      },
       "Planned": {
         "properties": {
           "seq": {
@@ -7460,6 +8215,79 @@
         ],
         "title": "Planned",
         "description": "The supervisor's plan: the specialists of each stage. One stage runs at the\nsame time; the next waits for it. No stage means no specialist runs (a refusal)."
+      },
+      "PlannedSpecialist": {
+        "properties": {
+          "agent": {
+            "type": "string",
+            "title": "Agent",
+            "examples": [
+              "A3"
+            ]
+          },
+          "specialist": {
+            "type": "string",
+            "enum": [
+              "document_retrieval",
+              "portfolio_analytics",
+              "risk_assessment",
+              "compliance_validation"
+            ],
+            "title": "Specialist"
+          },
+          "runs": {
+            "type": "boolean",
+            "title": "Runs"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "model",
+                  "stand_in",
+                  "rule",
+                  "needed",
+                  "asker"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why"
+          },
+          "will": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Will"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agent",
+          "specialist",
+          "runs",
+          "why"
+        ],
+        "title": "PlannedSpecialist"
       },
       "ProblemDetail": {
         "properties": {
@@ -7636,6 +8464,23 @@
               }
             ],
             "title": "Thread Id"
+          },
+          "also": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "document_retrieval",
+                "portfolio_analytics",
+                "risk_assessment",
+                "compliance_validation"
+              ]
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Also"
+          },
+          "reasoning": {
+            "$ref": "#/components/schemas/Reasoning"
           }
         },
         "type": "object",
@@ -7708,6 +8553,17 @@
             ],
             "title": "Scope",
             "description": "Set when the rows behind the answer were limited to the portfolios the caller manages (a portfolio manager who has logged in): it names them. None when nothing was limited."
+          },
+          "reasoning": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Reasoning"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the asker raised the model's reasoning effort for this question. None at the default, minimal, which is what every SLO was measured with."
           }
         },
         "type": "object",
@@ -7743,6 +8599,33 @@
           "checks"
         ],
         "title": "ReadinessStatus"
+      },
+      "Reasoning": {
+        "properties": {
+          "orchestrator": {
+            "type": "string",
+            "enum": [
+              "minimal",
+              "low",
+              "medium"
+            ],
+            "title": "Orchestrator",
+            "default": "minimal"
+          },
+          "specialists": {
+            "type": "string",
+            "enum": [
+              "minimal",
+              "low",
+              "medium"
+            ],
+            "title": "Specialists",
+            "default": "minimal"
+          }
+        },
+        "type": "object",
+        "title": "Reasoning",
+        "description": "The reasoning effort a question asks of the model, for each side of a run. Every\nSLO was measured at minimal, the default: more effort costs more and takes longer.\nThe plan itself is always made at minimal, whatever is set here."
       },
       "Received": {
         "properties": {
@@ -9080,7 +9963,7 @@
     },
     {
       "name": "admin",
-      "description": "For reviewers, read-only: how FRIIS is configured (agents, budgets, prompts, tools, the plan, the targets, who may call what) and what its database holds. No key, no prompt text, no question or answer."
+      "description": "For reviewers: how FRIIS is configured (agents, budgets, prompts, tools, the plan, the targets, who may call what) and what its database holds, both read-only, and one action, reading the policy PDFs again (a preview, or the run that stores them). No key, no prompt text, no question or answer."
     },
     {
       "name": "to be completed",

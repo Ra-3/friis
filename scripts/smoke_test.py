@@ -172,6 +172,15 @@ CHECKS = [
         verify=_equals("level", 4),
     ),
     Check(
+        "previewPlan",
+        "POST",
+        f"{V1}/queries/plan",
+        200,
+        role=ANALYST,
+        body=_example(examples.QUERY_REQUEST),
+        verify=_json_has("outcome", "says", "specialists", "model_calls", "follow_ups"),
+    ),
+    Check(
         "askQuestion",
         "POST",
         f"{V1}/queries",
@@ -284,7 +293,16 @@ CHECKS = [
     Check("getLoginConfig", "GET", f"{V1}/auth/config", 200, verify=_login_mode),
     Check("getCaller", "GET", f"{V1}/auth/me", 200, role=ANALYST, verify=_is_caller),
     # To be completed: each must say so with a 501 until its step lands.
-    Check("startIngestion", "POST", f"{V1}/ingestions", 501, verify=_not_yet),
+    # A preview reads the seven PDFs and writes nothing; the run is never smoke-tested.
+    Check(
+        "startIngestion",
+        "POST",
+        f"{V1}/ingestions",
+        200,
+        role=REVIEWER,
+        body={"mode": "preview"},
+        verify=_json_has("corpus_version", "stages", "documents", "samples"),
+    ),
     Check("receivePaymentWebhook", "POST", f"{V1}/payments/webhook", 501, verify=_not_yet),
 ]
 

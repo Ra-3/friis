@@ -5,10 +5,12 @@ import type {
   DataOverview,
   DecisionRequest,
   EscalationTicket,
+  IngestionReport,
   LogLine,
   LoginConfig,
   OpsEvent,
   OpsSummary,
+  PlanPreview,
   PolicyLimits,
   ProblemDetail,
   QueryEvent,
@@ -63,6 +65,8 @@ export interface Api {
     role: Role,
     onEvent?: (event: QueryEvent) => void,
   ): Promise<Asked>;
+  /** How FRIIS reads a question and what a run would do, with nothing run. */
+  plan(request: QueryRequest, role: Role): Promise<PlanPreview>;
   listTickets(role: Role, status?: TicketStatus): Promise<EscalationTicket[]>;
   decide(
     role: Role,
@@ -82,6 +86,8 @@ export interface Api {
   /** The Admin page (reviewers): how FRIIS is configured, and what its database holds. */
   adminConfiguration(role: Role): Promise<Configuration>;
   adminData(role: Role): Promise<DataOverview>;
+  /** Read the policy PDFs again: a preview that writes nothing, or the run that stores them. */
+  ingest(role: Role, mode: "preview" | "run"): Promise<IngestionReport>;
   /** The limits the deterministic tools apply, each with the clause it comes from. */
   policyLimits(): Promise<PolicyLimits>;
   /** How this API expects a caller to log in: Auth0, its own JWT, or not at all. */
@@ -170,6 +176,8 @@ export function createApi(baseUrl: string, fetcher: Fetch = fetch): Api {
       }
       throw new ApiProblem("The answer stream ended early", null);
     },
+    plan: (request, role) =>
+      json("/api/v1/queries/plan", { method: "POST", body: JSON.stringify(request) }, role),
     listTickets: (role, status) =>
       json(`/api/v1/escalations${status ? `?status=${status}` : ""}`, {}, role),
     decide: (role, ticketId, decision) =>
@@ -201,6 +209,8 @@ export function createApi(baseUrl: string, fetcher: Fetch = fetch): Api {
     },
     adminConfiguration: (role) => json("/api/v1/admin/configuration", {}, role),
     adminData: (role) => json("/api/v1/admin/data", {}, role),
+    ingest: (role, mode) =>
+      json("/api/v1/ingestions", { method: "POST", body: JSON.stringify({ mode }) }, role),
     policyLimits: () => json("/api/v1/policy/limits"),
     loginConfig: () => json("/api/v1/auth/config"),
     me: () => json("/api/v1/auth/me"),

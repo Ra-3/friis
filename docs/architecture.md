@@ -10,7 +10,7 @@ FRIIS (Finance Risk & Investment Intelligence System) answers portfolio-risk and
 | --- | --- |
 | Interaction | A web client and a REST API (`/api/v1`). Advisory only: FRIIS answers and routes; it approves nothing |
 | Orchestration | LangGraph: a supervisor (A1) over four specialists (A3 to A6), with a classifier (A2), an escalation manager (A7) and a verifier (A8), all sharing one typed state ([ADR-013](adr/ADR-013-supervisor-plan-parallel-stages-checked-summary.md)) |
-| Model | GPT-5 Mini (snapshot `gpt-5-mini-2025-08-07`) on Azure OpenAI, minimal reasoning effort, strict JSON outputs ([ADR-004](adr/ADR-004-llm-model.md)) |
+| Model | GPT-5 Mini (snapshot `gpt-5-mini-2025-08-07`) on Azure OpenAI, minimal reasoning effort unless the asker raises it for a question, strict JSON outputs ([ADR-004](adr/ADR-004-llm-model.md)) |
 | Knowledge | Seven policy PDFs (vectors in Astra DB, text and keyword index in PostgreSQL) and `finance_risk_db` (read-only, allow-listed SQL) |
 | Numbers | Only tools produce them: `risk_tier`, `limit_check`, `approval_route`, `sql_query`, `calculator` |
 | Answer | The evidence, rendered by code. A released answer from the documents also gets a short summary that the model writes and A8 checks |
@@ -90,6 +90,11 @@ Budgets are in [`config/agents.yaml`](../config/agents.yaml): steps, model calls
 2. **Code completes it.** A specialist's dependencies are added (compliance needs the documents, the data and the risk assessment), and the result is joined with what the routing rules require. A plan is never smaller than the rules' floor.
 3. **A plan has a name.** The four possible sets are the routes: `rag` (A3), `sql` (A4, A5), `hybrid` (A3, A4, A5) and `multi_agent` (all four). `escalation` sends out nobody.
 4. **Two stages.** A3 runs with A4, then A5 with A6. Every specialist has one edge, back to the supervisor.
+5. **A reader may see it first, and add to it** (Nov 27). `POST /api/v1/queries/plan` runs the guard, A2 and A1's plan on the same graph and stops there: it shows which specialists go out, who named each (the model, a rule, another specialist's need, the asker) and what each will do. `QueryRequest.also` adds specialists; the plan grows to the smallest route that holds them, and nothing removes one. In the web client this is "Review the plan first"; left off, a question runs at once.
+
+### How hard the model reasons
+
+GPT-5 Mini is asked with `minimal` reasoning effort, which every SLO was measured with. Since Nov 27 an asker may raise it for one question, on two sides (`QueryRequest.reasoning`): the orchestrator (A1's summary, A8's check of it) and the specialists (A3's rewrite, A4's query when no rule names one), each `minimal`, `low` or `medium`. A raised effort gets more output tokens and more time, and the answer says it was raised. **The plan (A2) is always made at `minimal`:** asked with more effort that day, the planner read one question of four as a different use case ([report](../eval/reports/sprint9-2026-11-27/reasoning-effort-and-plan-preview-2026-11-27.md)), and the owner decided a setting must not change which specialists run (D23).
 
 ### Orchestration rules
 

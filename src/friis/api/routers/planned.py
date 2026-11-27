@@ -22,24 +22,6 @@ def _to_be_completed(what: str, step: str) -> NoReturn:
 
 
 @router.post(
-    "/ingestions",
-    operation_id="startIngestion",
-    # 501 is the only answer, so it is the documented status (no 200 that never happens).
-    status_code=501,
-    response_model=None,
-    response_description="Not Implemented",
-    summary="To be completed (Task 43): re-ingest the policy PDFs from the API",
-    description=(
-        "Ingestion itself is built (Task 16): `python -m friis.retrieval ingest` parses the "
-        "seven documents into chunks in PostgreSQL and their vectors into Astra DB (ADR-007). "
-        "Starting it from the API is admin-only, so it waits for login (Task 43)."
-    ),
-)
-def start_ingestion() -> None:
-    _to_be_completed("Ingestion from the API", "Task 43 (admin login)")
-
-
-@router.post(
     "/payments/webhook",
     operation_id="receivePaymentWebhook",
     # 501 is the only answer, so it is the documented status (no 200 that never happens).

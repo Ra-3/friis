@@ -20,7 +20,7 @@ from typing import Any, Protocol
 import httpx
 
 from friis.llm.endpoint import KEEP_ALIVE_S, OPENAI_URL, endpoint_from_environment
-from friis.llm.usage import Usage, current_usage
+from friis.llm.usage import DEFAULT_EFFORT, MORE_OUTPUT_TOKENS, Usage, current_usage
 from friis.observability.tracing import child_span
 from friis.orchestration.plan import specialists_of
 from friis.prompts import PromptTemplate
@@ -47,7 +47,11 @@ class LLMClient(Protocol):
     can_write: bool
 
     async def complete(
-        self, prompt: PromptTemplate, values: dict[str, str], usage: Usage | None = None
+        self,
+        prompt: PromptTemplate,
+        values: dict[str, str],
+        usage: Usage | None = None,
+        effort: str = DEFAULT_EFFORT,
     ) -> LLMReply: ...
 
 
@@ -111,7 +115,11 @@ class OfflineLLM:
     can_write = False
 
     async def complete(
-        self, prompt: PromptTemplate, values: dict[str, str], usage: Usage | None = None
+        self,
+        prompt: PromptTemplate,
+        values: dict[str, str],
+        usage: Usage | None = None,
+        effort: str = DEFAULT_EFFORT,  # keyword rules do not reason: it changes nothing
     ) -> LLMReply:
         if prompt.id != "a2_intent_classifier":
             raise LLMUnavailable(f"the offline stand-in has no model for {prompt.id}")
@@ -172,10 +180,18 @@ class OpenAIClient:
         )
 
     async def complete(
-        self, prompt: PromptTemplate, values: dict[str, str], usage: Usage | None = None
+        self,
+        prompt: PromptTemplate,
+        values: dict[str, str],
+        usage: Usage | None = None,
+        effort: str = DEFAULT_EFFORT,
     ) -> LLMReply:
+        """`effort` is how hard the model is asked to reason: minimal unless the asker
+        raised it for this question (llm/usage.py, EFFORTS)."""
         usage = usage or current_usage()
         usage.reserve()
+        # Reasoning tokens are billed as output: a higher effort gets room for them.
+        allowed = prompt.max_output_tokens + MORE_OUTPUT_TOKENS[effort]
         with child_span(
             "llm.complete",
             observation_type="generation",
@@ -183,17 +199,14 @@ class OpenAIClient:
             service=self.service,
             version=prompt.key,
             agent=prompt.agent,
-            model_parameters={
-                "max_output_tokens": prompt.max_output_tokens,
-                "reasoning_effort": "minimal",
-            },
+            model_parameters={"max_output_tokens": allowed, "reasoning_effort": effort},
             usage_known=False,
         ) as span:
             span.content["input"] = {
                 "instructions": instructions(prompt),
                 "input": prompt.render(**values),
             }
-            reply = await self._complete(prompt, values, usage, span.attributes)
+            reply = await self._complete(prompt, values, usage, span.attributes, effort, allowed)
             span.content["output"] = reply.data
             return reply
 
@@ -203,6 +216,8 @@ class OpenAIClient:
         values: dict[str, str],
         usage: Usage,
         attributes: dict[str, Any],
+        effort: str = DEFAULT_EFFORT,
+        allowed: int | None = None,
     ) -> LLMReply:
         started = time.perf_counter()
         try:
@@ -212,8 +227,8 @@ class OpenAIClient:
                     "model": self._send_as,
                     "instructions": instructions(prompt),
                     "input": prompt.render(**values),
-                    "max_output_tokens": prompt.max_output_tokens,
-                    "reasoning": {"effort": "minimal"},
+                    "max_output_tokens": allowed or prompt.max_output_tokens,
+                    "reasoning": {"effort": effort},
                     "text": {"format": reply_format(prompt)},
                     # Nothing is kept: FRIIS reuses no reply, and the service stores none.
                     "store": False,

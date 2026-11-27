@@ -16,13 +16,15 @@ import type {
 } from "../api/types";
 import { BarList } from "../charts/BarList";
 import { AgentMap } from "../components/AgentMap";
+import { ArchitectureDiagram } from "../components/ArchitectureDiagram";
 import { Icon, type IconName } from "../components/Icon";
+import { IngestionPanel } from "../components/IngestionPanel";
 import { PolicyBoard } from "../components/PolicyBoard";
 import { Tabs, type Tab } from "../components/Tabs";
 import { REVIEWERS, ROLES } from "../roles";
-import { CountUp, useNow } from "../ui/motion";
+import { CountUp, Overlay, useNow } from "../ui/motion";
 
-type TabId = "overview" | "agents" | "prompts" | "policy" | "access" | "data";
+type TabId = "overview" | "agents" | "prompts" | "policy" | "access" | "data" | "ingestion";
 
 const SIGN_IN: Record<ServiceFacts["auth_mode"], string> = {
   header: "None: the role is chosen in the page (development)",
@@ -582,6 +584,16 @@ export function AdminView({ api, role }: { api: Api; role: Role }) {
   const [problem, setProblem] = useState<ApiProblem | null>(null);
   const [tab, setTab] = useState<TabId>("overview");
   const [again, setAgain] = useState(0);
+  const [architecture, setArchitecture] = useState(false); // the diagram, over the page
+
+  useEffect(() => {
+    if (!architecture) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setArchitecture(false);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [architecture]);
 
   useEffect(() => {
     if (!reviewer) return;
@@ -641,6 +653,7 @@ export function AdminView({ api, role }: { api: Api; role: Role }) {
     { id: "policy", label: "Policy" },
     { id: "access", label: "Access", count: configuration?.operations.length },
     { id: "data", label: "Data" },
+    { id: "ingestion", label: "Ingestion" },
   ];
 
   return (
@@ -649,13 +662,14 @@ export function AdminView({ api, role }: { api: Api; role: Role }) {
         <div>
           <h1>Admin</h1>
           <p className="lede">
-            How FRIIS is configured, read from what this process runs on. Nothing here can be changed
-            from the page: the configuration is files, changed by a commit and a restart.
+            How FRIIS is configured, read from what this process runs on. The configuration is
+            files, changed by a commit and a restart. One thing can be done from this page: reading
+            the policy documents again, under Ingestion.
           </p>
         </div>
         <span className="chip chip--quiet">
           <Icon name="lock" size={13} />
-          Read-only
+          {tab === "ingestion" ? "A run writes; a preview does not" : "Read-only"}
         </span>
       </header>
 
@@ -677,12 +691,52 @@ export function AdminView({ api, role }: { api: Api; role: Role }) {
           {tab === "overview" && (
             <Overview service={configuration.service} graph={configuration.graph} slos={configuration.slos} />
           )}
-          {tab === "agents" && <AgentMap configuration={configuration} />}
+          {tab === "agents" && (
+            <>
+              <div className="admin__bar">
+                <p className="quiet">The agents and who sends whom. For the layers around them:</p>
+                <button type="button" className="button button--plain" onClick={() => setArchitecture(true)}>
+                  <Icon name="layers" size={16} />
+                  Architecture diagram
+                </button>
+              </div>
+              <AgentMap configuration={configuration} />
+            </>
+          )}
           {tab === "prompts" && <PromptsAndTools configuration={configuration} />}
           {tab === "policy" && <PolicyBoard limits={limits} triggers={triggers} />}
           {tab === "access" && <Access configuration={configuration} />}
           {tab === "data" && <Data data={data} onRefresh={() => setAgain((n) => n + 1)} />}
+          {tab === "ingestion" && <IngestionPanel api={api} role={role} />}
         </Tabs>
+      )}
+
+      {architecture && (
+        <Overlay>
+          <button
+            type="button"
+            className="scrim"
+            aria-label="Close the architecture diagram"
+            onClick={() => setArchitecture(false)}
+          />
+          <div className="dialog" role="dialog" aria-modal="true" aria-label="Architecture">
+            <header className="dialog__head">
+              <h2>FRIIS, from the browser to the database</h2>
+              <button type="button" className="button button--plain" onClick={() => setArchitecture(false)}>
+                Close
+              </button>
+            </header>
+            <ArchitectureDiagram
+              figures={{
+                operations: configuration?.operations.length ?? 0,
+                modelCalls: configuration?.graph.max_llm_calls ?? 0,
+                costUsd: configuration?.graph.max_cost_usd ?? 0,
+                hardStopS: configuration?.graph.timeout_s.hard_stop ?? 0,
+                chunks: data?.corpus?.chunks ?? null,
+              }}
+            />
+          </div>
+        </Overlay>
       )}
     </div>
   );

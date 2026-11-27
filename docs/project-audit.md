@@ -2,7 +2,7 @@
 
 The implementation held to its specification: a traceability matrix, a code review, a scorecard, the gaps and what to do about them · reviewed Nov 27, 2026, at commit `64c5a54`
 
-**Who wrote this, and how far to trust it.** This review was written by Claude, the coding assistant that also wrote much of this code under the owner's direction. It is therefore not an independent audit. To make up for that, every status names the file, the test or the report it rests on, so a reader can check it. No source code was changed for this review. One thing changed after it, at the owner's word and on the same day: a small LCEL chain was added (CD-C2-4, review log F89), and that row and the counts show the state with it.
+**Who wrote this, and how far to trust it.** This review was written by Claude, the coding assistant that also wrote much of this code under the owner's direction. It is therefore not an independent audit. To make up for that, every status names the file, the test or the report it rests on, so a reader can check it. No source code was changed for this review. One thing changed after it, at the owner's word and on the same day: a small LCEL chain was added (CD-C2-4, review log F89), and that row and the counts show the state with it. A second batch that day added one operation and built another (the plan before a run, and ingestion from the Admin screen; review log F90 to F93): the three rows that count operations say 28, with 27 live. No requirement's status changed with it.
 
 **What was examined:** the 107 Python files of `src/friis` (16,721 lines), the 62 test files, the web client, the configuration, the seven migrations, the deployment files, the eleven documents and the evaluation reports. **What was run for it:** the whole backend test suite on Nov 27 (1,192 passed, 5 skipped, 97.88% branch coverage); on Nov 26 the linters, the security scans, the web client's gates, and the smoke test, browser check and observability check against the container image.
 
@@ -29,7 +29,7 @@ The brief (`docs/capstone-pack/master-capstone-overview.md`) asks for six engine
 | SR-1.1 | Modular Python architecture | Fully | 15 packages in `src/friis`, one concern each |
 | SR-1.2 | Structured data models (Pydantic) | Fully | 83 models; `schemas.py`, `evaluation/items.py` |
 | SR-1.3 | Validation and error boundaries | Fully | Field limits in `schemas.py`; `api/errors.py` |
-| SR-1.4 | REST API interface | Fully | 27 operations, `docs/openapi.json` |
+| SR-1.4 | REST API interface | Fully | 28 operations, `docs/openapi.json` |
 | SR-1.5 | Automated test coverage | Fully | 1,192 tests, 97.88% branch coverage |
 | SR-1.6 | Configuration and environment management | Fully | `settings.py`, `config/*.yaml`, `.env.example` |
 | SR-2.1 | LLM integration | Fully | `llm/client.py`, `llm/endpoint.py` |
@@ -168,7 +168,7 @@ The answers themselves are in [mentor reviews](mentor-reviews.md): R1 to R5 and 
 | CD-C1-1 | Testing: coverage, unit, integration | Fully | 1,192 tests, 97.88% branch coverage, a 95% gate; PostgreSQL integration tests |
 | CD-C1-2 | Protocols: REST, gRPC, SSE, WebSocket | Partially | REST and server-sent events are built, and an MCP server. gRPC and WebSocket are not |
 | CD-C1-3 | Connecting to the database | Fully | psycopg 3 with an async pool (`db/pool.py`); Neon first, a local failover |
-| CD-C1-4 | API endpoints | Fully | 27 operations: 25 live, 2 that answer 501 by design |
+| CD-C1-4 | API endpoints | Fully | 28 operations: 27 live, 1 that answers 501 by design |
 | CD-C1-5 | Python data types used for a purpose; custom error handling | Fully | 83 Pydantic models, 40 dataclasses, 10 protocols, 4 enumerations; 17 exception types; `api/errors.py` |
 | CD-C1-6 | Code quality tools | Fully | ruff and mypy in strict mode; bandit, semgrep, pip-audit. pylint is not used |
 | CD-P1 | Neon | Fully | The production database |
@@ -252,7 +252,7 @@ Each finding was checked in the code or in a report on the day of this review.
 | Technical debt | Conversation turns are documented as kept for 30 days, and nothing deletes one (finding F75) | Medium |
 | Technical debt | The summary's check does not refuse a sentence that tells the reader what to do (finding F80) | Medium |
 | Technical debt | Two declared dependencies are imported nowhere: `pgvector`, and `ragas` in the `eval` extra, which brings seven LangChain packages into the lock file | Low |
-| Technical debt | Two operations in the contract answer 501: `POST /api/v1/ingestions`, `POST /api/v1/payments/webhook` | Low |
+| Technical debt | One operation in the contract answers 501: `POST /api/v1/payments/webhook` (ingestion was built on Nov 27, review log F92) | Low |
 | Documentation | `agents/__init__.py` says seven agents; the configuration has eight | Low |
 | Evaluation | The judge is the writer's own model; the golden set has no second reviewer; the attacks were written by the guards' author. The scores are upper bounds | Medium |
 | Delivery | Nothing is deployed. The Azure script has never run against Azure, and the GitHub workflows have never run | High |

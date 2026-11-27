@@ -399,6 +399,16 @@ export function AnswerSheet({
           {response.risk_level && (
             <span className={`chip risk risk--${response.risk_level}`}>Risk: {response.risk_level}</span>
           )}
+          {/* Set only when the reader raised it: the measured figures are for minimal. */}
+          {response.reasoning && (
+            <span className="chip chip--model">
+              Reasoning raised:{" "}
+              {(["orchestrator", "specialists"] as const)
+                .filter((side) => response.reasoning?.[side] && response.reasoning[side] !== "minimal")
+                .map((side) => `${side} ${response.reasoning?.[side]}`)
+                .join(", ")}
+            </span>
+          )}
         </div>
         {/* A portfolio manager who has logged in reads their own portfolios only: the
             answer says which, so fewer rows are never mistaken for all of them. */}
