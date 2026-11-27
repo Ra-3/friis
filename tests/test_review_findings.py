@@ -269,3 +269,37 @@ def test_f98_another_question_about_a_medium_risk_portfolio_is_not_that_conflict
 
     [p2] = [c for c in load_policy()["conflicts"] if c["id"] == "P2"]
     assert not re.search(p2["topic"], question, re.I)
+
+
+# ---- Nov 27: an agent's call is tried three times at most (the owner's rule) ------------
+
+
+def test_the_configuration_cannot_ask_for_a_fourth_attempt():
+    from pydantic import ValidationError
+
+    from friis.agents.budgets import GraphBudget, load_budgets
+    from friis.tools.guarded import MAX_ATTEMPTS
+
+    assert MAX_ATTEMPTS == 3
+    graph = load_budgets().graph
+    assert 1 + graph.step_retries_on_error <= MAX_ATTEMPTS
+    assert 1 + graph.reflection_retries <= MAX_ATTEMPTS
+    for field in ("step_retries_on_error", "reflection_retries"):
+        with pytest.raises(ValidationError):
+            GraphBudget.model_validate(graph.model_dump() | {field: MAX_ATTEMPTS})
+
+
+def test_a_tool_is_tried_three_times_at_most_whatever_is_asked():
+    import asyncio
+
+    from friis.tools.guarded import MAX_ATTEMPTS, call_tool
+
+    tries = 0
+
+    async def fails() -> int:
+        nonlocal tries
+        tries += 1
+        raise TimeoutError
+
+    outcome = asyncio.run(call_tool("calculator", fails, retries=9, timeout_s=0.5))
+    assert tries == MAX_ATTEMPTS and not outcome.ok and outcome.attempts == MAX_ATTEMPTS

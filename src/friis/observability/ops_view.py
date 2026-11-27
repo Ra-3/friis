@@ -102,6 +102,14 @@ class RequestRow(BaseModel):
     route: str | None = Field(description="Path template, never the raw path")
     status: int | None
     duration_ms: float
+    answer_ms: float | None = Field(
+        default=None,
+        description=(
+            "For a question, the time to the checked answer, which SLO 4 measures: the "
+            "stream sends it before the summary is written. The whole request when no "
+            "summary was written; null for a request that is not a question"
+        ),
+    )
     name: str | None = Field(description="What the trace is filed as, e.g. `question`")
     user: str | None = Field(description="The caller's opaque ID, or `role:<role>` without login")
     session: str | None = Field(description="The conversation (thread) it belongs to")
@@ -131,8 +139,11 @@ class RequestTrace(RequestRow):
 
 class Latency(BaseModel):
     questions: int
-    p50_ms: float | None
-    p95_ms: float | None
+    p50_ms: float | None = Field(description="To the checked answer (SLO 4)")
+    p95_ms: float | None = Field(description="To the checked answer (SLO 4)")
+    complete_p95_ms: float | None = Field(
+        default=None, description="To the complete response, the summary included"
+    )
     target_ms: float
 
 
@@ -185,6 +196,21 @@ def _plain(value: Any) -> Any:
     return json.loads(json.dumps(value, default=str))
 
 
+SUMMARY_STEP = "graph.summarise"  # written after the checked answer has gone out
+
+
+def _answer_ms(root: Span, spans: list[Span]) -> float | None:
+    """When a question's checked answer was out: the start of its summary, which is
+    written after the stream has sent the answer (D14), or the whole request when no
+    summary was written. None for a request that is not a question."""
+    if root.labels.get("name") != QUESTION:
+        return None
+    summaries = [s.started_at for s in spans if s.name == SUMMARY_STEP]
+    if not summaries:
+        return root.duration_ms or 0.0
+    return round((min(summaries) - root.started_at).total_seconds() * 1000, 1)
+
+
 def _row(root: Span, spans: list[Span], trace_url: str | None) -> RequestRow:
     costs = [s.attributes.get("cost_details", {}).get("total", 0.0) for s in spans]
     return RequestRow(
@@ -194,6 +220,7 @@ def _row(root: Span, spans: list[Span], trace_url: str | None) -> RequestRow:
         route=root.attributes.get("route"),
         status=root.attributes.get("status"),
         duration_ms=root.duration_ms or 0.0,
+        answer_ms=_answer_ms(root, spans),
         name=root.labels.get("name"),
         user=root.labels.get("user_id"),
         session=root.labels.get("session_id"),
@@ -268,8 +295,11 @@ class OpsView:
         read = self._metrics.read
         http = read("friis_http_requests_total")
         questions = [r for r in self.requests(10_000) if r.name == QUESTION]
-        slow = [r.duration_ms for r in questions if SLOW_ROUTE in r.tags]
-        fast = [r.duration_ms for r in questions if SLOW_ROUTE not in r.tags]
+        # SLO 4 is the time to the checked answer (D14); the whole response is beside it.
+        slow_rows = [r for r in questions if SLOW_ROUTE in r.tags]
+        fast_rows = [r for r in questions if SLOW_ROUTE not in r.tags]
+        slow = [r.answer_ms if r.answer_ms is not None else r.duration_ms for r in slow_rows]
+        fast = [r.answer_ms if r.answer_ms is not None else r.duration_ms for r in fast_rows]
         routes: dict[str, int] = {}
         for row in questions:
             for tag in row.tags:
@@ -304,12 +334,14 @@ class OpsView:
                 questions=len(fast),
                 p50_ms=_percentile(fast, 0.5),
                 p95_ms=_percentile(fast, 0.95),
+                complete_p95_ms=_percentile([r.duration_ms for r in fast_rows], 0.95),
                 target_ms=targets["single_route_s"] * 1000,
             ),
             multi_agent=Latency(
                 questions=len(slow),
                 p50_ms=_percentile(slow, 0.5),
                 p95_ms=_percentile(slow, 0.95),
+                complete_p95_ms=_percentile([r.duration_ms for r in slow_rows], 0.95),
                 target_ms=targets["multi_agent_s"] * 1000,
             ),
             mean_cost_usd=(

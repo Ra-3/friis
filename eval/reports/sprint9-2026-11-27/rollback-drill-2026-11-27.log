@@ -1,0 +1,10 @@
+# Rollback drill on the deployed FRIIS, Nov 27, 2026 (UTC times). Two images of that day were in the registry.
+tag in the registry: 6fec6d6-202611271416
+tag in the registry: 6fec6d6-202611271348
+14:23:33 back: az containerapp update --name friis --resource-group friis-demo --image <registry>/friis:6fec6d6-202611271348
+14:23:49 revision friis--0000003 accepted after 16 s
+14:23:52 back done: the address serves image 6fec6d6-202611271348 and /ready answers 200, 19 s after the command; /ready was not 200 on 0 of the polls meanwhile
+14:23:52 forward: az containerapp update --name friis --resource-group friis-demo --image <registry>/friis:6fec6d6-202611271416
+14:24:08 revision friis--0000004 accepted after 16 s
+14:24:10 forward done: the address serves image 6fec6d6-202611271416 and /ready answers 200, 18 s after the command; /ready was not 200 on 0 of the polls meanwhile
+ready on primary: Neon (ep-late-bird-be5u9k64, database friis) | ready (astra-db)

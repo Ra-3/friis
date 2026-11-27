@@ -335,8 +335,9 @@
 /* ---- The page area ----------------------------------------------------------------- */
 
 .desk__main {
+  --main-pad: clamp(20px, 3.4vw, 48px); /* a screen may need to know its side padding */
   min-width: 0;
-  padding: 36px clamp(20px, 3.4vw, 48px) 56px;
+  padding: 36px var(--main-pad) 56px;
   outline: none;
 }
 
@@ -497,13 +498,19 @@
 
 .toasts {
   position: fixed;
-  right: 20px;
-  bottom: 20px;
+  right: var(--corner-gap);
+  bottom: var(--corner-gap);
   z-index: 70;
   display: grid;
   gap: 8px;
   justify-items: end;
   pointer-events: none;
+}
+
+/* The Ask screen's question button has the corner in a conversation: a notice stands
+   above it. */
+:root:has(.asker) .toasts {
+  bottom: calc(var(--corner-gap) * 2 + var(--corner-size));
 }
 
 .toast {

@@ -1,0 +1,137 @@
+/* Live flow (Operations): the newest question's path. Cobalt is code, violet the model. */
+.flow__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.flow__says {
+  margin: 6px 0 10px;
+}
+
+.flow__scroll {
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.flow__svg {
+  display: block;
+  width: 100%;
+  min-width: 760px;
+  height: auto;
+  margin: 0 auto;
+}
+
+.flow__edge {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.2;
+}
+
+.flow__edge--on {
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+}
+
+.flow__edge--code {
+  stroke: var(--code);
+}
+
+.flow__edge--model {
+  stroke: var(--model);
+}
+
+.flow__edge--warn {
+  stroke: var(--warn);
+}
+
+.flow__edge--bad {
+  stroke: var(--bad);
+}
+
+.flow__svg--moving .flow__edge--on {
+  animation: flow-march 0.9s linear infinite;
+}
+
+@keyframes flow-march {
+  to {
+    stroke-dashoffset: -11;
+  }
+}
+
+.flow__packet--code {
+  fill: var(--code);
+}
+
+.flow__packet--model {
+  fill: var(--model);
+}
+
+.flow__packet--warn {
+  fill: var(--warn);
+}
+
+.flow__packet--bad {
+  fill: var(--bad);
+}
+
+.flow__box rect {
+  fill: var(--surface-2);
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.flow__box text {
+  text-anchor: middle;
+  fill: var(--ink-3);
+}
+
+/* 11px: the longest label, "Output guardrail", stands inside its 96px box. */
+.flow__label {
+  font: 600 11px var(--font-sans);
+}
+
+.flow__note {
+  font: 10px var(--font-mono);
+}
+
+.flow__box--lit.flow__box--code rect {
+  fill: var(--code-soft);
+  stroke: var(--code);
+}
+
+.flow__box--lit.flow__box--model rect {
+  fill: var(--model-soft);
+  stroke: var(--model);
+}
+
+.flow__box--lit.flow__box--warn rect {
+  fill: var(--warn-soft);
+  stroke: var(--warn);
+}
+
+.flow__box--lit.flow__box--bad rect {
+  fill: var(--bad-soft);
+  stroke: var(--bad);
+}
+
+.flow__box--lit .flow__label {
+  fill: var(--ink);
+}
+
+.flow__box--lit .flow__note {
+  fill: var(--ink-2);
+}
+
+/* A device that asks for less motion gets a still picture. */
+@media (prefers-reduced-motion: reduce) {
+  .flow__svg--moving .flow__edge--on {
+    animation: none;
+  }
+
+  .flow__packet {
+    display: none;
+  }
+}

@@ -210,14 +210,23 @@
   height: 1px;
 }
 
-/* The question box. In a conversation it stays within reach at the foot of the page. */
+/* Where an answer ends: the way to the next question. */
+.thread__next {
+  margin: 22px 0 0;
+  font-size: 14px;
+}
+
+.thread__next .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The question box. On a new conversation it is on the page, under the heading. In a
+   conversation it is a popup at the corner of the window (.asker, below). */
 .composer {
-  position: sticky;
-  bottom: 16px;
-  z-index: 5;
   display: grid;
   gap: 8px;
-  margin-top: auto;
   padding: 12px 12px 10px 16px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-4);
@@ -231,14 +240,8 @@
     box-shadow 0.2s;
 }
 
-.thread + .composer {
-  margin-top: 28px;
-}
-
 /* On a new conversation it is the first thing under the heading. */
 .composer--first {
-  position: static;
-  margin-top: 0;
   padding: 16px 14px 12px 20px;
   box-shadow:
     0 1px 0 var(--sheen) inset,
@@ -286,6 +289,122 @@
   color: var(--warn);
 }
 
+/* ---- The question box in a conversation: a popup at the corner ------------------------ */
+
+/* Once there is an answer the page is the answer's. The question box waits behind one
+   round button at the lower right corner of the window, and opens above it. */
+.asker {
+  position: fixed;
+  right: var(--corner-gap);
+  bottom: var(--corner-gap);
+  z-index: 30; /* over the page; under a drawer's scrim, a dialog and the command palette */
+  display: grid;
+  justify-items: end;
+  gap: 12px;
+  pointer-events: none; /* only the button and the open box take a click */
+}
+
+.asker__open {
+  display: grid;
+  place-items: center;
+  width: var(--corner-size);
+  height: var(--corner-size);
+  border: 0;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--cta-a), var(--cta-b));
+  color: var(--on-cta);
+  pointer-events: auto;
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.22) inset,
+    0 2px 6px var(--shadow),
+    0 12px 28px -8px var(--glow);
+  transition:
+    transform 0.18s var(--ease),
+    box-shadow 0.18s var(--ease),
+    filter 0.18s var(--ease);
+}
+
+.asker__open:focus-visible {
+  border-radius: 50%;
+}
+
+.asker__open .icon {
+  stroke-width: 2.3; /* the sign is read from across the page */
+}
+
+.asker__open:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.08);
+}
+
+.asker__open:active {
+  transform: scale(0.96);
+}
+
+/* Open: the box's own button is the one that asks, so this one steps back. */
+.asker__open--on {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 6px 16px -10px var(--shadow-deep);
+}
+
+.asker__open--on:hover {
+  filter: none;
+  border-color: var(--code);
+}
+
+.asker__box {
+  width: min(460px, calc(100vw - 2 * var(--corner-gap)));
+  pointer-events: auto;
+  transform-origin: 100% 100%; /* it grows out of the button's corner */
+}
+
+/* The box inside the popup: nothing shows through it, and it stands off the page. */
+.composer--popup {
+  max-height: calc(100vh - var(--corner-size) - 3 * var(--corner-gap) - 12px);
+  overflow-y: auto;
+  background: var(--surface);
+  backdrop-filter: none;
+  box-shadow:
+    0 1px 0 var(--sheen) inset,
+    0 0 0 1px var(--glow),
+    0 30px 70px -24px var(--shadow-deep);
+}
+
+.composer--popup .composer__actions > .quiet {
+  flex-basis: 100%; /* the note has a line of its own; the switch and the button share one */
+}
+
+/* In the popup's width the two sliders stand one under the other, lined up. */
+.composer--popup .composer__reasoning {
+  display: grid;
+  gap: 4px;
+}
+
+.composer--popup .composer__reasoning legend {
+  float: none;
+  margin-bottom: 2px;
+}
+
+.composer--popup .composer__reasoning label {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) 56px;
+}
+
+.composer--popup .composer__reasoning input[type="range"] {
+  width: 100%;
+}
+
+/* In a conversation the lower right corner of the window is the question button's. The
+   column of answers ends to its left, so the button never lies over one: where the window
+   is wide the column is centred as before, and where it is not it gives up the corner's
+   width. */
+.view--ask.view--talking {
+  --corner: calc(var(--corner-gap) + var(--corner-size) + 12px);
+  margin-right: max(calc(var(--corner) - var(--main-pad)), calc((100% - 1000px) / 2));
+}
+
 .spinner {
   width: 14px;
   height: 14px;
@@ -298,6 +417,13 @@
 @media (max-width: 920px) {
   .view--ask {
     min-height: 0;
+  }
+
+  /* A narrow window has no width to give up: the column keeps it, and the page ends
+     above the button instead. */
+  .view--ask.view--talking {
+    margin-right: auto;
+    padding-bottom: calc(var(--corner-size) + var(--corner-gap));
   }
 }
 

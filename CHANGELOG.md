@@ -6,7 +6,16 @@ What changed in FRIIS, release by release, newest first. Each release is one of 
 
 ## 1.0: go-live (not released)
 
-Waits for the deployment to a public address (tracker Task 56, open item A7) and the checks against it: the smoke test, the browser check, the observability check, latency where it runs (D9) and one login through Auth0 (A9).
+FRIIS is at a public address since Nov 27 (tracker Task 56, open item A7), checked there with a login of each role, and its latency is measured where it runs (D9). The site's login is at Auth0 since that evening, and a login got in the same day (A9, closed by the owner on Nov 28). The release waits for the tag.
+
+**Since 0.9, not yet tagged** (the night of Nov 27; review log F100 to F104):
+
+- **Deployed** to Azure Container Apps, with `--build local`, `--image-only`, a check that logs in (`scripts/cloud_check.py`) and SLO 4 measured where it runs.
+- **Live flow** on the Operations screen: the newest question's path as a process flow and an architecture flow.
+- **In a trace:** the output guardrail as a step of its own, and the two SLOs one question can be held to (`slo.answer_ms`, `slo.latency_met`, `slo.cost_usd`, `slo.cost_met`).
+- **In Langfuse:** four code evaluators generated from the app's own tables, with two rules; datasets that describe themselves, and a third, `friis-reworded-v7`.
+- **An agent's call is tried three times at most.**
+- The dashboard times the checked answer, the figure SLO 4 measures (F101).
 
 ## 0.9: Prototype 3, the product (Nov 27, 2026; Sprint 9)
 

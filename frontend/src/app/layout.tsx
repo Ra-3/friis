@@ -11,6 +11,7 @@ import "../styles/shell.css";
 import "../styles/run.css";
 import "../styles/answer.css";
 import "../styles/screens.css";
+import "../styles/flow.css";
 
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";

@@ -6,6 +6,7 @@ spans and the recent log lines. No test reaches Langfuse or a model.
 
 import logging
 from collections.abc import Iterator
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,7 +16,8 @@ from friis.api.app import create_app
 from friis.api.routers import health
 from friis.observability.langfuse_trace import LangfuseObserver, observer_from_environment
 from friis.observability.metrics import Metrics
-from friis.observability.ops_view import RECENT_LOGS, OpsView, RecentLogs
+from friis.observability.ops_feed import SloSnapshot
+from friis.observability.ops_view import RECENT_LOGS, OpsView, RecentLogs, targets
 from friis.observability.tracing import Tracer, trace_labels, trace_scores
 from friis.settings import Settings
 
@@ -122,6 +124,7 @@ def test_the_summary_counts_what_metrics_counts_and_names_its_targets(client):
         "questions": 0,
         "p50_ms": None,
         "p95_ms": None,
+        "complete_p95_ms": None,
         "target_ms": 6000,
     }
     assert summary["cost_target_usd"] == 0.02 and summary["confidence_floor"] == 0.7
@@ -215,3 +218,53 @@ def test_a_request_links_to_its_langfuse_trace_when_langfuse_is_connected(monkey
         assert rows["page-1"]["route"] == f"{V1}/version" and rows["page-1"]["langfuse_url"] is None
         opened = api.get(f"{V1}/ops/requests/page-1", headers=REVIEWER).json()
         assert opened["langfuse_url"] is None and "log_only" not in str(opened["steps"])
+
+
+def test_a_questions_latency_is_the_time_to_the_checked_answer_not_to_its_summary():
+    """SLO 4 is the time to the checked answer (D14): the stream sends it, and only then
+    is the summary written. The dashboard timed the whole request, so an answered policy
+    question read as a miss of 3 s while the SLO was met (seen on the deployed service,
+    Nov 27: 8.1 s against 2.6 s)."""
+    tracer = Tracer(sinks=[])
+
+    def question(tags: list[str], summary_after_s: float | None) -> str:
+        with tracer.span("http", method="POST") as root:
+            root.attributes.update(route="/api/v1/queries/stream", status=200)
+            trace_labels(name="question", user_id="u-1", tags=tags)
+            with tracer.span("graph.verify"):
+                pass
+            if summary_after_s is not None:
+                with tracer.span("graph.summarise") as summary:
+                    summary.started_at = root.started_at + timedelta(seconds=summary_after_s)
+                with tracer.span("graph.summarise") as rewrite:  # the one rewrite, later
+                    rewrite.started_at = root.started_at + timedelta(seconds=summary_after_s + 3)
+        root.duration_ms = 7000.0 if summary_after_s is not None else 1800.0
+        return root.trace_id
+
+    summarised = question(["route:rag"], 2.1)
+    lookup = question(["route:sql"], None)
+    review = question(["route:multi_agent"], None)
+    with tracer.span("http", method="GET") as read:
+        read.attributes.update(route="/api/v1/escalations", status=200)
+    view = OpsView(Metrics(), tracer)
+    rows = {row.request_id: row for row in view.requests(10)}
+    assert rows[summarised].answer_ms == 2100.0 and rows[summarised].duration_ms == 7000.0
+    assert rows[lookup].answer_ms == 1800.0  # no summary: the whole request
+    assert rows[read.trace_id].answer_ms is None  # not a question
+    trace = view.trace(summarised)
+    assert trace is not None and trace.answer_ms == 2100.0
+
+    idle = SloSnapshot(
+        window_s=60,
+        requests=0,
+        server_errors=0,
+        error_rate=0.0,
+        p95_ms=None,
+        escalations=0,
+        dropped=0,
+    )
+    summary = view.summary(idle, None, "log only", None, targets())
+    fast, slow = summary.single_route, summary.multi_agent
+    assert (fast.questions, fast.p95_ms, fast.complete_p95_ms) == (2, 2100.0, 7000.0)
+    assert (slow.questions, slow.p95_ms, slow.complete_p95_ms) == (1, 1800.0, 1800.0)
+    assert rows[review].answer_ms == 1800.0

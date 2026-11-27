@@ -7,6 +7,7 @@ import type { LogLine, OpsEvent, OpsSummary, RequestRow, RequestTrace, Role } fr
 import { BarList } from "../charts/BarList";
 import { LatencyChart } from "../charts/LatencyChart";
 import { Icon, type IconName } from "../components/Icon";
+import { LiveFlow } from "../components/LiveFlow";
 import { Tabs, type Tab } from "../components/Tabs";
 import { TraceDrawer } from "../components/TraceDrawer";
 import { REVIEWERS, ROLES, ROUTE_LABELS } from "../roles";
@@ -162,6 +163,8 @@ export function OperationsView({
   const [traceProblem, setTraceProblem] = useState<string | null>(null);
   const [problem, setProblem] = useState<ApiProblem | null>(null);
   const [tick, setTick] = useState(0);
+  // The newest question's own steps, for the live flow: read again only when another one arrives.
+  const [flow, setFlow] = useState<RequestTrace | null>(null);
 
   // The address named another request (the command palette, a link from an answer).
   if (openRequest !== named) {
@@ -235,6 +238,19 @@ export function OperationsView({
     };
   }, [api, role, reviewer, picked]);
 
+  const newest = requests.find((row) => row.name === "question")?.request_id ?? null;
+  useEffect(() => {
+    if (!newest || !reviewer) return;
+    let current = true;
+    api.opsTrace(role, newest).then(
+      (found) => current && setFlow(found),
+      () => undefined, // the picture keeps the question before; the list below says what failed
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, role, reviewer, newest]);
+
   function open(requestId: string) {
     setTrace(null);
     setTraceProblem(null);
@@ -270,7 +286,8 @@ export function OperationsView({
     .map((row) => ({
       id: row.request_id,
       at: row.at,
-      ms: row.duration_ms,
+      // The time to the checked answer, which the target is for; the summary comes after.
+      ms: row.answer_ms ?? row.duration_ms,
       label: ROUTE_LABELS[routeOf(row) as keyof typeof ROUTE_LABELS] ?? "Question",
     }));
   const listed = shown === "questions" ? questions : requests;
@@ -351,17 +368,20 @@ export function OperationsView({
             <Tile
               order={1}
               icon="clock"
-              label="P95 latency, single route"
+              label="P95 to the checked answer, single route"
               value={fast?.p95_ms}
               format={inSeconds}
               tone={within(fast?.p95_ms, fast?.target_ms ?? 0)}
               against={fast?.target_ms ?? 0}
-              detail={`Target ${seconds(fast?.target_ms)}, median ${seconds(fast?.p50_ms)}`}
+              detail={
+                `Target ${seconds(fast?.target_ms)}, median ${seconds(fast?.p50_ms)}` +
+                (fast?.complete_p95_ms == null ? "" : `; complete response ${seconds(fast.complete_p95_ms)}`)
+              }
             />
             <Tile
               order={2}
               icon="layers"
-              label="P95 latency, full risk review"
+              label="P95 to the checked answer, full risk review"
               value={slow?.p95_ms}
               format={inSeconds}
               tone={within(slow?.p95_ms, slow?.target_ms ?? 0)}
@@ -404,9 +424,11 @@ export function OperationsView({
             />
           </section>
 
+          <LiveFlow trace={flow} moving={live} onOpen={open} />
+
           <section className="panels">
             <div className="panel panel--chart">
-              <h2>Seconds per question, single route</h2>
+              <h2>Seconds to the checked answer, single route</h2>
               <LatencyChart points={points} targetMs={fast?.target_ms ?? 3000} onPick={open} />
             </div>
             <div className="panel">

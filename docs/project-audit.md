@@ -2,7 +2,7 @@
 
 The implementation held to its specification: a traceability matrix, a code review, a scorecard, the gaps and what to do about them · reviewed Nov 27, 2026, at commit `64c5a54`
 
-**Who wrote this, and how far to trust it.** This review was written by Claude, the coding assistant that also wrote much of this code under the owner's direction. It is therefore not an independent audit. To make up for that, every status names the file, the test or the report it rests on, so a reader can check it. No source code was changed for this review. One thing changed after it, at the owner's word and on the same day: a small LCEL chain was added (CD-C2-4, review log F89), and that row and the counts show the state with it. A second batch that day added one operation and built another (the plan before a run, and ingestion from the Admin screen; review log F90 to F93): the three rows that count operations say 28, with 27 live. No requirement's status changed with it. A third batch closed three of the gaps listed below, each marked where it stands: the rate limit (F94), the 30-day purge (F75) and the summary's check for an instruction (F80). The scores are those of the review and were not raised.
+**Who wrote this, and how far to trust it.** This review was written by Claude, the coding assistant that also wrote much of this code under the owner's direction. It is therefore not an independent audit. To make up for that, every status names the file, the test or the report it rests on, so a reader can check it. No source code was changed for this review. One thing changed after it, at the owner's word and on the same day: a small LCEL chain was added (CD-C2-4, review log F89), and that row and the counts show the state with it. A second batch that day added one operation and built another (the plan before a run, and ingestion from the Admin screen; review log F90 to F93): the three rows that count operations say 28, with 27 live. No requirement's status changed with it. A third batch closed three of the gaps listed below, each marked where it stands: the rate limit (F94), the 30-day purge (F75) and the summary's check for an instruction (F80). The same evening FRIIS was deployed and measured where it runs, and the deployed site's login was moved to Auth0 (F100 to F102): the rows that touches are marked where they stand too. The counts and the scores are those of the review and were not raised.
 
 **What was examined:** the 107 Python files of `src/friis` (16,721 lines), the 62 test files, the web client, the configuration, the seven migrations, the deployment files, the eleven documents and the evaluation reports. **What was run for it:** the whole backend test suite on Nov 27 (1,192 passed, 5 skipped, 97.88% branch coverage); on Nov 26 the linters, the security scans, the web client's gates, and the smoke test, browser check and observability check against the container image.
 
@@ -162,7 +162,7 @@ The answers themselves are in [mentor reviews](mentor-reviews.md): R1 to R5 and 
 | CD-M6 | Handover | Fully | Between agents through shared state; to a person through a ticket with a six-part packet |
 | CD-C2-1 | Controlling a single agent's behaviour: model and harness | Fully | `config/agents.yaml`, versioned prompts, guardrails |
 | CD-C2-2 | Observability platform: prompts, tracing, evaluation, datasets, automated and manual tests | Fully | Langfuse: 15 prompt versions, traces, 31 score definitions, 2 datasets, experiments, a queue for a person. Nobody has read an item in that queue yet |
-| CD-C2-3 | Auth0 and OAuth 2.0 | Partially | Built and tested against a stand-in tenant. The first real login was refused, because the tenant's tokens carry no role yet (open item A9) |
+| CD-C2-3 | Auth0 and OAuth 2.0 | Partially | Built and tested against a stand-in tenant. The first real login was refused, because the tenant's tokens carry no role yet (open item A9). *Since Nov 27 a login through Auth0 gets in on the deployed site; the owner closed A9 on Nov 28* |
 | CD-C2-4 | An LCEL implementation | Fully | One chain, added on Nov 27 after this review at the owner's word (review log F89): the evaluation's judge, three steps joined with the pipe operator (read, ask, score) in `evaluation/judge.py`, with FRIIS's own client as the model step; `test_judge.py`. A question's own path stays a LangGraph graph |
 | CD-C2-5 | Frontend components | Fully | React 19 on Next.js 16; five screens (`frontend/src/`) |
 | CD-C1-1 | Testing: coverage, unit, integration | Fully | 1,192 tests, 97.88% branch coverage, a 95% gate; PostgreSQL integration tests |
@@ -235,7 +235,7 @@ Each finding was checked in the code or in a report on the day of this review.
 
 | Area | Finding | Severity |
 | --- | --- | --- |
-| Security | **No real login has succeeded.** Auth0 is built and tested against a stand-in; the owner's tenant issues tokens with no role (A9) | Critical |
+| Security | **No real login has succeeded.** Auth0 is built and tested against a stand-in; the owner's tenant issues tokens with no role (A9). *Since Nov 27 a login through Auth0 gets in on the deployed site; the owner closed A9 on Nov 28* | Critical |
 | Security | **A key must be rotated.** The Astra DB token was shown in a session log (K2) | Critical |
 | Security | **No rate limiting,** in the API or in nginx. Login and the per-question caps (8 model calls, $0.05, 15 s) limit the damage; nothing limits how often one caller asks. *Closed the same day (F94): the one-container image's nginx limits questions and logins for each caller* | High |
 | Security | **Scans that need a host have never run:** Trivy on the image, OWASP ZAP on the address | High |
@@ -255,8 +255,8 @@ Each finding was checked in the code or in a report on the day of this review.
 | Technical debt | One operation in the contract answers 501: `POST /api/v1/payments/webhook` (ingestion was built on Nov 27, review log F92) | Low |
 | Documentation | `agents/__init__.py` says seven agents; the configuration has eight | Low |
 | Evaluation | The judge is the writer's own model; the golden set has no second reviewer; the attacks were written by the guards' author. The scores are upper bounds | Medium |
-| Delivery | Nothing is deployed. The Azure script has never run against Azure, and the GitHub workflows have never run | High |
-| Operations | Rollback has not been rehearsed; monitoring and its alerts are written and not deployed | Medium |
+| Delivery | Nothing is deployed. The Azure script has never run against Azure, and the GitHub workflows have never run *Deployed the same evening on Azure Container Apps and checked there (F100); the GitHub workflows have still never run* | High |
+| Operations | Rollback has not been rehearsed; monitoring and its alerts are written and not deployed *The rollback was rehearsed on the deployed app the same evening (F100)* | Medium |
 
 ## 6. Project scorecard
 
@@ -291,9 +291,9 @@ These scores are the reviewer's judgement, not measurements. Each rests on the s
 
 | Requirement ID | Requirement description | Status | Evidence | Gap identified | Recommendation |
 | --- | --- | --- | --- | --- | --- |
-| CD-C2-3, CD-P6 | Login with Auth0 | Partially | A 403 on the first real login, Nov 26 | The tenant has no roles and no Action that writes the role claim | Create the four roles, assign one, add the post-login Action, log in once (A9) |
-| NFR-01 | P95 latency 3 s and 6 s | Partially | 3.423 s and 6.447 s from the laptop | Target missed; never measured in place | Measure on Azure; if still missed, run A2's model call and A3's search at the same time |
-| Task 56 | Deployment | Not done | Nothing is deployed | The script is untested against Azure | Deploy; treat the first run as a test; then run Trivy and OWASP ZAP |
+| CD-C2-3, CD-P6 | Login with Auth0 | Partially | A 403 on the first real login, Nov 26 | The tenant has no roles and no Action that writes the role claim | Create the four roles, assign one, add the post-login Action, log in once (A9) *Since the same evening the deployed site's login is at Auth0, and a login got in (F102); the owner closed A9 on Nov 28* |
+| NFR-01 | P95 latency 3 s and 6 s | Partially | 3.423 s and 6.447 s from the laptop | Target missed; never measured in place | Measure on Azure; if still missed, run A2's model call and A3's search at the same time *Measured where it runs the same evening: 2.573 s and 2.875 s to the checked answer, both targets met (F100)* |
+| Task 56 | Deployment | Not done | Nothing is deployed | The script is untested against Azure | Deploy; treat the first run as a test; then run Trivy and OWASP ZAP *Deployed the same evening: the first run was refused the registry's own build, and `--build local` got it there (F100). Trivy and OWASP ZAP have not run* |
 | FR-24 | Resume after sign-off | Not implemented | The run ends at the ticket | A decided ticket does not continue the conversation | Say so in the demo; build it on LangGraph's interrupt if it is wanted |
 | FR-33 | Datasets at every gate | Partially | Three kinds of set built | Four planned suites not built; no second reviewer | Sign the golden and attack sets (A2, A6); read a sample in the Langfuse queue (A13) |
 | NFR-10 | Green in CI | Cannot determine | Green locally | No pipeline result on record | Record one GitLab pipeline run in the review log |
@@ -308,7 +308,7 @@ These scores are the reviewer's judgement, not measurements. Each rests on the s
 
 **Critical: before anyone is given the address**
 
-1. Finish the Auth0 roles and the Action, and log in once through the web client (A9).
+1. Finish the Auth0 roles and the Action, and log in once through the web client (A9). *Done on Nov 27; closed on Nov 28.*
 2. Rotate the Astra DB token (K2).
 
 **High priority: with the deployment**
@@ -358,15 +358,15 @@ These scores are the reviewer's judgement, not measurements. Each rests on the s
 
 | Risk | Why it matters |
 | --- | --- |
-| The site deploys and nobody can log in | The Auth0 tenant issues no role yet |
+| The site deploys and nobody can log in | The Auth0 tenant issues no role yet *This was the state for some hours on the evening of Nov 27, after the login was moved to Auth0 (F102); a login got in the same evening once the owner had entered the address, the roles and the Action* |
 | A leaked key is deployed | The Astra DB token was shown in a log |
 | One caller runs up cost or crowds out others | There is no rate limit. *Since Nov 27 there is one, in the one-container image (F94)* |
-| Answers are slower than measured | The database is an ocean away from the application |
-| The first Azure run fails part-way | The script has never run against Azure; `--delete` removes what it made |
+| Answers are slower than measured | The database is an ocean away from the application *The deployed app has its database in the next region since Nov 27, and latency was measured there (F100)* |
+| The first Azure run fails part-way | The script has never run against Azure; `--delete` removes what it made *It ran on Nov 27: the registry's own build was refused, and `--build local` got it there (F100)* |
 
 **Recommended next actions, in order**
 
-1. Auth0 roles and Action, then one login (A9). Rotate the Astra DB token (K2).
+1. Auth0 roles and Action, then one login (A9). *Done on Nov 27; closed on Nov 28.* Rotate the Astra DB token (K2).
 2. `az login`, deploy, add the address at Auth0, log in on the deployed site.
 3. Measure latency there; run Trivy and OWASP ZAP; add the rate limit (*added on Nov 27, F94*).
 4. Settle the answer for gRPC, WebSocket and the other absent deliverables before the review.

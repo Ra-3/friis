@@ -172,7 +172,52 @@ Context precision is a lower bound: a helpful chunk that is not labelled counts 
 | No reranker: the grade is the two searches' agreement | By design for now |
 | Each search is a network round trip to Astra DB from wherever the API runs | Measure latency again once deployed (D9) |
 
-## 9. Code map
+## 9. Libraries, tools and the pipeline's depth
+
+FRIIS's RAG pipeline is plain Python over a few small libraries. No LangChain or LlamaIndex class is in it: each stage is one function a reviewer can read, and each is a step in the trace.
+
+| Stage | Library or service | Code |
+| --- | --- | --- |
+| Read a PDF's text and tables | `pdfplumber` | `ingest.py` (`parse_corpus`) |
+| Read a sign drawn in a font of signs ("≤", "→") | FRIIS's own table | `ingest.read_signs` |
+| Split into clauses and table rows, each with its section and page | FRIIS's own chunker | `ingest.py` (`Chunk`) |
+| Name the corpus by the PDFs' content | `hashlib` (SHA-256) | `ingest.corpus_version` |
+| Store the chunks' text, the citations and the keyword index | PostgreSQL through `psycopg` 3 and `psycopg_pool` | `ingestion.py` (`write_chunks`) |
+| Embed, 50 texts a request | `text-embedding-3-small`, 1536 dimensions, on Azure OpenAI, called with `httpx` | `embeddings.py` (`OpenAIEmbedder`) |
+| Store and search the vectors | Astra DB through `astrapy`; `numpy` cosine search in memory for tests | `vector_store.py` |
+| Keyword search | PostgreSQL full-text search (`plainto_tsquery`, `ts_rank_cd`) | `search.py` (`keyword`) |
+| Fuse the two rankings | Reciprocal rank fusion, k = 60, FRIIS's own | `ranking.fuse` |
+| Keep the best chunk of each section, then grade the result | FRIIS's own | `ranking.best_per_section`, `grade_retrieval` |
+| One corrective rewrite of a weak search | GPT-5 Mini, prompt `a3_query_rewriter` | the graph's `retrieve` step |
+
+**Ingestion is eight stages deep, retrieval nine.** A run from the Admin screen reports each ingestion stage by name.
+
+```mermaid
+flowchart TB
+    subgraph ING["Ingestion: python -m friis.retrieval ingest, or Admin"]
+        direction TB
+        I1["1 Read 7 PDFs (pdfplumber)"] --> I2["2 Read signs"] --> I3["3 Sections and tables"]
+        I3 --> I4["4 Chunks: clauses and table rows"] --> I5["5 Corpus version (SHA-256)"]
+        I5 --> I6["6 Chunks and audit row, one transaction (PostgreSQL)"]
+        I6 --> I7["7 Embed, 50 a request (Azure OpenAI)"] --> I8["8 Vectors, 50 a batch (Astra DB)"]
+    end
+    subgraph RET["Retrieval: A3, on every document question"]
+        direction TB
+        R1["1 Understand the query (glossary, portfolio names)"] --> R2["2 Embed the question"]
+        R2 --> R3["3 Vector search, 20 candidates (Astra DB)"]
+        R1 --> R4["4 Keyword search, 20 candidates (PostgreSQL)"]
+        R3 --> R5["5 Reciprocal rank fusion"]
+        R4 --> R5
+        R5 --> R6["6 Best chunk of each section"] --> R7["7 Grade: strong or weak"]
+        R7 -->|weak, once| R8["8 Rewrite by GPT-5 Mini, search again"]
+        R7 --> R9["9 Evidence guardrail, then cited clauses to A1"]
+        R8 --> R9
+    end
+    I8 -.->|374 vectors| R3
+    I6 -.->|374 chunks| R4
+```
+
+## 10. Code map
 
 | File | Holds |
 | --- | --- |

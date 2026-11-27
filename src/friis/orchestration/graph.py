@@ -51,6 +51,7 @@ import json
 import logging
 import operator
 import re
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
@@ -80,6 +81,7 @@ from friis.observability.metrics import Metrics
 from friis.observability.tracing import (
     Span,
     Tracer,
+    child_span,
     trace_content,
     trace_labels,
     trace_scores,
@@ -132,7 +134,7 @@ from friis.schemas import (
     SummarySentence,
 )
 from friis.tools import TOOLS
-from friis.tools.guarded import call_tool
+from friis.tools.guarded import MAX_ATTEMPTS, call_tool
 from friis.tools.sql_query import (
     TEMPLATES,
     SqlResult,
@@ -244,6 +246,8 @@ class GraphState(TypedDict, total=False):
     limit: OwnPortfolios | None
     own: dict[int, str] | None
     summary_by: float  # the event loop's time by which a summary must be done
+    started: float  # time.perf_counter() when the run began
+    answer_ms: float  # when the checked answer went out, from `started` (SLO 4)
     decision: RouteDecision
     model_route: Route | None  # GPT-5 Mini's own label; None when it was not asked or failed
     proposed: list[str] | None  # the specialists GPT-5 Mini proposed, as it named them
@@ -639,7 +643,7 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
         is asked once. So is a call whose answer the run does not depend on
         (`retry=False`)."""
         once = deps.llm.model == OFFLINE or not retry
-        attempts = 1 if once else 1 + deps.budgets.graph.step_retries_on_error
+        attempts = 1 if once else min(MAX_ATTEMPTS, 1 + deps.budgets.graph.step_retries_on_error)
         # The effort the asker set for this side of the run (QueryRequest.reasoning);
         # minimal unless raised. More effort gets more seconds, as it gets more tokens.
         effort = effort_of(usage, agent)
@@ -1324,9 +1328,21 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
                 # ("a $20 million investment"). It still may not invent one.
                 + [state["question"]]
             )
-            bad = ungrounded_numbers(written.answer, sources)
-            # FRIIS advises and a person decides: no approval, go-ahead or buy/sell advice.
-            forbidden = unauthorised_wording(written.answer)
+            # The output guardrail, a step of its own in a trace: a number no source
+            # holds, and wording FRIIS may never use (it advises and a person decides:
+            # no approval, go-ahead or buy/sell advice).
+            with child_span(
+                "guardrail.output", observation_type="guardrail", detail="answer"
+            ) as out:
+                bad = ungrounded_numbers(written.answer, sources)
+                forbidden = unauthorised_wording(written.answer)
+                out.content["input"] = {"answer": written.answer}
+                out.content["output"] = {"ungrounded_numbers": bad, "forbidden_wording": forbidden}
+                out.attributes |= {
+                    "ungrounded_numbers": len(bad),
+                    "forbidden_wording": len(forbidden),
+                    "blocked": bool(bad or forbidden),
+                }
             allowed = {r.citation for r in evidence} | set(findings.citations)
             allowed |= {s for c in conflicts for s in c["sources"]}
             if state.get("refusal"):
@@ -1449,6 +1465,8 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
                     * MORE_TIME[effort_of(state["usage"], STEP_AGENT["summarise"])],
                     "events": [{"type": "released", "response": _response(state, [], None)}],
                 }
+                if state.get("started") is not None:
+                    released["answer_ms"] = (time.perf_counter() - state["started"]) * 1000
             return released
         with step("escalate", assigned_to=hits[0].goes_to) as escalate_span:
             escalate_span.content["input"] = {
@@ -1601,7 +1619,13 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
             if summary is None:
                 problems, fixable = ["the writer returned no summary"], False
             else:
-                problems = summary_problems(summary, written, state["question"])
+                with child_span(
+                    "guardrail.output", observation_type="guardrail", detail="summary"
+                ) as out:
+                    problems = summary_problems(summary, written, state["question"])
+                    out.content["input"] = summary.model_dump()
+                    out.content["output"] = {"problems": problems}
+                    out.attributes |= {"problems": len(problems), "blocked": bool(problems)}
             ask_model = deps.budgets.graph.summary_critic == "model"
             if summary is not None and not problems and ask_model:
                 checked_by = "model"
@@ -1705,6 +1729,25 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
             summary=summary,
         )
 
+    def _slo_scores(state: GraphState, route: Route) -> dict[str, float]:
+        """The two SLOs one question can be held to, on its own trace: the time to the
+        checked answer against its route's target (SLO 4), and what it cost against the
+        cap of a question (SLO 17). The other SLOs are rates over a set of questions."""
+        started = state.get("started")
+        if started is None:
+            return {}
+        answer_ms = state.get("answer_ms") or (time.perf_counter() - started) * 1000
+        limits = deps.budgets.graph.timeout_s
+        target_s = limits.multi_agent if route == Route.MULTI_AGENT else limits.single_route
+        usage = state["usage"]
+        cost = usage.cost_usd + usage.embedding_cost_usd
+        return {
+            "slo.answer_ms": round(answer_ms, 1),
+            "slo.latency_met": float(answer_ms <= target_s * 1000),
+            "slo.cost_usd": round(cost, 6),
+            "slo.cost_met": float(cost <= deps.budgets.graph.max_cost_usd),
+        }
+
     async def respond(state: GraphState) -> dict[str, Any]:
         hits, summary = state.get("hits", []), state.get("summary")
         response = _response(state, hits, state.get("ticket_id"), summary)
@@ -1718,7 +1761,7 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
         }
         if state.get("summary_attempt"):  # a summary was tried: 1 kept, 0 dropped
             scores["summarised"] = float(summary is not None)
-        trace_scores(**scores)
+        trace_scores(**scores, **_slo_scores(state, response.route))
         return {"response": response, "trace": ["respond"]}
 
     def after_guard(state: GraphState) -> str:
@@ -1812,6 +1855,7 @@ def initial_state(
         thread_id=thread_id,
         usage=usage,
         deadline=deadline,
+        started=time.perf_counter(),
         limit=limit,
         also=list(also),
         gaps={},

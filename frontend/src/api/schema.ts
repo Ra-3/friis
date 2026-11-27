@@ -389,7 +389,7 @@ export interface paths {
         };
         /**
          * The dashboard's numbers: requests, latency, cost, tools, escalations
-         * @description Counters since this process started (the numbers `GET /metrics` exposes, as JSON), the last minute's SLO window, and the latency and cost of the recent questions against their targets (3 s on a single route, 6 s multi-agent, $0.02 a question). `langfuse_url` is the project's traces in Langfuse, when connected.
+         * @description Counters since this process started (the numbers `GET /metrics` exposes, as JSON), the last minute's SLO window, and the latency and cost of the recent questions against their targets (3 s on a single route, 6 s multi-agent, $0.02 a question). Latency is the time to the checked answer, which SLO 4 measures: the stream sends it before the summary is written; `complete_p95_ms` is the whole response. `langfuse_url` is the project's traces in Langfuse, when connected.
          */
         get: operations["getOperationsSummary"];
         put?: never;
@@ -1118,10 +1118,21 @@ export interface components {
         Latency: {
             /** Questions */
             questions: number;
-            /** P50 Ms */
+            /**
+             * P50 Ms
+             * @description To the checked answer (SLO 4)
+             */
             p50_ms: number | null;
-            /** P95 Ms */
+            /**
+             * P95 Ms
+             * @description To the checked answer (SLO 4)
+             */
             p95_ms: number | null;
+            /**
+             * Complete P95 Ms
+             * @description To the complete response, the summary included
+             */
+            complete_p95_ms?: number | null;
             /** Target Ms */
             target_ms: number;
         };
@@ -1604,6 +1615,11 @@ export interface components {
             /** Duration Ms */
             duration_ms: number;
             /**
+             * Answer Ms
+             * @description For a question, the time to the checked answer, which SLO 4 measures: the stream sends it before the summary is written. The whole request when no summary was written; null for a request that is not a question
+             */
+            answer_ms?: number | null;
+            /**
              * Name
              * @description What the trace is filed as, e.g. `question`
              */
@@ -1660,6 +1676,11 @@ export interface components {
             status: number | null;
             /** Duration Ms */
             duration_ms: number;
+            /**
+             * Answer Ms
+             * @description For a question, the time to the checked answer, which SLO 4 measures: the stream sends it before the summary is written. The whole request when no summary was written; null for a request that is not a question
+             */
+            answer_ms?: number | null;
             /**
              * Name
              * @description What the trace is filed as, e.g. `question`

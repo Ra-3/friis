@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from friis.settings import get_settings
 from friis.tools import TOOLS
+from friis.tools.guarded import MAX_ATTEMPTS
 
 
 class Timeouts(BaseModel):
@@ -27,8 +28,8 @@ class GraphBudget(BaseModel):
     recursion_limit: int = Field(ge=1)
     max_llm_calls: int = Field(ge=0)
     max_cost_usd: float = Field(gt=0)
-    reflection_retries: int = Field(ge=0)
-    step_retries_on_error: int = Field(ge=0)
+    reflection_retries: int = Field(ge=0, le=MAX_ATTEMPTS - 1)
+    step_retries_on_error: int = Field(ge=0, le=MAX_ATTEMPTS - 1)
     # Whether A2 asks the model every time, or only when the routing rule and the
     # keyword classifier do not already agree on the route (Task 29).
     classify_with_model: Literal["always", "when_rules_do_not_settle"] = "always"

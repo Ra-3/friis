@@ -346,3 +346,39 @@ async def test_a_load_smoke_run_has_no_errors_and_meets_the_latency_slo(live_ser
     assert not any(report.errors.values()), dict(report.errors)
     assert report.percentile("askQuestion", 95) < 3000  # SLO 4, single route
     assert after - before == len(report.latencies_ms["askQuestion"])  # server and client agree
+
+
+@pytest.mark.anyio
+async def test_a_load_run_that_was_told_to_wait_is_not_a_measurement():
+    """Behind the one-container image's rate limit a load test from one machine is told
+    to wait (429). Those answers come back at once: counted as latencies they would
+    make the service look fast. They are errors of the run, and are not timed."""
+    load = load_test_module()
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429 if request.url.path.endswith("/queries") else 200, json={})
+
+    async with httpx.AsyncClient(
+        base_url="http://friis.test", transport=httpx.MockTransport(answer)
+    ) as client:
+        report = await load.run(client, users=2, seconds=0.2)
+    assert report.latencies_ms["askQuestion"] == []
+    assert report.errors["askQuestion"] and set(report.errors["askQuestion"]) == {"429"}
+    assert not report.errors["computeRiskTier"] and report.latencies_ms["computeRiskTier"]
+
+
+def test_a_load_run_logs_in_where_login_is_on(monkeypatch):
+    """A deployment refuses the development header: `--login` gets a token from FRIIS's
+    own login, with the password from the environment, and every call carries it."""
+    load = load_test_module()
+    asked: list[dict[str, Any]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(json.loads(request.content))
+        return httpx.Response(200, json={"access_token": "t-1", "expires_in": 900, "role": "cio"})
+
+    monkeypatch.setenv("FRIIS_CHECK_PASSWORD", "from-the-environment")
+    headers = load.bearer("http://friis.test", "check@friis.test", httpx.MockTransport(answer))
+    assert headers == {"Authorization": "Bearer t-1"}
+    assert asked == [{"email": "check@friis.test", "password": "from-the-environment"}]
+    assert load.bearer("http://friis.test", None) == {}  # header mode: nothing to send

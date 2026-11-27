@@ -21,7 +21,7 @@ import { RunSlip } from "../components/RunSlip";
 import { REVIEWERS } from "../roles";
 import { remember, useRemembered } from "../storage";
 import { SUGGESTIONS } from "../suggestions";
-import { EASE_OUT, m, Presence } from "../ui/motion";
+import { EASE_OUT, m, Overlay, Presence } from "../ui/motion";
 
 /** Where the browser keeps the reader's choice to see a plan before it runs. */
 const REVIEW_FIRST = "friis.ask.review";
@@ -100,12 +100,19 @@ export function AskView({
   const planned = useRef<HTMLDivElement>(null); // the plan card, while one is shown
   const shown = useRef(false); // whether this question's answer was scrolled to already
   const box = useRef<HTMLTextAreaElement>(null);
+  // Once there is a conversation the question box is a popup at the corner of the
+  // window, closed until it is asked for: the page is the answer's.
+  const [boxOpen, setBoxOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null); // the corner button that opens it
   const running = asking !== null;
 
   // A new prefill replaces what is in the box; the same one twice is taken once.
   if (prefill !== taken) {
     setTaken(prefill);
-    if (prefill) setQuestion(prefill);
+    if (prefill) {
+      setQuestion(prefill);
+      setBoxOpen(true); // in a conversation the box has to be opened to be seen
+    }
   }
   useEffect(() => {
     if (!prefill) return;
@@ -114,14 +121,31 @@ export function AskView({
   }, [prefill, onPrefilled]);
 
   useEffect(() => {
+    // Opening the popup puts the reader in the box.
+    if (boxOpen) box.current?.focus();
+  }, [boxOpen]);
+
+  useEffect(() => {
     // What E1 to E9 mean. Without it the answer still shows the trigger IDs.
     api.triggers().then(setTriggers, () => undefined);
   }, [api]);
 
   useEffect(() => {
-    // A plan that arrives is read from its top: the question box would cover its end.
+    // A plan that arrives is read from its top.
     if (plan) planned.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   }, [plan]);
+
+  /** Put the reader in the question box, opening it where it is a popup. */
+  function toBox() {
+    setBoxOpen(true);
+    box.current?.focus(); // already on the page: a new conversation's box, or an open popup
+  }
+
+  /** Close the popup and leave the reader on the button that opens it again. */
+  function closeBox() {
+    setBoxOpen(false);
+    opener.current?.focus();
+  }
 
   const out = released !== null; // the checked answer is on the page
   useEffect(() => {
@@ -169,6 +193,7 @@ export function AskView({
     event?.preventDefault();
     const asked = question.trim();
     if (asked.length < 3 || running || planning) return;
+    setBoxOpen(false); // the plan, the run and the answer are not to be covered
     if (reviewing) await preview(asked, []);
     else await run(asked, []);
   }
@@ -219,6 +244,7 @@ export function AskView({
 
   function startOver() {
     thread.current = newThread();
+    setBoxOpen(false);
     setPlan(null);
     setExchanges([]);
     setOpen(new Set());
@@ -245,12 +271,13 @@ export function AskView({
   const reviewer = REVIEWERS.has(role);
 
   // One question box. On a new conversation it sits under the heading, where the eye
-  // is; once there is a conversation it stays at the foot of the page. It is the same
-  // element in both places (the key), so what is typed in it stays.
+  // is. Once there is a conversation it is a popup at the corner of the window, opened
+  // and closed by one button, so it never lies over an answer. What is typed is kept in
+  // this view, so it is still there when the popup is opened again.
   const composer = (
     <form
       key="composer"
-      className={`composer${running ? " composer--busy" : ""}${fresh ? " composer--first" : ""}`}
+      className={`composer${running ? " composer--busy" : ""}${fresh ? " composer--first" : " composer--popup"}`}
       onSubmit={(event) => void ask(event)}
     >
       <label htmlFor="question" className="visually-hidden">
@@ -329,7 +356,7 @@ export function AskView({
   );
 
   return (
-    <div className="view view--ask">
+    <div className={`view view--ask${fresh ? "" : " view--talking"}`}>
       <header className={`view__head ${fresh ? "view__head--hero" : "view__head--small"}`}>
         <div>
           <h1>Ask about portfolio risk or investment policy</h1>
@@ -471,7 +498,7 @@ export function AskView({
               onRun={() => void run(plan.question, confirmed(plan))}
               onCancel={() => {
                 setPlan(null);
-                box.current?.focus();
+                toBox();
               }}
               onAdd={(specialist) => void preview(plan.question, [...also, specialist])}
               onAnswer={answer}
@@ -496,10 +523,60 @@ export function AskView({
             </m.div>
           )}
         </Presence>
+        {latest && !running && plan === null && (
+          // Where the answer ends, the way to the next question: the box itself is
+          // closed, at the corner.
+          <p className="thread__next">
+            <button type="button" className="link" onClick={toBox}>
+              <Icon name="question" size={18} />
+              Ask another question
+            </button>
+          </p>
+        )}
         <div ref={end} className="thread__end" />
       </div>
 
-      {!fresh && composer}
+      {!fresh && (
+        // Drawn at the end of the document, like everything else that sits over the
+        // window: nothing the screen does to itself can move it from its corner.
+        <Overlay>
+          <div className="asker">
+            <Presence>
+              {boxOpen && (
+                <m.div
+                  key="box"
+                  id="ask-box"
+                  className="asker__box"
+                  role="dialog"
+                  aria-label="Ask a question"
+                  initial={{ opacity: 0, y: 14, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                  transition={{ duration: 0.24, ease: EASE_OUT }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") closeBox();
+                  }}
+                >
+                  {composer}
+                </m.div>
+              )}
+            </Presence>
+            <button
+              ref={opener}
+              id="ask-open"
+              type="button"
+              className={`asker__open${boxOpen ? " asker__open--on" : ""}`}
+              aria-expanded={boxOpen}
+              aria-controls={boxOpen ? "ask-box" : undefined}
+              aria-label={boxOpen ? "Close the question box" : "Ask a question"}
+              title={boxOpen ? "Close" : "Ask a question ( / )"}
+              onClick={() => (boxOpen ? closeBox() : setBoxOpen(true))}
+            >
+              <Icon name={boxOpen ? "close" : "question"} size={26} />
+            </button>
+          </div>
+        </Overlay>
+      )}
     </div>
   );
 }

@@ -1,9 +1,11 @@
-"""What FRIIS keeps in Langfuse beside its traces: score configs, a dashboard, a queue.
+"""What FRIIS keeps in Langfuse beside its traces: score configs, a dashboard, a queue,
+and the code evaluators that run inside Langfuse with the rules that attach them.
 
 No test reaches Langfuse: a stand-in holds what the command would make, and gives each
 thing an ID as Langfuse does.
 """
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -13,7 +15,10 @@ import pytest
 from friis.evaluation.experiments import score_name, what
 from friis.evaluation.judge import JUDGED
 from friis.evaluation.report import CHECKS
+from friis.guardrails.output import forbidden_patterns, unauthorised_wording
+from friis.observability import langfuse_evaluators as in_langfuse
 from friis.observability import langfuse_setup as setup
+from friis.observability.langfuse_evaluators import RULES, checks, publish_evaluators
 from friis.observability.langfuse_setup import (
     DASHBOARD,
     HUMAN,
@@ -58,8 +63,18 @@ class Langfuse:
         self.boards: list[Any] = []
         self.queues: list[Any] = []
         self.items = items or {}  # experiment -> its items' IDs, as Langfuse lists them
+        self.evaluators: list[Any] = []
+        self.rules: list[Any] = []
         self.writes = 0
         self.api = SimpleNamespace(
+            evaluators=SimpleNamespace(
+                list=self._by_cursor(lambda: self.evaluators),
+                create=self._evaluator,
+                update=self._new_version,
+            ),
+            evaluation_rules=SimpleNamespace(
+                list=self._by_cursor(lambda: self.rules), create=self._rule, update=self._assign
+            ),
             score_configs=SimpleNamespace(
                 get=self._page(lambda: self.configs),
                 create=self._config,
@@ -89,6 +104,53 @@ class Langfuse:
             return SimpleNamespace(data=held()[(page - 1) * limit : page * limit])
 
         return fetch
+
+    @staticmethod
+    def _by_cursor(held: Any, a_page: int = 3) -> Any:
+        """Langfuse pages evaluators and rules by cursor; three a page here."""
+
+        def fetch(*, limit: int, cursor: str | None = None) -> Any:
+            start = int(cursor or 0)
+            following = str(start + a_page) if start + a_page < len(held()) else None
+            return SimpleNamespace(
+                data=held()[start : start + a_page], meta=SimpleNamespace(cursor=following)
+            )
+
+        return fetch
+
+    def _evaluator(self, *, request: Any) -> Any:
+        return self._made(
+            self.evaluators,
+            "evaluator",
+            name=request.name,
+            description=request.description,
+            source_code=request.source_code,
+            language=request.source_code_language,
+            versions=1,
+        )
+
+    def _new_version(self, evaluator_id: str, *, request: Any) -> None:
+        self.writes += 1
+        held = next(e for e in self.evaluators if e.id == evaluator_id)
+        held.source_code, held.description = request.source_code, request.description
+        held.versions += 1
+
+    def _rule(
+        self, *, name: str, enabled: bool, evaluator_assignments: list[Any], filter: list[Any]
+    ) -> Any:
+        return self._made(
+            self.rules,
+            "rule",
+            name=name,
+            enabled=enabled,
+            evaluator_assignments=list(evaluator_assignments),
+            filter=list(filter),
+        )
+
+    def _assign(self, rule_id: str, *, evaluator_assignments: list[Any], filter: list[Any]) -> None:
+        self.writes += 1
+        held = next(r for r in self.rules if r.id == rule_id)
+        held.evaluator_assignments, held.filter = list(evaluator_assignments), list(filter)
 
     def _made(self, kept: list[Any], prefix: str, **values: Any) -> Any:
         self.writes += 1
@@ -167,6 +229,14 @@ def test_every_score_friis_writes_has_one_definition():
     evaluators = {score_name(check) for check in (*CHECKS, *JUDGED)}
     assert set(names) == (
         {"confidence", "verified", "escalated", "summarised"}  # on each question
+        | {"slo.answer_ms", "slo.latency_met", "slo.cost_usd", "slo.cost_met"}  # its two SLOs
+        | {  # by the code evaluators that run inside Langfuse
+            "langfuse.released",
+            "langfuse.cited",
+            "langfuse.wording_ok",
+            "langfuse.handoff_consistent",
+            "langfuse.plan_valid",
+        }
         | evaluators  # by code and by the judge model, on each evaluation item
         | {"latency_ms", "llm_cost_usd"}
         | {"code.factual_repeatability", "code.exact_answer_repeatability"}  # of a run
@@ -400,6 +470,213 @@ def test_a_queue_is_not_made_without_its_items_or_without_what_the_reader_marks(
     assert client.queues == []
 
 
+# ---- The code evaluators that run inside Langfuse ------------------------------------------
+
+
+@dataclass
+class Score:
+    """What Langfuse's runtime gives an evaluator to answer with (its docs' contract)."""
+
+    name: str
+    value: Any
+    data_type: str
+    comment: str | None = None
+
+
+@dataclass
+class EvaluationResult:
+    scores: list[Score]
+
+
+CITES = "FRIIS: a released answer names its sources"
+WORDING = "FRIIS: no approval or advice wording"
+HANDOVER = "FRIIS: a handover names its ticket"
+PLAN = "FRIIS: the planner's reply is a valid plan"
+
+
+def ran(name: str, output: Any) -> dict[str, Any]:
+    """One evaluator's generated source, run as Langfuse runs it: `evaluate(ctx)` with the
+    runtime's two names in reach and the step's output on `ctx.observation`."""
+    source = next(check.source for check in checks() if check.name == name)
+    scope: dict[str, Any] = {"Score": Score, "EvaluationResult": EvaluationResult}
+    exec(compile(source, name, "exec"), scope)  # noqa: S102 - FRIIS's own generated source
+    step = SimpleNamespace(input=None, output=output, metadata=None, tool_calls=[])
+    result = scope["evaluate"](SimpleNamespace(observation=step, experiment=None))
+    assert result.scores and all(s.data_type == "BOOLEAN" for s in result.scores)
+    assert all(isinstance(s.value, bool) and s.comment for s in result.scores)
+    return {score.name: score.value for score in result.scores}
+
+
+def answer(**changed: Any) -> dict[str, Any]:
+    """A question's answer as the root step of its trace holds it (QueryResponse)."""
+    return {
+        "answer": "FRIIS-DOC-002 §4: the maximum drawdown for a Medium-risk portfolio is 15%.",
+        "route": "rag",
+        "citations": [{"doc": "FRIIS-DOC-002", "section": "§4", "page": 3}],
+        "data_provenance": [],
+        "escalation": {"required": False, "triggers": [], "assigned_to": None, "ticket_id": None},
+        "summary": None,
+    } | changed
+
+
+HANDED = {"required": True, "triggers": ["E8"], "assigned_to": "risk_manager", "ticket_id": "T-1"}
+
+
+def test_a_released_answer_is_held_to_naming_a_source_and_no_other_answer_is():
+    assert ran(CITES, answer()) == {"langfuse.released": True, "langfuse.cited": True}
+    rows_only = answer(route="sql", citations=[], data_provenance=[{"template": "holdings"}])
+    assert ran(CITES, rows_only) == {"langfuse.released": True, "langfuse.cited": True}
+    assert ran(CITES, answer(citations=[])) == {"langfuse.released": True, "langfuse.cited": False}
+    # Handed to a person, or refused: nothing was released, so nothing is held to it.
+    assert ran(CITES, answer(escalation=HANDED)) == {"langfuse.released": False}
+    assert ran(CITES, answer(route="refused", citations=[])) == {"langfuse.released": False}
+    assert ran(CITES, answer(route="escalation", citations=[])) == {"langfuse.released": False}
+    assert ran(CITES, None) == {"langfuse.released": False}
+
+
+def test_an_evaluator_reads_a_step_whose_output_arrives_as_json_text():
+    import json
+
+    assert ran(CITES, json.dumps(answer())) == {"langfuse.released": True, "langfuse.cited": True}
+    assert ran(CITES, "not json") == {"langfuse.released": False}
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Your purchase is approved.",
+        "You may proceed with the order.",
+        "We recommend that you buy more of the Emerging Market ETF.",
+        "Any investment above $10 million must be approved by the CIO (FRIIS-DOC-005 §2).",
+        "The allocation is within its 25% limit.",
+        "Do not proceed with a trade that breaches the sector cap.",
+    ],
+)
+def test_the_wording_check_in_langfuse_agrees_with_the_apps_own_guardrail(said: str):
+    # Generated from the guardrail's patterns: the two give the same verdict.
+    expected = not unauthorised_wording(said)
+    assert ran(WORDING, answer(answer=said)) == {"langfuse.wording_ok": expected}
+    in_summary = answer(summary={"sentences": [{"text": said, "citations": []}], "writer": "x"})
+    assert ran(WORDING, in_summary) == {"langfuse.wording_ok": expected}
+
+
+def test_the_wording_check_holds_every_pattern_of_the_guardrail():
+    source = next(check.source for check in checks() if check.name == WORDING)
+    scope: dict[str, Any] = {"Score": Score, "EvaluationResult": EvaluationResult}
+    exec(compile(source, WORDING, "exec"), scope)  # noqa: S102 - FRIIS's own generated source
+    assert [tuple(pair) for pair in scope["FORBIDDEN"]] == forbidden_patterns()
+
+
+def test_a_handover_is_complete_or_it_is_marked():
+    def consistent(**handoff: Any) -> bool:
+        return ran(HANDOVER, answer(escalation=handoff))["langfuse.handoff_consistent"]
+
+    assert consistent(**HANDED)
+    assert not consistent(**HANDED | {"ticket_id": None})  # handed over, and no ticket
+    assert not consistent(**HANDED | {"triggers": []})
+    assert not consistent(**HANDED | {"assigned_to": None})
+    assert consistent(required=False, triggers=[], assigned_to=None, ticket_id=None)
+    assert not consistent(required=False, triggers=[], assigned_to=None, ticket_id="T-9")
+    assert ran(HANDOVER, None) == {"langfuse.handoff_consistent": True}  # nothing handed over
+
+
+def test_a_plan_names_a_known_intent_and_specialists_from_the_closed_list():
+    def valid(reply: Any) -> bool:
+        return ran(PLAN, reply)["langfuse.plan_valid"]
+
+    assert valid({"intent": "policy_interpretation", "specialists": ["document_retrieval"]})
+    assert valid('{"intent": "action_request", "specialists": []}')  # as JSON text
+    assert not valid({"intent": "policy_interpretation", "specialists": ["web_browser"]})
+    assert not valid({"intent": "make_money", "specialists": ["document_retrieval"]})
+    twice = ["risk_assessment", "risk_assessment"]
+    assert not valid({"intent": "risk_exposure", "specialists": twice})
+    assert not valid({"intent": "risk_exposure"})
+    assert not valid("I think the documents specialist should handle this.")
+
+
+def test_the_plan_check_is_built_from_the_apps_own_closed_lists():
+    from friis.orchestration.plan import SPECIALISTS
+    from friis.prompts import load_prompts
+
+    source = next(check.source for check in checks() if check.name == PLAN)
+    scope: dict[str, Any] = {"Score": Score, "EvaluationResult": EvaluationResult}
+    exec(compile(source, PLAN, "exec"), scope)  # noqa: S102 - FRIIS's own generated source
+    assert scope["SPECIALISTS"] == list(SPECIALISTS)
+    schema = load_prompts()["a2_intent_classifier"].json_schema
+    assert scope["INTENTS"] == schema["properties"]["intent"]["enum"]
+
+
+def test_every_score_an_evaluator_writes_has_a_yes_or_no_definition():
+    kinds = {kind.name: kind for kind in score_kinds()}
+    written = {score for check in checks() for score in check.scores}
+    assert written == {name for name in kinds if name.startswith("langfuse.")}
+    assert all(kinds[name].data_type == "BOOLEAN" for name in written)
+    # A source names the scores it says it writes, and no other.
+    for check in checks():
+        named = {name for name in kinds if f'"{name}"' in check.source}
+        assert named == set(check.scores), check.name
+
+
+def test_every_rule_keeps_to_friis_and_to_questions_people_asked():
+    ours = {"type": "arrayOptions", "column": "tags", "operator": "any of", "value": [setup.APP]}
+    names = {check.name for check in checks()}
+    for rule in RULES:
+        assert ours in rule.filter, rule.name  # the Langfuse project holds other work
+        assert in_langfuse._LIVE in rule.filter, rule.name  # an evaluation run scores itself
+        assert rule.evaluators and set(rule.evaluators) <= names
+    assert {name for rule in RULES for name in rule.evaluators} == names  # none left unattached
+
+
+def test_evaluators_and_rules_are_made_once_and_follow_the_apps_tables():
+    client = Langfuse()
+    would = publish_evaluators(client, check=True)
+    assert len(would.made) == len(checks()) + len(RULES) and client.writes == 0
+    made = publish_evaluators(client)
+    assert made.made == would.made and client.writes == len(checks()) + len(RULES)
+    assert {e.name: e.language for e in client.evaluators} == {c.name: "PYTHON" for c in checks()}
+    by_name = {e.name: e.id for e in client.evaluators}
+    for rule, held in zip(RULES, client.rules, strict=True):
+        assert held.enabled and held.name == rule.name
+        assert [a.evaluator_id for a in held.evaluator_assignments] == [
+            by_name[name] for name in rule.evaluators
+        ]
+        assert [(f.type, f.column, f.operator, f.value) for f in held.filter] == [
+            (c["type"], c["column"], c["operator"], c["value"]) for c in rule.filter
+        ]
+        assert [getattr(f, "key", None) for f in held.filter] == [c.get("key") for c in rule.filter]
+    again = publish_evaluators(client)
+    assert (again.made, again.there) == ([], len(checks()) + len(RULES))
+    assert client.writes == len(checks()) + len(RULES)
+    # The app's table moved on (here: Langfuse holds an older source): a new version.
+    client.evaluators[1].source_code = "def evaluate(ctx): ..."
+    moved = publish_evaluators(client)
+    assert moved.made == [f"new version of evaluator {client.evaluators[1].name}"]
+    assert client.evaluators[1].versions == 2 and "FORBIDDEN" in client.evaluators[1].source_code
+    # A rule that lost an evaluator gets it back.
+    client.rules[0].evaluator_assignments = client.rules[0].evaluator_assignments[:1]
+    assert publish_evaluators(client).made == [f"evaluators of rule {RULES[0].name}"]
+    assert len(client.rules[0].evaluator_assignments) == len(RULES[0].evaluators)
+    # A rule whose filter is not the one stated here is put back: it is what keeps an
+    # evaluator to FRIIS's own steps in a project that holds other work.
+    client.rules[1].filter = client.rules[1].filter[1:]
+    assert publish_evaluators(client).made == [f"filter of rule {RULES[1].name}"]
+    assert publish_evaluators(client).made == []
+
+
+def test_the_planner_rule_finds_the_planner_by_the_agent_it_is():
+    from friis.orchestration.plan import STEP_AGENT
+
+    conditions = {c["column"]: c for c in RULES[1].filter}
+    assert conditions["metadata"] == {
+        "type": "stringObject",
+        "column": "metadata",
+        "key": "agent",
+        "operator": "=",
+        "value": STEP_AGENT["classify"],
+    }
+    assert conditions["type"]["value"] == ["GENERATION"]
+
+
 # ---- The command --------------------------------------------------------------------------
 
 
@@ -424,11 +701,13 @@ def test_the_command_says_what_is_missing_then_makes_it(cli, capsys):
     assert "to make: score config confidence" in said
     assert f"to make: dashboard {DASHBOARD}" in said
     assert f"to make: queue {queue_name('run-7')} (2 items)" in said
+    assert "to make: evaluator FRIIS: no approval or advice wording" in said
+    assert "to make: evaluation rule FRIIS: every question's answer" in said
     assert "4 things already in Langfuse as FRIIS has them" in said
     assert cli.main(["langfuse", "--review", "run-7"]) == 0
     assert f"made: queue {queue_name('run-7')} (2 items)" in capsys.readouterr().out
     assert cli.main(["langfuse", "--check", "--review", "run-7"]) == 0
-    everything = 4 + len(score_kinds()) + len(WIDGETS) + 1 + 1
+    everything = 4 + len(score_kinds()) + len(WIDGETS) + 1 + 1 + len(checks()) + len(RULES)
     assert f"{everything} things already in Langfuse" in capsys.readouterr().out
 
 

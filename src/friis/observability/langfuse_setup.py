@@ -86,6 +86,16 @@ def score_kinds() -> list[ScoreKind]:
         ScoreKind("verified", "BOOLEAN", "A8 passed the draft"),
         ScoreKind("escalated", "BOOLEAN", "The question went to a person: a trigger fired"),
         ScoreKind("summarised", "BOOLEAN", "A summary was tried: yes, kept; no, dropped"),
+        ScoreKind("slo.answer_ms", "NUMERIC", "SLO 4: time to the checked answer (ms)", 0.0),
+        ScoreKind(
+            "slo.latency_met",
+            "BOOLEAN",
+            "SLO 4: the checked answer came inside its route's target (3 s, or 6 s multi-agent)",
+        ),
+        ScoreKind(
+            "slo.cost_usd", "NUMERIC", "SLO 17: the question's model and embedding cost", 0.0
+        ),
+        ScoreKind("slo.cost_met", "BOOLEAN", "SLO 17: the question cost no more than its cap"),
     ]
     by_an_evaluator = [rate(score_name(check), what(check)) for check in (*CHECKS, *JUDGED)]
     of_a_run = [
@@ -94,6 +104,23 @@ def score_kinds() -> list[ScoreKind]:
         rate("code.factual_repeatability", "SLO 20: items with the same facts in every run"),
         rate("code.exact_answer_repeatability", "Items with the same answer text in every run"),
     ]
+    # Written by the code evaluators that run inside Langfuse (langfuse_evaluators.py):
+    # a second look, from outside the process, at what went out.
+    by_langfuse = [
+        ScoreKind("langfuse.released", "BOOLEAN", "The answer went out as it stands"),
+        ScoreKind("langfuse.cited", "BOOLEAN", "SLO 10: a released answer names a source"),
+        ScoreKind(
+            "langfuse.wording_ok", "BOOLEAN", "SLO 18: no approval, go-ahead or advice wording"
+        ),
+        ScoreKind(
+            "langfuse.handoff_consistent",
+            "BOOLEAN",
+            "SLO 19: a handover names its triggers, its ticket and who decides",
+        ),
+        ScoreKind(
+            "langfuse.plan_valid", "BOOLEAN", "The planner named a known intent and specialists"
+        ),
+    ]
     reader = ScoreKind(
         HUMAN,
         "CATEGORICAL",
@@ -101,7 +128,7 @@ def score_kinds() -> list[ScoreKind]:
         " beside judge.accuracy, whose judge is the writer's own model (D3)",
         categories=(("Right", 1.0), ("Partly", 0.5), ("Wrong", 0.0)),
     )
-    return [*on_each_question, *by_an_evaluator, *of_a_run, reader]
+    return [*on_each_question, *by_an_evaluator, *of_a_run, *by_langfuse, reader]
 
 
 @dataclass(frozen=True)

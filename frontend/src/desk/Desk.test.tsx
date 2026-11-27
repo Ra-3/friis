@@ -302,6 +302,21 @@ describe("The command palette and the keys", () => {
     expect(box).toHaveValue("go");
     expect(router.push).not.toHaveBeenCalled();
   });
+
+  it("opens the question box on / once a conversation has closed it", async () => {
+    const user = userEvent.setup();
+    await open();
+    await user.type(screen.getByLabelText("Your question"), "Is the fund within its limits?");
+    await user.click(screen.getByRole("button", { name: "Ask FRIIS" }));
+    await screen.findByText("With a person");
+    expect(screen.queryByLabelText("Your question")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("heading", { level: 1 })); // the reader is somewhere on the page
+
+    await user.keyboard("/");
+
+    expect(screen.getByLabelText("Your question")).toHaveFocus();
+    expect(screen.getByLabelText("Your question")).toHaveValue(""); // the key itself is not typed
+  });
 });
 
 describe("loadConfig", () => {

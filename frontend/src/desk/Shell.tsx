@@ -62,11 +62,12 @@ export function Shell({ children }: { children: ReactNode }) {
         return;
       }
       if (event.key === "/") {
+        // The question box; in a conversation it is closed, and its button opens it.
         const question = document.getElementById("question");
-        if (question) {
-          event.preventDefault();
-          question.focus();
-        }
+        const opener = document.getElementById("ask-open");
+        if (question ?? opener) event.preventDefault();
+        if (question) question.focus();
+        else opener?.click();
       }
     },
     [router],

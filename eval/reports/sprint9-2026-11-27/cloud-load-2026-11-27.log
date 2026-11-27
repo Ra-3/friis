@@ -1,0 +1,47 @@
+# scripts/load_test.py --login against the deployment, Nov 27, 2026, from the owner's laptop (about 0.25 s of each figure is the network to Virginia).
+# The model is asked on every question. An answer of 429 would be an error of the run: there was none.
+
+## half a CPU, 1 GiB: 8 users, 30 s
+operation             count  errors   p50 ms   p95 ms   p99 ms
+askQuestion             101       0   2198.9   2950.2   3424.1
+computeRiskTier          25       0    242.8    284.5    394.5
+findApprovalRoute        25       0    241.2    281.0    281.1
+listEscalations          12       0    602.3    778.4    778.4
+163 requests in 30.0 s (5/s)
+PASS (askQuestion P95 2950.190916999418 ms, SLO 3000.0 ms)
+
+## half a CPU, 1 GiB: 16 users, 30 s
+operation             count  errors   p50 ms   p95 ms   p99 ms
+askQuestion             177       0   2458.5   3629.4   5484.9
+computeRiskTier          49       0    257.2    363.8    817.4
+findApprovalRoute        39       0    256.6    392.3    492.7
+listEscalations          28       0    694.3   1240.3   1289.3
+293 requests in 30.0 s (10/s)
+FAIL (askQuestion P95 3629.441332999704 ms, SLO 3000.0 ms)
+
+## one CPU, 2 GiB: 8 users, 30 s
+operation             count  errors   p50 ms   p95 ms   p99 ms
+askQuestion             101       0   2161.7   2825.2   4486.6
+computeRiskTier          24       0    259.2    283.1    325.1
+findApprovalRoute        24       0    261.2    270.8    290.4
+listEscalations          12       0    617.9    737.3    737.3
+161 requests in 30.0 s (5/s)
+PASS (askQuestion P95 2825.17716700022 ms, SLO 3000.0 ms)
+
+## one CPU, 2 GiB: 16 users, 30 s
+operation             count  errors   p50 ms   p95 ms   p99 ms
+askQuestion             196       0   2195.1   3139.5   4578.4
+computeRiskTier          50       0    257.7    343.8    820.9
+findApprovalRoute        41       0    265.6    312.4    324.7
+listEscalations          28       0    659.6   1208.8   1259.1
+315 requests in 30.0 s (10/s)
+FAIL (askQuestion P95 3139.5036249996338 ms, SLO 3000.0 ms)
+
+## one CPU, 2 GiB: 32 users, 30 s
+operation             count  errors   p50 ms   p95 ms   p99 ms
+askQuestion             298       0   2926.8   3941.9   4215.8
+computeRiskTier          82       0    274.6    764.9    986.7
+findApprovalRoute        67       0    270.2    427.9    581.6
+listEscalations          50       0    671.3   1498.3   1643.4
+497 requests in 30.0 s (17/s)
+FAIL (askQuestion P95 3941.931958001078 ms, SLO 3000.0 ms)

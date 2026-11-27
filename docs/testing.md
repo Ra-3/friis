@@ -96,4 +96,4 @@ Every defect the suite has found is in the [review log](review-log.md), from F1 
 
 - **Load tests run on one machine**, so client, server and database share the CPU. They guard the SLO and regressions, not capacity. Load-test on a throwaway database, never on Neon `production`.
 - **Mutation testing covers the money and safety logic**, not the API plumbing, which fuzzing and the contract tests cover.
-- **The Docker image and the pipelines** are proven only when they run; nothing is deployed yet.
+- **The Docker image and the pipelines** are proven only when they run. The one-container image runs on Azure since Nov 27 and was checked there (`scripts/cloud_check.py`, 21 of 21, with FRIIS's own login); the GitHub pipelines have never run.

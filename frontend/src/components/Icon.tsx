@@ -11,6 +11,7 @@ const PATHS = {
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   external: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
   send: "M4 12l16-8-6 16-3-7-7-1z",
+  question: "M8.4 9a3.6 3.6 0 1 1 5.7 2.9c-1.2.9-2.1 1.7-2.1 3.3M12 18.9v.01",
   close: "M6 6l12 12M18 6L6 18",
   refresh: "M20 11a8 8 0 1 0 1 5M20 4v7h-7",
   plus: "M12 5v14M5 12h14",

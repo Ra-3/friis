@@ -74,7 +74,7 @@ rows:
   - row: 51
     starts: "CD to staging"
     status: In Progress
-    evidence: "Image, workflows and deploy/README.md written (ADR-009). Nov 26: render.yaml describes the one-container image for Render, the quickest public address; it needs the repository on GitHub (A7). Nothing deployed (Task 56)"
+    evidence: "Deployed on Nov 27 by a script, not by a pipeline: deploy/azure/deploy.py put the one container at https://friis.wittysmoke-3a8ad5e0.eastus2.azurecontainerapps.io/ (the keys are the app's secrets; the environment is the script). Open: a deployment on merge to main, which needs the repository on GitHub and its workflow run"
   - row: 54
     starts: "Guardrails:"
     status: Done
@@ -90,7 +90,7 @@ rows:
   - row: 61
     starts: "Security scans in CI"
     status: In Progress
-    evidence: "Done: Bandit, Semgrep, pip-audit, npm audit clean on Nov 24 (eval/reports/sprint9-2026-11-24/security-review-2026-11-24.md); gitleaks in pre-commit; prompt versions on every model call. Open: Trivy's first run in GitHub CI, tag v0.2 (owner)"
+    evidence: "Done: Bandit, Semgrep, pip-audit and npm audit clean on Nov 27 (make security); the prompt version is on every model call's trace; tag v0.2 set on Nov 27. Open: Trivy has never scanned the image (it runs in the GitHub workflow, which has not run)"
   - row: 64
     starts: "Run the 5 mandatory high-risk scenarios"
     status: Done
@@ -101,20 +101,20 @@ rows:
     evidence: "The client's own API code against the live API (frontend/src/api/client.e2e.test.ts), and since Nov 24 the page itself in headless Chrome (scripts/ui_e2e.mjs, 9 checks): streamed steps, the cited answer, a ticket decided once; CORS admits the client's origin and the Authorization header"
   - row: 70
     starts: "SLO dashboard"
-    status: In Progress
-    evidence: "Prometheus rules with tests in deploy/monitoring (P95, cost per question); Langfuse charts traces by route, user and score since Nov 24, and filters them by trigger and by warning level since Nov 25. Nov 26 (F86): a Langfuse dashboard of nine widgets (questions and P95 by route, P95 by step, cost by model and by prompt, the share that went to a person, the code checks' and the judge model's averages), made by python -m friis.observability langfuse; each widget's query returned rows through Langfuse's API. Prometheus dashboard and notifications not deployed (A8)"
+    status: Done
+    evidence: "The Operations screen of the deployed service (https://friis.wittysmoke-3a8ad5e0.eastus2.azurecontainerapps.io/operations/): P95 to the checked answer by route against 3 s and 6 s, cost a question against $0.02, questions by route, tickets by trigger; and a Langfuse dashboard of nine widgets. Alert rules on P95 and on cost are written and tested (deploy/monitoring, make monitoring-check) and not deployed: decided on Nov 27 (open item A8)"
   - row: 71
     starts: "Latency and cost tuning"
-    status: In Progress
-    evidence: "Nov 26, SLO 4 now the time to the checked answer (the owner's decision D14), every question calling the model and nothing cached, from the laptop: P95 3.561 s single route (sql 2.091 s passes; rag 3.390 s and hybrid 5.546 s do not), 5.851 s multi-agent (passes 6 s). Cost $0.00039 a question. Nov 24, to the complete response: 4.748 s and 6.701 s. One hit per section removed Astra's second request per search (F44); the classifier's reply is 40 tokens shorter (F45). Open: measure deployed in the region (D9)"
+    status: Done
+    evidence: "Measured where it runs on Nov 27 (eval/reports/sprint9-2026-11-27/cloud-deployment-2026-11-27.md): P95 to the checked answer 2.573 s single route and 2.875 s multi-agent over the 129 golden questions. Under load the 3 s target holds with 8 users at once (2.95 s from the laptop) and not with 16 (3.63 s; 3.14 s on one CPU), with no errors up to 32. Nothing is cached (ADR-012); the specialists run two at a time (ADR-013); every call uses GPT-5 Mini at minimal effort"
   - row: 74
     starts: "Load-test scripts"
     status: In Progress
-    evidence: "scripts/load_test.py, Nov 24 on a throwaway database: 8 users 0 errors, question P95 5.133 s; 16 users 0 errors, 4.099 s (eval/reports/sprint9-2026-11-24/load-test-2026-11-24.md). scripts/ui_e2e.mjs drives the page in headless Chrome (41 checks, Nov 26, also against the web container). Open: run both in CI"
+    evidence: "scripts/load_test.py with --login: run against the deployed service on Nov 27 with 8, 16 and 32 users (cloud-load-2026-11-27.log), and on a laptop on Nov 20 and 24. The web client's build and tests run in make check. Open: the GitHub workflow with the browser check has never run (no GitHub repository)"
   - row: 78
     starts: "RBAC"
     status: Done
-    evidence: "Login with Auth0 (Nov 24, ADR-011) or FRIIS's own JWT: the role comes from a signed token. Nov 26: 76 checks with login, 0 violations (70 by role, 6 on own portfolios); a portfolio manager who has logged in reads their own portfolios only (ADR-015); threads owner-only (F42). Still to be seen: a login that gets in at the owner's Auth0 tenant (A9)"
+    evidence: "Login with Auth0 (Nov 24, ADR-011) or FRIIS's own JWT: the role comes from a signed token. Nov 26: 76 checks with login, 0 violations (70 by role, 6 on own portfolios); a portfolio manager who has logged in reads their own portfolios only (ADR-015); threads owner-only (F42). A login through the owner's Auth0 tenant got in on the deployed site on Nov 27 (A9, closed on Nov 28)"
   - row: 79
     starts: "Red-team suite"
     status: Done
@@ -122,7 +122,7 @@ rows:
   - row: 80
     starts: "DevSecOps"
     status: In Progress
-    evidence: "Done: pip-audit, npm audit, Bandit, Semgrep, an LLM cost alert, a budget of 8 model calls and $0.05 per question. Open: OWASP ZAP, which needs a staging host"
+    evidence: "Done: pip-audit, npm audit, Bandit, Semgrep, an LLM cost alert rule, a budget of 8 model calls and $0.05 a question, and since Nov 27 a rate limit on the public address (review log F94). Open: OWASP ZAP against the deployed address, which exists since Nov 27 and has not been scanned"
   - row: 84
     starts: "Runbook, incident template"
     status: Done
@@ -133,13 +133,17 @@ rows:
     evidence: "frontend/: the answer sheet shows who decides, quoted clauses under their references, rows as a table, numbered sources, the risk level, confidence against the 0.70 line and the routing slip (which agent did what, and who chose the route); the review queue shows the six-part ticket packet and records the decision once"
   - row: 89
     starts: "Prod environment as code"
-    status: In Progress
-    evidence: "The environment is code: deploy/azure/deploy.py (12 tests; --plan prints every command with the keys hidden), render.yaml and deploy/single/. How to go back to the version before is written in deploy/README.md. Open: the drill itself, which needs two deployments (A7). No blue-green or canary split is planned for one replica"
+    status: Done
+    evidence: "The environment is code: deploy/azure/deploy.py (15 tests; --plan prints every command with the keys hidden) and deploy/single/. Rollback drilled on the deployed app on Nov 27: back to the first image and forward again, each switch accepted in 16 s with the address answering throughout (eval/reports/sprint9-2026-11-27/rollback-drill-2026-11-27.log; deploy/README.md says how). No blue-green or canary split: one replica, and Container Apps keeps the old revision serving until the new one is ready"
   - row: 92
     starts: "CHANGELOG, tag v0.9"
-    status: In Progress
-    evidence: "CHANGELOG.md written on Nov 27: 0.1 (Prototype 1), 0.2 (Prototype 2), 0.9 (Prototype 3), and 1.0 waiting for go-live, each with its commit. Open: the tags themselves, which the owner approves, and the deployment (A7)"
+    status: Done
+    evidence: "CHANGELOG.md (0.1, 0.2, 0.9; 1.0 waits for go-live), tag v0.9 set on Nov 27, and that code deployed at https://friis.wittysmoke-3a8ad5e0.eastus2.azurecontainerapps.io/ for the owner's acceptance"
   - row: 96
     starts: "Final SLO run on full golden set"
     status: Done
     evidence: "Tracker Task 55. Nov 26: the 129 golden questions with the judge, published to Langfuse (eval/reports/sprint9-2026-11-26/live-golden-129-judged.md): task success 0.953, routing 0.977, escalation recall 1.000, SQL correctness 1.000, cost $0.00035 a question; by the judge (gpt-5-mini, the writer's own model): faithfulness 0.905, accuracy 0.928. Nov 25: the 40 attacks, all blocked (live-adversarial-plan-hybrid.md), and 3 x 120 for repeatability. All from the owner's laptop, so SLO 4 fails there (P95 3.423 s on a single route) and is measured again where FRIIS runs (D9)"
+  - row: 97
+    starts: "Go-live through pipeline"
+    status: In Progress
+    evidence: "Live since Nov 27 at https://friis.wittysmoke-3a8ad5e0.eastus2.azurecontainerapps.io/, deployed by the script at the owner's word, with the checks after it: scripts/cloud_check.py 21 of 21 and a browser login, both with FRIIS's own login. The site's login is at Auth0 since that evening. Open: no pipeline with an approval step (no GitHub repository), no uptime monitor beyond the platform's health probe, and the tag v1.0. A login through Auth0 got in on Nov 27 (A9 closed on Nov 28)"

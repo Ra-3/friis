@@ -17,7 +17,7 @@ FRIIS (Finance Risk & Investment Intelligence System) answers portfolio-risk and
 | Safety | Triggers E1–E9 hand a case to a person with a ticket. Conflicting policies take the strictest rule, cite every source and escalate |
 | Limits | Every agent has caps on steps, model calls, tool calls and tokens. A question gets at most 8 model calls, $0.05 and 15 s |
 | Caching | None: every question calls the model, the embedding model and the vector store ([ADR-012](adr/ADR-012-model-on-every-question-nothing-cached.md)) |
-| Deployment | One image for every host, with no vendor named in an agent, a route or a tool ([ADR-009](adr/ADR-009-deployment-and-vendor-neutrality.md)). Nothing is deployed yet |
+| Deployment | One image for every host, with no vendor named in an agent, a route or a tool ([ADR-009](adr/ADR-009-deployment-and-vendor-neutrality.md)). Since Nov 27, 2026 the one-container image runs on Azure Container Apps, East US 2 ([deploy/README.md](../deploy/README.md), "As deployed on Nov 27") |
 
 ## 2. The system and what it talks to
 
@@ -200,6 +200,29 @@ What can still change an answer: the model naming a different plan where no rule
 | Observer | The tracer and its observers | Tracing without naming a vendor in a step |
 | Record–replay | Recorded model replies in the graph tests | The model path is tested with no network |
 
+### The RAG patterns, and where each is in the code
+
+| Pattern | In FRIIS | Code |
+| --- | --- | --- |
+| Naive RAG | Search, then answer from what was found: the path of a plain policy question | `retrieve`, then `draft` |
+| Hybrid RAG | Vector and keyword search fused, one clause for each section | `retrieval/search.py`, `ranking.fuse` |
+| Corrective RAG | The search is graded; a weak one is rewritten once and run again, then handed to a person | `ranking.grade_retrieval`, `rewrite_query` |
+| Agentic RAG | The plan decides whether to retrieve at all, and which specialists join | `orchestration/plan.py` |
+| Self-RAG (reflection) | A8 checks A1's draft and its summary against the sources; one rewrite, then dropped | `verify`, `critique`, `summary.py` |
+| Graph RAG | Policy limits and their conflicts are a rule graph read beside the clauses, not a knowledge graph of entities | `config/policy_limits.yaml`, `escalation/triggers.py` |
+
+```mermaid
+flowchart LR
+    Q([Question]) --> G{{"Input guardrail"}} --> A2["A2 plans (GPT-5 Mini)"] --> A1{"A1 supervisor"}
+    A1 -->|stage 1, together| A3["A3 documents"] & A4["A4 data"]
+    A3 & A4 --> A1
+    A1 -->|stage 2, together| A5["A5 risk"] & A6["A6 compliance"]
+    A5 & A6 --> A1
+    A1 --> D["A1 drafts the evidence"] --> V{{"A8 checks: output guardrail"}} --> T["A7 triggers E1 to E9"]
+    T -->|none fired| R([Answer released]) --> S["A1 summary, A8 critique"]
+    T -->|a trigger fired| K([Ticket for a person])
+```
+
 ## 10. Configuration, data files and startup
 
 | File | Holds |
@@ -252,7 +275,7 @@ Python 3.12, `uv`, Docker, GitLab CI and GitHub Actions. No RAG framework is use
 | A gRPC agent service, and a payment webhook ([ADR-005](adr/ADR-005-protocols-and-cloud.md)) | Not built; the webhook answers 501 |
 | A reranker after fusion | Not built: one hit per section replaced it (review log F44) |
 | An answer cache | Dropped by decision ([ADR-012](adr/ADR-012-model-on-every-question-nothing-cached.md)) |
-| Deployment | The image, the workflows and the guide are written ([deploy/README.md](../deploy/README.md)); nothing is deployed |
+| Deployment | The image, the workflows and the guide are written ([deploy/README.md](../deploy/README.md)). Since Nov 27 the one-container image runs on Azure Container Apps, East US 2, put there by a script; the GitHub workflows have never run |
 
 ## 14. Questions reviewers ask about the structure
 

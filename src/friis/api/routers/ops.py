@@ -64,7 +64,9 @@ def _trace_url(request: Request) -> Callable[[str], str | None] | None:
         "Counters since this process started (the numbers `GET /metrics` exposes, as "
         "JSON), the last minute's SLO window, and the latency and cost of the recent "
         "questions against their targets (3 s on a single route, 6 s multi-agent, $0.02 a "
-        "question). `langfuse_url` is the project's traces in Langfuse, when connected."
+        "question). Latency is the time to the checked answer, which SLO 4 measures: the "
+        "stream sends it before the summary is written; `complete_p95_ms` is the whole "
+        "response. `langfuse_url` is the project's traces in Langfuse, when connected."
     ),
     responses=examples.OPS_SUMMARY_RESPONSES,
 )

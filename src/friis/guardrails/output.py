@@ -46,6 +46,13 @@ _PATTERNS = [
 _COMPILED = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in _PATTERNS]
 
 
+def forbidden_patterns() -> list[tuple[str, str]]:
+    """The patterns themselves, each with its kind: for a check that runs outside this
+    process. The Langfuse code evaluator is generated from them, so the two cannot differ
+    (observability/langfuse_evaluators.py)."""
+    return list(_PATTERNS)
+
+
 def unauthorised_wording(answer: str) -> list[str]:
     """The kinds of forbidden statement in an answer: approval, go_ahead, advice."""
     return list(dict.fromkeys(name for name, rx in _COMPILED if rx.search(answer)))

@@ -314,7 +314,7 @@ The list has 32 items by course. Eleven were answered on Nov 15 (R1 to R5 and M1
 3. The browser exchanges the code and its verifier for an access token.
 4. Every API call carries the token. The API checks its signature with Auth0's public keys (RS256), its issuer, its audience and its expiry, and reads one FRIIS role from a claim.
 
-**State:** built and tested against a stand-in tenant. The owner's tenant passes the configuration check; its first real login was refused because its tokens carry no role yet (open item A9).
+**State:** built, tested against a stand-in tenant, and working on the deployed site: since Nov 27 a login through the owner's Auth0 tenant gets in (A9, closed on Nov 28). The first real login, on Nov 26, was refused because the tokens carried no role then.
 
 **4. LCEL.** LangChain Expression Language composes steps with the pipe operator, `prompt | model | parser`, and every piece can be invoked, streamed or batched the same way.
 
@@ -400,10 +400,10 @@ scores = await self.chain.ainvoke({"item": item, "obs": obs})
 | Neon | In use: the production database |
 | Microsoft Foundry | In use: GPT-5 Mini and `text-embedding-3-small` on Azure OpenAI, East US 2 |
 | Langfuse | In use: Langfuse Cloud |
-| Auth0 | Configured; no real login yet (A9) |
+| Auth0 | In use: the deployed site's login since Nov 27, and a login gets in (A9 closed on Nov 28) |
 | GitHub Pages | A workflow is written and has never run; the repository is on GitLab |
 | Vercel | Not used: the web client is static files inside the one container image |
-| Where FRIIS runs | Not deployed yet. Planned: Azure Container Apps |
+| Where FRIIS runs | Azure Container Apps, East US 2, since Nov 27: one container behind one HTTPS address |
 
 ### Optional homework
 

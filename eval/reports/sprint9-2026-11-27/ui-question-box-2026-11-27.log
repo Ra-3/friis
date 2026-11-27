@@ -1,0 +1,50 @@
+PASS  the page opens on the ask screen, in development mode
+PASS  before any question, the run graph shows the path every question takes
+PASS  a policy question is answered with quoted clauses: {"state":"Answered by FRIIS","clauses":10,"done":"Code A2 A1 A3 A1 A8 A7","skipped":5,"meter":"1","summary":null,"noSummary":null}
+PASS  the run graph shows the agents that ran and the ones the plan left out: Code A2 A1 A3 A1 A8 A7
+PASS  a released answer has its checked summary (with a model key), or says why not: offline stand-in: no summary is written
+PASS  after an answer the question box is closed, and its button is at the corner, over nothing: {"box":false,"clear":true,"right":20,"bottom":20}
+PASS  the button opens the question box with the reader in it, and Escape closes it
+PASS  the Sources tab numbers what was read: 5 sources
+PASS  the Trace tab gives the request ID: 15158ae948e942fb955daf8726e7c0a4
+PASS  a lookup's rows are a table, and a column heading sorts it: 10 rows; risk score ↑ ascending
+PASS  a limit check sends A3 and A4 out at the same time: {"said":1,"a3":"A3 Retrieve: done","a4":"A4 Query data: done","plan":"A1 Plan3 specialists"}
+PASS  an override request goes to a person with a ticket: 076e0861-6bf7-49af-9bbd-6dca4ec3a032
+PASS  a portfolio manager is offered no link into the queue
+PASS  a request for investment advice is refused before any agent runs
+PASS  a refusal shows no confidence: a rule decided it
+PASS  raising the reasoning says what it changes, and that the plan stays at minimal
+PASS  with review on, the plan is shown and nothing runs: {"says":"FRIIS read this as a question the policy documents answer. 1 of 4 specialists work on it: A3.","left":3,"calls":3,"box":false}
+PASS  the reader adds a specialist and the plan grows; nothing takes one out: {"says":"FRIIS read this as a check of the data against the policy documents. 3 of 4 specialists work on it: A3, A4, A5.","why":"the offline stand-in named it for this question | You added it | A4 cannot work without it","remove":false}
+PASS  the run does the confirmed plan, and its answer says the reasoning was raised: {"a4":"A4 Query data: done","raised":"Reasoning raised: orchestrator low"}
+PASS  the queue, the dashboard and Admin stay closed to a portfolio manager
+PASS  the navigation shows how many tickets wait, counted again after the answer: 10
+PASS  the answer's link opens its own ticket in the queue: edb7bc7c-4be7-45a0-b2f0-9580046b7695
+PASS  the queue's search narrows the list
+PASS  a reviewer cannot decide a ticket they raised, and the page says who must: Forbidden: You raised this ticket, so another reviewer must decide it (cio).
+PASS  another reviewer's decision is recorded, stamped, and the form is gone
+PASS  the count of waiting tickets drops when one is decided
+PASS  the dashboard shows the figures against their targets: Questions = 17 | P95 latency, single route = 0.49 s | P95 latency, full risk review = — | Cost per question = $0.00000 | Model calls = 15 | Server errors = 0
+PASS  a not-ready probe is counted beside the server errors, not among them: Server errors097 requests answered since startNot ready: 0
+PASS  the chart plots the single-route questions
+PASS  the requests list opens on the questions alone: Handed to a person | Policy documents and portfolio data | Refused | Handed to a person | Policy documents and portfolio data | Portfolio data | Policy documents | Handed to a person | Policy documents and portfolio data | Refused | Handed to a person | Policy documents and portfolio data | Portfolio data | Policy documents | Policy documents and portfolio data | Policy documents and portfolio data | Policy documents and portfolio data
+PASS  all requests are one click away, without the dashboard's own reads: GET /api/v1/escalations | POST /api/v1/escalations/{ticket_id}/decision | GET /api/v1/escalations | GET /api/v1/escalations | POST /api/v1/escalations/{ticket_i
+PASS  a request opens as a timeline of its steps: http graph.guard graph.classify graph.plan graph.query_data tool.sql_query graph.retrieve tool.hybrid_search keyword.search vector.search graph.assess graph.draft graph.verify graph.triggers graph.escalate
+PASS  the address follows the open request, so a trace can be linked to: ?request=f2b86a4dfba9469fb5b606df563a0952
+PASS  the drawer and its scrim cover the window, not the page area inside it: {"top":0,"bottom":900,"right":1440,"scrim":"1440x900","window":"1440x900"}
+PASS  the log lists what the service logged
+PASS  the live feed is receiving
+PASS  Admin says what the process runs on: Servicefriis 0.1.0local environmentStarted11/27/2026, 7:16:34 PMup for 12 min 50 sSign-inNone: the role is chosen in the page (development)L
+PASS  the agent map shows whom a route sends out, and an agent's budget: {"out":"A3 A6","card":"Risk assessment","says":"For portfolio data, the plan sends out A4, A5."}
+PASS  the architecture diagram opens over the page, layer by layer: {"layers":6,"boxes":17,"model":2,"top":0}
+PASS  Admin lists every operation with who may call it: {"rows":28,"admin":3}
+PASS  Admin counts what the database holds: Policy chunks3747 documentsTickets119 pending, 2 rejectedAudit rows13append-onlyConversation turns347 conversationsAccou
+PASS  an ingestion preview shows what each stage did with the seven documents: 1Read the PDFs Done7 documents, 29 pages, version corpus-eb98c77a7efc: the same corpus as is stored2Tables first Done261 table rows, each kept with its column h
+PASS  a run asks first, and Cancel stores nothing
+PASS  the command palette finds a screen, goes there and closes
+PASS  the status page shows the readiness checks
+PASS  a screen opens from its own address, with the reader's role kept
+PASS  with nothing chosen the page follows the device (dark here)
+PASS  Light turns the whole page light on a dark device, the rail included: {"body":246,"rail":255,"card":255}
+PASS  Dark is remembered, and the control shows which is in force
+PASS  no request failed and the page logged no error

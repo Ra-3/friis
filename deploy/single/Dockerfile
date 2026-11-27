@@ -11,7 +11,10 @@
 # Build from the repository root:  docker build -f deploy/single/Dockerfile -t friis .
 
 # ---- the web client: Next.js builds it into static files ---------------------------------
-FROM node:24-slim AS web
+# Static files are the same for every processor, so they are built on the machine that
+# builds, whatever processor the image is for: built for Azure's on an Apple laptop,
+# Next.js would run under emulation.
+FROM --platform=$BUILDPLATFORM node:24-slim AS web
 WORKDIR /repo/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci

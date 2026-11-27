@@ -46,6 +46,13 @@ class ToolOutcome[T]:
     ms: float
 
 
+# An agent's call (a model call, a tool call, a draft) is tried three times at most: the
+# first attempt and two more. The configuration cannot ask for more (agents/budgets.py),
+# and the two loops that retry (call_tool here, the graph's model call) hold to it
+# whatever they are passed.
+MAX_ATTEMPTS = 3
+
+
 async def call_tool[T](
     tool: str,
     call: Callable[[], Awaitable[T]],
@@ -61,6 +68,7 @@ async def call_tool[T](
     so three searches of one question can be told apart. Never text from a question."""
     started = time.perf_counter()
     error, outcome = "", "error"
+    retries = min(retries, MAX_ATTEMPTS - 1)  # three attempts at most, whoever asks
     said = {} if detail is None else {"detail": detail}
     for attempt in range(1, retries + 2):
         try:

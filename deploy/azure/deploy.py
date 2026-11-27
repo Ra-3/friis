@@ -3,12 +3,16 @@
     az login                                        # once, in your own terminal
     uv run python deploy/azure/deploy.py --plan     # what it would run; no secret is shown
     uv run python deploy/azure/deploy.py            # build in Azure, deploy, print the address
+    uv run python deploy/azure/deploy.py --build local   # build with Docker here, and push
+    uv run python deploy/azure/deploy.py --image-only --build local   # new code, same settings
     uv run python deploy/azure/deploy.py --delete   # remove everything it made
 
 What it makes, all in one resource group so that one command removes it:
 
 - a container registry (Basic), where Azure builds deploy/single/Dockerfile itself: no
-  local Docker is needed, and the image is built for the processor Azure runs;
+  local Docker is needed, and the image is built for the processor Azure runs. A free
+  or student subscription is refused that build; `--build local` then builds the same
+  image with Docker on this machine and pushes it;
 - a Container Apps environment and one app: the web client and the API behind one HTTPS
   address (ADR-009, decision 6), half a CPU and 1 GiB.
 
@@ -23,9 +27,9 @@ The keys are read from `.env` and given to the app as secrets. This script never
 one; `az` receives them as arguments, so run it on your own machine only. Login is always
 on: `header` mode lets any caller write their own role and is refused here.
 
-Never run against Azure (Nov 26, 2026): treat the first run as a test of this script.
-Checked without Azure, against the CLI installed that day (2.93.0): every flag below is
-one that CLI knows, and its own packer leaves `.env` out of what `az acr build` uploads.
+First run against Azure on Nov 27, 2026: the group and the registry were made, and the
+registry's own build was refused for the owner's subscription, which is why
+`--build local` exists. `.dockerignore` keeps `.env` out of both kinds of build.
 """
 
 import argparse
@@ -136,10 +140,13 @@ def settings(env: Mapping[str, str | None], auth: str) -> tuple[dict[str, str], 
     return secrets, plain
 
 
-def build_commands(names: Names, tag: str) -> list[list[str]]:
-    """Everything up to the app itself: the group, the registry, the image, the environment."""
+def build_commands(names: Names, tag: str, local: bool = False) -> list[list[str]]:
+    """Everything up to the app itself: the group, the registry, the image, the environment.
+
+    The image is built in Azure, by the registry, unless `local`: a free or student
+    subscription is refused that ("TasksOperationsNotAllowed", the first run of Nov 27).
+    Then Docker on this machine builds it for the processor Azure runs and pushes it."""
     providers = ("Microsoft.App", "Microsoft.OperationalInsights", "Microsoft.ContainerRegistry")
-    image = f"friis:{tag}"
     return [
         *(["az", "provider", "register", "--namespace", p, "--wait"] for p in providers),
         ["az", "group", "create", "--name", names.group, "--location", names.location],
@@ -147,13 +154,48 @@ def build_commands(names: Names, tag: str) -> list[list[str]]:
             *("az", "acr", "create", "--name", names.registry, "--resource-group", names.group),
             *("--sku", "Basic", "--admin-enabled", "true"),
         ],
-        [
-            *("az", "acr", "build", "--registry", names.registry, "--image", image),
-            *("--file", "deploy/single/Dockerfile", "--platform", "linux/amd64", "."),
-        ],
+        *_image(names, tag, local),
         [
             *("az", "containerapp", "env", "create", "--name", names.environment),
             *("--resource-group", names.group, "--location", names.location),
+        ],
+    ]
+
+
+def _image(names: Names, tag: str, local: bool) -> list[list[str]]:
+    """The image, built and in the registry: by the registry itself, or by Docker here."""
+    image = f"friis:{tag}"
+    if not local:
+        return [
+            [
+                *("az", "acr", "build", "--registry", names.registry, "--image", image),
+                *("--file", "deploy/single/Dockerfile", "--platform", "linux/amd64", "."),
+            ]
+        ]
+    return [
+        ["az", "acr", "login", "--name", names.registry],
+        [
+            *("docker", "build", "--platform", "linux/amd64"),
+            *("--file", "deploy/single/Dockerfile", "--tag", f"{names.server}/{image}", "."),
+        ],
+        ["docker", "push", f"{names.server}/{image}"],
+    ]
+
+
+def image_commands(names: Names, tag: str, local: bool = False) -> list[list[str]]:
+    """New code for an app that is already there, and nothing else (`--image-only`): the
+    image is built and pushed as a full run does it, and the app is pointed at it.
+
+    The app's settings and secrets stay as they are. A full run writes them again from
+    `.env`, which would have put back the login mode and the database of the laptop: on
+    Nov 27 the deployed app's login had been changed to Auth0 by a setting, and its
+    database is not the one `.env` names. No key is read for this, and none is sent."""
+    return [
+        *_image(names, tag, local),
+        [
+            *("az", "containerapp", "update", "--name", names.app),
+            *("--resource-group", names.group, "--image", f"{names.server}/friis:{tag}"),
+            *("--query", "properties.latestRevisionName", "--output", "tsv"),
         ],
     ]
 
@@ -195,10 +237,12 @@ def shown(command: list[str], hidden: Mapping[str, str]) -> str:
     return " ".join(words)
 
 
-def _az(command: list[str], hidden: Mapping[str, str], capture: bool = False) -> str:
+def _run(command: list[str], hidden: Mapping[str, str], capture: bool = False) -> str:
+    """Run one command of this script's own making, by the program it names (az, or
+    docker for a local build), and print it first with every secret hidden."""
     print("+", shown(command, hidden), flush=True)
     done = subprocess.run(  # noqa: S603 - a fixed program and arguments this script builds
-        [shutil.which("az") or "az", *command[1:]],
+        [shutil.which(command[0]) or command[0], *command[1:]],
         cwd=ROOT,
         check=True,
         text=True,
@@ -219,6 +263,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--auth", choices=sorted(REQUIRED), default="auth0", help="login mode")
     parser.add_argument("--always-on", action="store_true", help="keep one replica running")
+    parser.add_argument(
+        "--build",
+        choices=("azure", "local"),
+        default="azure",
+        help="where the image is built: by the registry, or by Docker here and pushed",
+    )
+    parser.add_argument(
+        "--image-only",
+        action="store_true",
+        help="build and push a new image and point the app that exists at it;"
+        " its settings and secrets stay as they are",
+    )
     parser.add_argument("--plan", action="store_true", help="print the commands and stop")
     parser.add_argument("--delete", action="store_true", help="remove the resource group")
     parser.add_argument("--group", default=Names.group, help="the resource group to make")
@@ -227,17 +283,24 @@ def main(argv: list[str] | None = None) -> int:
 
     from dotenv import dotenv_values  # noqa: PLC0415 - only this script needs it
 
-    try:
-        secrets, plain = settings(merged(dotenv_values(ROOT / ".env"), os.environ), args.auth)
-    except NotReady as problem:
-        print(f"Not ready: {problem}", file=sys.stderr)
-        return 2
+    secrets: dict[str, str] = {}
+    plain: dict[str, str] = {}
+    if not args.image_only:  # a new image alone reads no key and writes no setting
+        try:
+            secrets, plain = settings(merged(dotenv_values(ROOT / ".env"), os.environ), args.auth)
+        except NotReady as problem:
+            print(f"Not ready: {problem}", file=sys.stderr)
+            return 2
     names = Names(group=args.group, location=args.location)
     tag = _tag()
     if args.plan:
-        for command in build_commands(names, tag):
-            print(shown(command, {}))
-        print(shown(app_command(names, tag, secrets, plain, "***", args.always_on), secrets))
+        if args.image_only:
+            for command in image_commands(names, tag, args.build == "local"):
+                print(shown(command, {}))
+        else:
+            for command in build_commands(names, tag, args.build == "local"):
+                print(shown(command, {}))
+            print(shown(app_command(names, tag, secrets, plain, "***", args.always_on), secrets))
         print("\nThe registry's name gets a suffix from your subscription when this runs.")
         return 0
     if shutil.which("az") is None:
@@ -247,12 +310,12 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     try:
-        subscription = _az(["az", "account", "show", "--query", "id", "--output", "tsv"], {}, True)
+        subscription = _run(["az", "account", "show", "--query", "id", "--output", "tsv"], {}, True)
     except subprocess.CalledProcessError:
         print("Not logged in to Azure: run az login in your own terminal", file=sys.stderr)
         return 2
     if args.delete:
-        _az(["az", "group", "delete", "--name", names.group, "--yes", "--no-wait"], {})
+        _run(["az", "group", "delete", "--name", names.group, "--yes", "--no-wait"], {})
         print(f"Removing {names.group}: the registry, the image, the app and its address.")
         return 0
     names = Names(
@@ -260,9 +323,23 @@ def main(argv: list[str] | None = None) -> int:
         location=args.location,
         registry=f"friis{subscription.replace('-', '')[:10]}",
     )
-    for command in build_commands(names, tag):
-        _az(command, {})
-    password = _az(
+    if args.build == "local" and shutil.which("docker") is None:
+        print("--build local needs Docker on this machine, and it is not here", file=sys.stderr)
+        return 2
+    if args.image_only:
+        commands = image_commands(names, tag, args.build == "local")
+        for command in commands[:-1]:
+            _run(command, {})
+        revision = _run(commands[-1], {}, capture=True)
+        print(
+            f"\nThe app now runs {names.server}/friis:{tag} as revision {revision}; its settings"
+            " and secrets are as they were.\n"
+            "  To go back: deploy/README.md, 'Going back to the version before'."
+        )
+        return 0
+    for command in build_commands(names, tag, args.build == "local"):
+        _run(command, {})
+    password = _run(
         [
             *("az", "acr", "credential", "show", "--name", names.registry),
             *("--query", "passwords[0].value", "--output", "tsv"),
@@ -271,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
         capture=True,
     )
     hidden = {**secrets, "registry-password": password}
-    host = _az(app_command(names, tag, secrets, plain, password, args.always_on), hidden, True)
+    host = _run(app_command(names, tag, secrets, plain, password, args.always_on), hidden, True)
     address = f"https://{host}"
     print(
         f"\nFRIIS is at {address}/ (the first request after a pause waits while it starts).\n"

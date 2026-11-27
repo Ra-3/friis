@@ -1150,11 +1150,25 @@ def test_only_a_question_and_a_decision_reach_the_trace_store(monkeypatch: pytes
         if o.trace_id == "trace-of-q-1" and o.parent is not o
         if o.scores
     )
-    assert set(question.scores) == {"confidence", "verified", "escalated"}
+    assert set(question.scores) == {
+        "confidence",
+        "verified",
+        "escalated",
+        # the two SLOs one question can be held to
+        "slo.answer_ms",
+        "slo.latency_met",
+        "slo.cost_usd",
+        "slo.cost_met",
+    }
+    assert question.scores["slo.cost_met"] == 1.0 and question.scores["slo.answer_ms"] > 0
     assert {name: held["data_type"] for name, held in question.held.items()} == {
         "confidence": "NUMERIC",
         "verified": "BOOLEAN",
         "escalated": "BOOLEAN",
+        "slo.answer_ms": "NUMERIC",
+        "slo.latency_met": "BOOLEAN",
+        "slo.cost_usd": "NUMERIC",
+        "slo.cost_met": "BOOLEAN",
     }
 
 

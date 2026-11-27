@@ -145,6 +145,8 @@ describe("AskView, reviewing the plan first", () => {
     await waitFor(() => expect(plan).toHaveBeenCalledTimes(2));
     const said = "What is the maximum drawdown for a Medium-risk portfolio? For the Global Growth Fund.";
     expect((plan.mock.calls as unknown as [{ question: string }][])[1]![0].question).toBe(said);
+    // The box is closed while a plan is read; opened, it holds what was said.
+    await user.click(screen.getByRole("button", { name: "Ask a question" }));
     expect(screen.getByLabelText("Your question")).toHaveValue(said);
     expect(api.ask).not.toHaveBeenCalled();
   });
@@ -206,6 +208,88 @@ describe("AskView, reviewing the plan first", () => {
   });
 });
 
+describe("AskView, the question box once there is an answer", () => {
+  /** A conversation with one answer on the page. */
+  async function answered(api: Api = fakeApi()) {
+    const user = userEvent.setup();
+    render(<AskView api={api} role="risk_manager" />);
+    await user.type(screen.getByLabelText("Your question"), "Is the fund within its limits?");
+    await user.click(screen.getByRole("button", { name: "Ask FRIIS" }));
+    await screen.findByText("With a person");
+    return { api, user };
+  }
+
+  it("is on the page in a new conversation, with no button to open it", () => {
+    render(<AskView api={fakeApi()} role="risk_manager" />);
+
+    expect(screen.getByLabelText("Your question")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask a question" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the page to the answer, behind one button at the corner", async () => {
+    await answered();
+
+    expect(screen.queryByLabelText("Your question")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ask a question" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("opens with that button, with the reader in the box, and closes with it", async () => {
+    const { user } = await answered();
+
+    await user.click(screen.getByRole("button", { name: "Ask a question" }));
+    expect(screen.getByLabelText("Your question")).toHaveFocus();
+    expect(screen.getByLabelText("Your question")).toHaveValue(""); // ready for a follow-up
+
+    const close = screen.getByRole("button", { name: "Close the question box" });
+    expect(close).toHaveAttribute("aria-expanded", "true");
+    await user.click(close);
+    expect(screen.queryByLabelText("Your question")).not.toBeInTheDocument();
+  });
+
+  it("closes on Escape, gives the button the focus back, and keeps what was typed", async () => {
+    const { user } = await answered();
+    await user.click(screen.getByRole("button", { name: "Ask a question" }));
+    await user.type(screen.getByLabelText("Your question"), "And its technology");
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByLabelText("Your question")).not.toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Ask a question" });
+    expect(button).toHaveFocus();
+    await user.click(button);
+    expect(screen.getByLabelText("Your question")).toHaveValue("And its technology");
+  });
+
+  it("closes when the question is sent, so the run and its answer are not covered", async () => {
+    let finish: (() => void) | undefined;
+    const api = fakeApi();
+    const { user } = await answered(api);
+    vi.mocked(api.ask).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ response: failClosed(), requestId: "req-10" });
+        }),
+    );
+    await user.click(screen.getByRole("button", { name: "Ask a question" }));
+    await user.type(screen.getByLabelText("Your question"), "And its technology exposure?");
+
+    await user.click(screen.getByRole("button", { name: "Ask FRIIS" }));
+
+    expect(screen.queryByLabelText("Your question")).not.toBeInTheDocument(); // while it runs
+    finish?.();
+    expect(await screen.findByText("Earlier in this conversation")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Your question")).not.toBeInTheDocument(); // and after
+  });
+
+  it("offers the next question where the answer ends", async () => {
+    const { user } = await answered();
+
+    await user.click(screen.getByRole("button", { name: "Ask another question" }));
+
+    expect(screen.getByLabelText("Your question")).toHaveFocus();
+  });
+});
+
 describe("AskView", () => {
   it("asks with the chosen role in one conversation thread and shows the reply", async () => {
     const api = fakeApi();
@@ -220,8 +304,9 @@ describe("AskView", () => {
     expect(request.question).toBe(EXAMPLES[2]);
     expect(request.thread_id).toMatch(/^web-[A-Za-z0-9_.:-]+$/); // the API's thread ID rule
     expect(role).toBe("risk_manager");
-    expect(screen.getByLabelText("Your question")).toHaveValue(""); // ready for a follow-up
 
+    await user.click(screen.getByRole("button", { name: "Ask a question" })); // the box, at the corner
+    expect(screen.getByLabelText("Your question")).toHaveValue(""); // ready for a follow-up
     await user.type(screen.getByLabelText("Your question"), "And its technology exposure?");
     await user.click(screen.getByRole("button", { name: "Ask FRIIS" }));
     await waitFor(() => expect(api.ask).toHaveBeenCalledTimes(2));
@@ -313,7 +398,9 @@ describe("AskView", () => {
     expect(screen.getByText(/Max Drawdown Limit/)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Summary" })).toHaveAttribute("aria-busy", "true");
     expect(screen.getByLabelText("A1 Summarise: working")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Asking/ })).toBeDisabled(); // the run has not ended
+    // The run has not ended: the box, opened, will not send a second question yet.
+    await user.click(screen.getByRole("button", { name: "Ask a question" }));
+    expect(screen.getByRole("button", { name: /Asking/ })).toBeDisabled();
 
     finish?.();
     expect(await screen.findByText(/A Medium-risk portfolio may draw down at most 8%\./)).toBeInTheDocument();

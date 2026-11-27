@@ -135,3 +135,79 @@ def test_the_shell_names_the_clouds_own_database_for_one_run():
         deploy.merged(ENV, {"FRIIS_DATABASE_URL": ""})["FRIIS_DATABASE_URL"]
         == ENV["FRIIS_DATABASE_URL"]
     )
+
+
+def test_the_image_can_be_built_on_this_machine_where_azure_will_not_build_it():
+    """A free or student subscription is refused the registry's own builds (the first
+    run, Nov 27: TasksOperationsNotAllowed). `--build local` builds with Docker for the
+    processor Azure runs and pushes the image to the same registry under the same tag."""
+    names = deploy.Names()
+    commands = deploy.build_commands(names, "abc", local=True)
+    assert not any(c[1:3] == ["acr", "build"] for c in commands)
+    image = f"{names.server}/friis:abc"
+    login = ["az", "acr", "login", "--name", names.registry]
+    push = ["docker", "push", image]
+    build = next(c for c in commands if c[:2] == ["docker", "build"])
+    assert build[build.index("--platform") + 1] == "linux/amd64"
+    assert build[build.index("--file") + 1] == "deploy/single/Dockerfile" and build[-1] == "."
+    assert build[build.index("--tag") + 1] == image
+    order = [commands.index(c) for c in (login, build, push)]
+    assert order == sorted(order)
+    # Everything else is as in a build in Azure: the registry before, the environment after.
+    kinds = [" ".join(c[:3]) for c in commands]
+    assert kinds.index("az acr create") < commands.index(login)
+    assert kinds[-1] == "az containerapp env"
+    assert deploy.build_commands(names, "abc") == deploy.build_commands(names, "abc", local=False)
+
+
+def test_new_code_reaches_an_app_that_exists_without_touching_its_settings():
+    """`--image-only` (Nov 27): the deployed app's login had been changed to Auth0 by a
+    setting and its database is not the one .env names. A full run writes the settings
+    again; this builds, pushes and points the app at the image, and sends no key."""
+    names = deploy.Names()
+    for local in (False, True):
+        commands = deploy.image_commands(names, "abc", local=local)
+        full = deploy.build_commands(names, "abc", local=local)
+        update = commands[-1]
+        assert update[:3] == ["az", "containerapp", "update"]
+        assert update[update.index("--image") + 1] == f"{names.server}/friis:abc"
+        said = " ".join(update)
+        assert not any(word in said for word in ("--secrets", "env-vars", "--registry-password"))
+        # The image is built exactly as a full run builds it, and nothing else is made.
+        assert all(command in full for command in commands[:-1])
+        kinds = {" ".join(command[:3]) for command in commands}
+        assert not kinds & {"az group create", "az acr create", "az containerapp env"}
+        assert "az containerapp create" not in kinds
+
+
+def test_the_plan_for_a_new_image_reads_no_key(capsys, monkeypatch, tmp_path):
+    # No .env at all: a new image alone needs none, where a full run stops without one.
+    monkeypatch.setattr(deploy, "ROOT", tmp_path)
+    assert deploy.main(["--plan", "--image-only", "--build", "local"]) == 0
+    printed = capsys.readouterr().out
+    assert "docker push" in printed and "az containerapp update" in printed
+    assert "containerapp create" not in printed and "--secrets" not in printed
+    assert deploy.main(["--plan"]) == 2  # the full plan still needs its keys
+
+
+def test_a_command_is_run_by_the_program_it_names(monkeypatch):
+    """`docker build` is run by docker and `az acr login` by az: each by its own name."""
+    ran: list[list[str]] = []
+
+    def record(command: list[str], **_: Any) -> Any:
+        ran.append(command)
+        return type("Done", (), {"stdout": "out\n"})()
+
+    monkeypatch.setattr(deploy.shutil, "which", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(deploy.subprocess, "run", record)
+    deploy._run(["docker", "push", "registry/friis:abc"], {})
+    assert deploy._run(["az", "account", "show"], {}, capture=True) == "out"
+    assert [command[0] for command in ran] == ["/bin/docker", "/bin/az"]
+
+
+def test_the_web_client_is_built_on_the_machine_that_builds():
+    """Its output is static files, the same for every processor. Built for Azure's
+    processor on an Apple laptop it would run under emulation, slowly or not at all."""
+    text = (REPO_ROOT / "deploy" / "single" / "Dockerfile").read_text()
+    assert "FROM --platform=$BUILDPLATFORM node:" in text
+    assert text.count("--platform=$BUILDPLATFORM") == 1  # what runs is built for its target

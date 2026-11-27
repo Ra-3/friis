@@ -4153,7 +4153,7 @@
           "ops"
         ],
         "summary": "The dashboard's numbers: requests, latency, cost, tools, escalations",
-        "description": "Counters since this process started (the numbers `GET /metrics` exposes, as JSON), the last minute's SLO window, and the latency and cost of the recent questions against their targets (3 s on a single route, 6 s multi-agent, $0.02 a question). `langfuse_url` is the project's traces in Langfuse, when connected.",
+        "description": "Counters since this process started (the numbers `GET /metrics` exposes, as JSON), the last minute's SLO window, and the latency and cost of the recent questions against their targets (3 s on a single route, 6 s multi-agent, $0.02 a question). Latency is the time to the checked answer, which SLO 4 measures: the stream sends it before the summary is written; `complete_p95_ms` is the whole response. `langfuse_url` is the project's traces in Langfuse, when connected.",
         "operationId": "getOperationsSummary",
         "responses": {
           "200": {
@@ -4178,6 +4178,7 @@
                         "questions": 4,
                         "p50_ms": 1890.4,
                         "p95_ms": 2412.6,
+                        "complete_p95_ms": 2412.6,
                         "target_ms": 3000.0
                       },
                       "multi_agent": {
@@ -4460,6 +4461,7 @@
                         "route": "/api/v1/queries/stream",
                         "status": 200,
                         "duration_ms": 2412.6,
+                        "answer_ms": 2412.6,
                         "name": "question",
                         "user": "role:portfolio_manager",
                         "session": "web-97649ae4-8234-4bf3-a77c-1c111113cf48",
@@ -4689,6 +4691,7 @@
                       "route": "/api/v1/queries/stream",
                       "status": 200,
                       "duration_ms": 2412.6,
+                      "answer_ms": 2412.6,
                       "name": "question",
                       "user": "role:portfolio_manager",
                       "session": "web-97649ae4-8234-4bf3-a77c-1c111113cf48",
@@ -7618,7 +7621,8 @@
                 "type": "null"
               }
             ],
-            "title": "P50 Ms"
+            "title": "P50 Ms",
+            "description": "To the checked answer (SLO 4)"
           },
           "p95_ms": {
             "anyOf": [
@@ -7629,7 +7633,20 @@
                 "type": "null"
               }
             ],
-            "title": "P95 Ms"
+            "title": "P95 Ms",
+            "description": "To the checked answer (SLO 4)"
+          },
+          "complete_p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complete P95 Ms",
+            "description": "To the complete response, the summary included"
           },
           "target_ms": {
             "type": "number",
@@ -8780,6 +8797,18 @@
             "type": "number",
             "title": "Duration Ms"
           },
+          "answer_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Ms",
+            "description": "For a question, the time to the checked answer, which SLO 4 measures: the stream sends it before the summary is written. The whole request when no summary was written; null for a request that is not a question"
+          },
           "name": {
             "anyOf": [
               {
@@ -8920,6 +8949,18 @@
           "duration_ms": {
             "type": "number",
             "title": "Duration Ms"
+          },
+          "answer_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Ms",
+            "description": "For a question, the time to the checked answer, which SLO 4 measures: the stream sends it before the summary is written. The whole request when no summary was written; null for a request that is not a question"
           },
           "name": {
             "anyOf": [

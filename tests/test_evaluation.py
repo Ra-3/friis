@@ -416,9 +416,28 @@ class FakeLangfuse:
 def test_push_sends_every_item_with_a_stable_id():
     fake = FakeLangfuse()
     assert push([item(1), item(2)], "friis-golden-v1", fake) == 2
-    assert fake.datasets[0]["metadata"] == {"data_versions": ["finance-v2"]}
+    said = fake.datasets[0]
+    assert said["metadata"]["data_versions"] == ["finance-v2"] and said["metadata"]["items"] == 2
+    assert said["description"].startswith("FRIIS evaluation items (2): ")
     assert [i["id"] for i in fake.items] == ["friis-golden-v1:GQ-001", "friis-golden-v1:GQ-002"]
     assert fake.items[0]["expected_output"]["route"] == "rag"
+
+
+def test_a_dataset_says_what_it_holds_and_which_prompts_it_measures():
+    """In Langfuse a dataset stands beside the prompts: it names the versions in force
+    when it was pushed, and where its ground truth comes from."""
+    from friis.evaluation.langfuse_sync import describe
+    from friis.prompts import pinned_versions
+
+    golden = load_items(Path("eval/golden_v1.jsonl"))
+    description, metadata = describe(golden)
+    assert metadata["items"] == len(golden) == sum(metadata["sources"].values())
+    assert sum(metadata["splits"].values()) == sum(metadata["use_cases"].values()) == len(golden)
+    assert metadata["prompts_at_push"] == pinned_versions()
+    assert 0 < metadata["needs_a_person"] < len(golden)
+    assert "never from FRIIS's own answers" in description and "eval/build_" in description
+    reworded, _ = describe(load_items(Path("eval/paraphrase_v7.jsonl")))
+    assert "reworded by the model" in reworded
 
 
 def test_ids_run_only_the_named_items_and_an_unknown_id_is_an_error(

@@ -122,10 +122,19 @@ check("the page opens on the ask screen, in development mode", await js(`!!docum
 check("before any question, the run graph shows the path every question takes", (await js(`document.querySelectorAll(".run--idle .run__node").length`)) === 12);
 await shot("ui-1-start", 1260);
 
+// The question box. On a new conversation it is on the page. Once there is an answer it
+// is a popup, closed, behind the round button at the lower right corner of the window.
+async function box() {
+  if (!(await js(`!!document.getElementById("question")`))) await click("#ask-open");
+  await until(`!!document.getElementById("question")`, "the question box");
+}
 async function ask(question) {
+  await box();
   await type("#question", question);
   await click("form.composer button[type=submit]");
-  await until(`!document.querySelector(".live") && document.querySelectorAll(".thread article.answer").length > 0 && document.getElementById("question").value === "" && !document.querySelector("form.composer button[type=submit] .spinner")`, "an answer");
+  // The run has ended when the way to the next question is offered under the answer;
+  // the box closed itself when the question was sent.
+  await until(`!document.querySelector(".live") && document.querySelectorAll(".thread article.answer").length > 0 && !!document.querySelector(".thread__next") && !document.getElementById("question")`, "an answer");
 }
 const latest = `[...document.querySelectorAll(".thread > .turn article.answer")].at(-1)`;
 
@@ -139,6 +148,19 @@ check("the run graph shows the agents that ran and the ones the plan left out", 
 const writer = await js(`${latest}.querySelector(".evidence")?.textContent.includes("offline stand-in")`);
 check("a released answer has its checked summary (with a model key), or says why not", writer || !!first.summary || !!first.noSummary, first.summary ?? first.noSummary ?? "offline stand-in: no summary is written");
 await shot("ui-2-policy-answer");
+
+// 1b. Once there is an answer the page is the answer's: the question box is closed, and
+// its button stands at the corner of the window, to the right of the column of answers.
+// The corner is measured inside the scrollbar, where one takes room.
+const corner = await js(`(() => { const at = (e) => e.getBoundingClientRect(); const b = at(document.getElementById("ask-open")), column = at(document.querySelector(".view--ask")), page = document.documentElement; return { box: !!document.getElementById("question"), clear: b.left >= column.right, right: Math.round(page.clientWidth - b.right), bottom: Math.round(page.clientHeight - b.bottom) }; })()`);
+check("after an answer the question box is closed, and its button is at the corner, over nothing", !corner.box && corner.clear && corner.right === 20 && corner.bottom === 20, JSON.stringify(corner));
+await click("#ask-open");
+await until(`document.activeElement?.id === "question"`, "the open question box, with the reader in it");
+await shot("ui-2b-question-box");
+await key("Escape", "Escape");
+await until(`!document.getElementById("question")`, "the closed question box");
+check("the button opens the question box with the reader in it, and Escape closes it", await js(`document.activeElement?.id === "ask-open"`));
+
 await tab("Sources");
 const sources = await js(`${latest}.querySelectorAll("section.sources li").length`);
 check("the Sources tab numbers what was read", sources > 0, sources + " sources");
@@ -182,6 +204,7 @@ const slide = (side, level) =>
   js(`(() => { const s = document.querySelectorAll(".composer__reasoning input[type=range]")[${side}]; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(s, "${level}"); s.dispatchEvent(new Event("input", { bubbles: true })); s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
 const planButton = (words) => js(`[...document.querySelectorAll("section.plan button")].find(b => b.textContent.includes(${JSON.stringify(words)}))?.click()`);
 const answered = await answers();
+await box(); // the sliders and the switch are in the question box
 await slide(0, 1);
 await until(`document.querySelector(".composer__reasoning output").textContent === "low"`, "the orchestrator's slider at low");
 check("raising the reasoning says what it changes, and that the plan stays at minimal", /The plan is always made at minimal/.test(await js(`document.querySelector(".composer__reasoning .quiet")?.textContent ?? ""`)));
@@ -189,8 +212,9 @@ await click(".composer__review input");
 await type("#question", "What is the maximum drawdown allowed for a Medium-risk portfolio?");
 await click("form.composer button[type=submit]");
 await until(`!!document.querySelector("section.plan .plan__one")`, "the plan");
-const shown = await js(`({ says: document.querySelector(".plan__says").textContent, left: document.querySelectorAll(".plan__one--left").length, calls: document.querySelectorAll(".plan__calls li").length, button: document.querySelector("form.composer button[type=submit]").textContent })`);
-check("with review on, the plan is shown and nothing runs", (await answers()) === answered && /1 of 4 specialists/.test(shown.says) && shown.left === 3 && shown.calls >= 1, JSON.stringify(shown));
+await until(`!document.getElementById("question")`, "the question box, closed over the plan"); // it moves out of the way
+const shown = await js(`({ says: document.querySelector(".plan__says").textContent, left: document.querySelectorAll(".plan__one--left").length, calls: document.querySelectorAll(".plan__calls li").length, box: !!document.getElementById("question") })`);
+check("with review on, the plan is shown and nothing runs", (await answers()) === answered && /1 of 4 specialists/.test(shown.says) && shown.left === 3 && shown.calls >= 1 && !shown.box, JSON.stringify(shown));
 await planButton("Add A4");
 await until(`/You added it/.test(document.querySelector("section.plan")?.textContent ?? "")`, "the wider plan");
 const wider = await js(`({ says: document.querySelector(".plan__says").textContent, why: [...document.querySelectorAll(".plan__one:not(.plan__one--left) .plan__why")].map(e => e.textContent).join(" | "), remove: [...document.querySelectorAll("section.plan button")].some(b => /remove|take out/i.test(b.textContent)) })`);
@@ -201,9 +225,12 @@ await until(`${EXCHANGES} > ${answered} && !document.querySelector(".live") && !
 const ran = await js(`(() => { const c = ${latest}; return { a4: c.querySelector("[aria-label^='A4 Query data']")?.getAttribute("aria-label"), raised: [...c.querySelectorAll(".chip")].map(e => e.textContent).find(t => /Reasoning raised/.test(t)) ?? null }; })()`);
 check("the run does the confirmed plan, and its answer says the reasoning was raised", /done/.test(ran.a4 ?? "") && ran.raised === "Reasoning raised: orchestrator low", JSON.stringify(ran));
 await shot("ui-15b-plan-ran");
+await box();
 await slide(0, 0); // back to what every figure was measured with
 await click(".composer__review input");
 await until(`document.querySelector("form.composer button[type=submit]").textContent.includes("Ask FRIIS")`, "auto mode again");
+await click("#ask-open"); // and the box closed again, as a reader leaves it
+await until(`!document.getElementById("question")`, "the closed question box");
 
 // 5. Restricted: a portfolio manager sees neither the queue, the dashboard nor Admin.
 for (const [path, title] of [["/queue/", "Sign-off queue"], ["/operations/", "Operations"], ["/admin/", "Admin"]]) {
@@ -267,6 +294,20 @@ check("a not-ready probe is counted beside the server errors, not among them", /
 check("the chart plots the single-route questions", (await js(`document.querySelectorAll(".chart__dot").length`)) >= 2);
 const listed = await js(`[...document.querySelectorAll(".rows--pick tbody tr td:nth-child(2)")].map(td => td.textContent).join(" | ")`);
 check("the requests list opens on the questions alone", !/GET|POST/.test(listed), listed);
+// The live flow: the newest question's own path, as a process flow and as an architecture flow.
+// Here it is the override request above: stopped by a rule, and written as a ticket.
+const FLOW = `document.querySelector("[aria-label='Live flow']")`;
+const litBoxes = `[...${FLOW}.querySelectorAll(".flow__box--lit .flow__label")].map(t => t.textContent)`;
+await until(`${litBoxes}.length >= 2`, "the live flow to light the newest question's steps");
+const flow = await js(`({ lit: ${litBoxes}, boxes: ${FLOW}.querySelectorAll(".flow__box").length, moving: ${FLOW}.querySelectorAll(".flow__packet").length, says: ${FLOW}.querySelector(".flow__says").textContent })`);
+check("the live flow lights only the steps the newest question ran, and moves", flow.lit.includes("Input guardrail") && flow.lit.includes("Ticket") && flow.lit.length < flow.boxes && flow.moving > 0 && /to the checked answer/.test(flow.says), JSON.stringify(flow).slice(0, 260));
+const picture = (words) => js(`[...${FLOW}.querySelectorAll(".segmented button")].find(b => b.textContent.includes(${JSON.stringify(words)})).click()`);
+await picture("Architecture");
+await until(`${litBoxes}.includes("FastAPI")`, "the architecture flow");
+const services = await js(`${litBoxes}.join(", ")`);
+check("the architecture flow shows the layers a request crosses and the services this one called", /^Browser, nginx, FastAPI, LangGraph/.test(services) && /PostgreSQL/.test(services), services);
+await shot("ui-7b-live-flow-architecture", 1500);
+await picture("Process");
 await shot("ui-7-operations", 1500);
 await js(`[...document.querySelectorAll("[aria-label='Requests shown'] button")].find(b => /All requests/.test(b.textContent)).click()`);
 await sleep(300);

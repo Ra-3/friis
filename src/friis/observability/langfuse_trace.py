@@ -100,6 +100,7 @@ GRAPH = "LangGraph"  # what LangChain's own handler calls a run of a graph in a 
 KINDS = {
     "graph.guard": "guardrail",  # refuses a prompt injection or an advice request
     "graph.access": "guardrail",  # refuses a question about someone else's portfolio
+    "guardrail.output": "guardrail",  # a number no source holds, wording FRIIS never uses
     "graph.verify": "evaluator",  # A8 checks the draft
     "graph.critique": "evaluator",  # A8 checks the summary
     "graph.escalate": "tool",  # one action: the ticket is written
@@ -181,6 +182,10 @@ def shown_as(span: Span) -> tuple[str, str]:
         return f"{what}{detail}{again}{_at(span)}", KINDS.get(span.name, "tool")
     if span.name == "evaluation.judge":
         return "LLM judge", "evaluator"
+    if family == "guardrail":
+        # "Output guardrail (answer)": what code refuses in a text before it goes out.
+        detail = f" ({said['detail']})" if said.get("detail") else ""
+        return f"{what.capitalize()} guardrail{detail}", "guardrail"
     if span.name == "vector.search":
         return f"VectorStore search{_at(span)}", KINDS[span.name]
     if span.name == "keyword.search":

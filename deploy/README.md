@@ -192,14 +192,17 @@ What the free plan means: 512 MB of memory and a tenth of a CPU, so answers are 
 
 ### On Azure Container Apps, for a demo
 
-For a public address without GitHub: [deploy/azure/deploy.py](azure/deploy.py) puts the one container on Azure Container Apps, in the subscription that already holds the model. Azure builds the image itself (`az acr build`), so no local Docker is needed and a Mac with Apple silicon is no obstacle. **The script has never been run against Azure:** treat its first run as a test of it.
+For a public address without GitHub: [deploy/azure/deploy.py](azure/deploy.py) puts the one container on Azure Container Apps, in the subscription that already holds the model. Where the subscription allows it, Azure builds the image itself (`az acr build`), so no local Docker is needed and a Mac with Apple silicon is no obstacle. **It first ran against Azure on Nov 27,** with `--build local` ("As deployed on Nov 27", below).
 
 ```bash
 az login                                           # once, in your own terminal
 uv run python deploy/azure/deploy.py --plan        # what it would run; no key is shown
 uv run python deploy/azure/deploy.py               # about ten minutes; it ends by printing the address
+uv run python deploy/azure/deploy.py --build local   # where Azure will not build: Docker here builds, and pushes
 uv run python deploy/azure/deploy.py --delete      # when the demo is over: removes everything it made
 ```
+
+- **Where Azure refuses to build** (the first run, Nov 27): a free or student subscription is not allowed the registry's own builds, and `az acr build` ends with `TasksOperationsNotAllowed`. `--build local` makes the same image with Docker on this machine, for the processor Azure runs (`linux/amd64`), and pushes it to the same registry under the same tag; everything after that is unchanged. The web client is built on the machine that builds whatever the target (`--platform=$BUILDPLATFORM` in [single/Dockerfile](single/Dockerfile)): its output is static files, and Next.js under emulation on an Apple laptop is slow or fails. The API's part is built for Azure's processor, under emulation.
 
 - **The Azure CLI** (`az`). Microsoft's way on a Mac is `brew install azure-cli`. On the owner's laptop it was installed on Nov 26 into a Python environment of its own instead (version 2.93.0), because Homebrew would also have upgraded Python, readline, lz4, xz and sqlite under the PostgreSQL and the Node.js that FRIIS runs on:
 
@@ -215,9 +218,44 @@ uv run python deploy/azure/deploy.py --delete      # when the demo is over: remo
 - **What it costs.** Container Apps gives each subscription 180,000 vCPU-seconds, 360,000 GiB-seconds and 2 million requests free every month, and an app scaled to zero is not charged. The script lets the app stop when nobody uses it, so a week of demos stays inside that. The registry is the one part with a daily price (the Basic tier; see Azure's pricing page), which is why `--delete` matters.
 - **The first request after a pause waits** while the container starts, and Astra DB's free plan wakes the same way. Open the address a few minutes before a demo, or run the script with `--always-on` for that day (one replica kept running; a full week of that goes past the free grant).
 - **The keys** are read from `.env` and stored as the app's secrets; settings only point at them (`secretref:`). The script prints none. Nothing from Auth0's Next.js quickstart is sent: FRIIS has no client secret.
-- **The database** is the one `.env` names, Neon `production`. The container applies pending migrations when it starts (0007 on its first start, open item A12).
+- **The database** is the one `.env` names, Neon `production`, unless the shell names another for the run ("A database beside the app", below). The container applies pending migrations when it starts (0007 on its first start, open item A12).
 - **Login is on.** `--auth auth0` is the default and needs open item A9 done before anyone gets in: add the printed address to the application's three lists, then run `check-auth0 --web` with it. `--auth jwt` uses FRIIS's own login instead (`FRIIS_JWT_SECRET` in `.env`, users from `python -m friis.auth create-user`), which works without Auth0. `header` is refused.
-- **Latency there is not SLO 4's figure** until it is measured (open item D9): the model is in the same region, and Neon is in Singapore, so each database statement crosses the Pacific.
+- **Latency there depends on where the database is.** The model is in the same region; with Neon in Singapore each database statement crosses the Pacific. With a database beside the app (below), SLO 4 was measured there on Nov 27 and is met (open item D9).
+
+#### As deployed on Nov 27
+
+- **Address:** https://friis.wittysmoke-3a8ad5e0.eastus2.azurecontainerapps.io/, resource group `friis-demo`, East US 2: registry `friisf7c6a19f51` (Basic), environment `friis-env`, app `friis` with one replica that stays on, half a CPU and 1 GiB.
+- **Built with `--build local`:** the registry's own build is refused for this subscription.
+- **Login is at Auth0 since that evening** (`FRIIS_AUTH_MODE=auth0`, revision `friis--0000005`). The app was first deployed with FRIIS's own login (`--auth jwt`), and every check of that day ran in that mode. The owner then opened the address and reported that Auth0 was not showing, and the mode was changed by a setting, on the image that had been checked (no build; review log F102):
+
+  ```bash
+  az containerapp update --name friis --resource-group friis-demo --set-env-vars \
+    FRIIS_AUTH_MODE=auth0 FRIIS_AUTH0_DOMAIN=<the tenant's domain> \
+    FRIIS_AUTH0_CLIENT_ID=<the application's client ID> FRIIS_AUTH0_AUDIENCE=https://friis-api
+  ```
+
+  None of the four is a secret. Read back there: `GET /api/v1/auth/config` names the tenant, no token and the development header are answered 401, FRIIS's own login 501, and the page offers "Log in with Auth0" and "Create an account". **Nobody has got in through it yet.** Auth0 answers "Callback URL mismatch" until the address is in the application's three lists ("Login with Auth0", step 2), and a login then needs the roles and the Action (steps 3 and 4, open item A9). This says what is still missing:
+
+  ```bash
+  uv run python -m friis.auth check-auth0 --web https://friis.wittysmoke-3a8ad5e0.eastus2.azurecontainerapps.io
+  ```
+
+- **Back to FRIIS's own login is one setting,** and forward again is the same line with `auth0`:
+
+  ```bash
+  az containerapp update --name friis --resource-group friis-demo --set-env-vars FRIIS_AUTH_MODE=jwt
+  ```
+
+  The signing secret was made for the deployment and is still the app's secret, and the users are still in the database. Each person who logs in that way needs a user, made on the deployment's database:
+
+  ```bash
+  FRIIS_DATABASE_URL='<the direct address of the friis database>' \
+    uv run python -m friis.auth create-user --email you@example.com --role cio   # asks for the password
+  ```
+
+  A portfolio manager also takes `--manages "<name>"`, the manager's name as the data has it. Four check users (`check-<role>@friis.test`) are on it from the checks of that day: remove them when they are no longer wanted (`DELETE FROM users WHERE email LIKE 'check-%@friis.test'`).
+- **The database** is `friis` on a Neon project in AWS us-east-2 that the owner made on Nov 27 (about 12 ms from East US 2). The checks and the load test of that day ran on `neondb` on the same server, which holds their 944 tickets.
+- **What it costs** while it stays on is the owner's to watch in the Azure portal: one replica of half a CPU and 1 GiB around the clock, and a Basic registry. `--delete` removes all of it.
 
 #### A database beside the app
 
@@ -234,7 +272,32 @@ FRIIS_DATABASE_URL="$CLOUD_DB" uv run python deploy/azure/deploy.py --always-on
 - **The shell names the cloud's database for one run** (`deploy.merged`): `.env` keeps the laptop's, and the app's secret gets the cloud's. Only the names the script passes on are taken from the shell.
 - Tickets, conversations and the audit log start empty there. The Singapore project is not touched and stays the laptop's database.
 - `--always-on` keeps one replica running: no first request waits for a container to start.
-- **Not done yet** (Nov 27): this was written with the commands' own help and has not been run.
+- **As it went on Nov 27:** the owner made the Neon project in the console (AWS us-east-2, beside Astra DB) and gave its address; the `neon projects create` line above was not run. The address Neon shows first is the pooled one: take `-pooler` out of the host for the direct one. The rest ran as written.
+
+#### Checking a deployment that has login on
+
+The smoke test, the browser check and the load test say who they are with the development header (`X-FRIIS-Role`), which a deployment refuses. [scripts/cloud_check.py](../scripts/cloud_check.py) logs in instead, as a user of each role, with FRIIS's own login (`--auth jwt`):
+
+```bash
+# once, on the deployment's database: a user for each role, all with one password
+for role in risk_manager compliance_officer cio; do
+  FRIIS_DATABASE_URL="$CLOUD_DB" FRIIS_NEW_USER_PASSWORD="$CHECK_PASSWORD" \
+    uv run python -m friis.auth create-user --email "check-$role@friis.test" --role $role
+done
+FRIIS_DATABASE_URL="$CLOUD_DB" FRIIS_NEW_USER_PASSWORD="$CHECK_PASSWORD" \
+  uv run python -m friis.auth create-user --email check-portfolio_manager@friis.test \
+  --role portfolio_manager --manages "Arjun Mehta"
+
+FRIIS_CHECK_PASSWORD="$CHECK_PASSWORD" uv run python scripts/cloud_check.py --url https://<address> \
+  --login 'check-{role}@friis.test' --own "Global Growth Fund" --other "Aurora Emerging Leaders Fund" \
+  --latency eval/golden_v1.jsonl
+```
+
+- It checks that the service is ready, that no token and the development header are refused, the five kinds of question, what each role may and may not see, a ticket from its opening to its one decision, the plan before a run, an ingestion preview, and the dashboard.
+- **`--latency` is SLO 4 where the service runs:** it asks every question of the set once and reads the time to the checked answer from each request's own timeline on the service (the start of the summary, or the whole request when none was written), so the network between the caller and the service is not in the figure.
+- `scripts/load_test.py --login check-risk_manager@friis.test` logs in the same way. Raise `FRIIS_ASKS_PER_MINUTE` for it: an answer of 429 is counted as an error of the run, not as a fast answer.
+- It opens tickets and decides one. Run it before anyone else uses the deployment's database, and remove the check users afterwards if they should not stay.
+- **Both scripts need FRIIS's own login.** While a deployment's login is at Auth0, `POST /api/v1/auth/token` answers 501 and neither gets in: set `FRIIS_AUTH_MODE=jwt` on the app for the check and put `auth0` back afterwards ("As deployed on Nov 27", above). No script logs in through Auth0: that login is a person's, in a browser.
 
 #### How many questions one address may ask
 
@@ -249,6 +312,20 @@ The one-container image's nginx limits what costs money or can be guessed at (re
 - **Who a caller is:** behind a host's load balancer every request arrives from the balancer, so nginx counts the last address the balancer put in `X-Forwarded-For`, and believes that header only from a private network. A caller who writes the header themselves is still counted under their real address.
 - Tried in a real nginx on Nov 27 ([log](../eval/reports/sprint9-2026-11-27/rate-limit-nginx-2026-11-27.log)): 70 plans at once gave 41 answers and 29 refusals; a second address was not held back by the first; 120 health probes and 60 tool calls were all answered.
 
+#### New code, the same settings
+
+A full run of the script writes the app's settings and secrets again from `.env`. For an app that is already there, that is not wanted: on Nov 27 the deployed app's login had been changed to Auth0 by a setting, and its database is not the one `.env` names. `--image-only` changes the code and nothing else:
+
+```bash
+uv run python deploy/azure/deploy.py --image-only --build local --plan   # four commands, no key
+uv run python deploy/azure/deploy.py --image-only --build local          # build, push, point the app at it
+```
+
+- It builds and pushes the image as a full run does, then runs `az containerapp update --image`. It reads no key and sends none; the login mode, the database and the secrets stay as they are.
+- Container Apps keeps the revision before serving until the new one is ready, and the image before stays in the registry ("Going back to the version before", below).
+- **Build `make single-image` and run the three checks first,** on a throwaway database: the smoke test, the browser check and the observability check.
+- **As it stood in the night of Nov 27:** the image with that night's changes (the live flow, the output guardrail as its own step, SLO scores on each trace, three attempts at most) was built in full and passed all three ([log](../eval/reports/sprint9-2026-11-27/predeploy-one-container-live-flow-2026-11-27.log): 32 of 32, 52 of 52, 7 of 7, no error in its log, 164 MiB). **It was not deployed:** the session's own safety check refused to replace the code on the live site without the owner's word. The live site still runs the image of that afternoon.
+
 #### Going back to the version before
 
 Every run of the script builds an image named by its commit and the minute (`friis:<commit>-<yyyymmddhhmm>`), and the registry keeps them all. To put the last one back, point the app at its image again:
@@ -258,7 +335,7 @@ az acr repository show-tags --name <registry> --repository friis --orderby time_
 az containerapp update --name friis --resource-group friis-demo --image <registry>.azurecr.io/friis:<the tag before>
 ```
 
-The settings and the secrets stay as they are; only the image changes. A migration is never undone by this: FRIIS's migrations only add, so the version before runs on the newer schema. **Not drilled yet:** it needs two deployments.
+The settings and the secrets stay as they are; only the image changes. A migration is never undone by this: FRIIS's migrations only add, so the version before runs on the newer schema. **Drilled on Nov 27** on the deployed app: back to the first image and forward again, each switch accepted in 16 s with the address answering throughout ([log](../eval/reports/sprint9-2026-11-27/rollback-drill-2026-11-27.log)).
 
 Any host that runs one container works the same way (Fly.io, Google Cloud Run): give it the same variables, and add its address at Auth0.
 

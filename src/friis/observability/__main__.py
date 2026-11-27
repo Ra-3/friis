@@ -2,7 +2,8 @@
 
 Everything FRIIS keeps in Langfuse beside its traces and datasets, in one command: the
 prompts (friis.prompts.publish), the specialists' skills (friis.skills.publish), what
-each score means, and the dashboard (langfuse_setup). `--review` also queues one
+each score means, the dashboard (langfuse_setup), and the code evaluators that run
+inside Langfuse with their rules (langfuse_evaluators). `--review` also queues one
 experiment's items for a person to read. It can be run again: what is there stays.
 
     uv run --env-file .env python -m friis.observability langfuse --check
@@ -12,6 +13,7 @@ experiment's items for a person to read. It can be run again: what is there stay
 import argparse
 import sys
 
+from friis.observability import langfuse_evaluators as evaluators
 from friis.observability import langfuse_setup as setup
 from friis.prompts import publish as prompts
 from friis.skills import publish as skills
@@ -34,6 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     # A score's definition first: the queue is made with the one a reader marks.
     steps = [setup.publish_score_configs(client, args.check)]
     steps.append(setup.publish_dashboard(client, args.check))
+    # The code evaluators that run inside Langfuse, and the rules that attach them.
+    steps.append(evaluators.publish_evaluators(client, args.check))
     if args.review:
         steps.append(setup.publish_review_queue(client, args.review, args.check))
     made = [

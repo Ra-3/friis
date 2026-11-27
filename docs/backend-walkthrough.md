@@ -222,6 +222,44 @@ What A3 finds goes back to the supervisor, never to another specialist. The supe
 
 Every tool call goes through [`call_tool`](../src/friis/tools/guarded.py): a time limit, one retry for a transient failure only (a dropped connection, a timeout), and an outcome that is returned, never raised. A failed tool the route needed becomes missing data, and missing data escalates (E9). Only the kind of failure reaches the answer ("timed out after 5 s"); the provider's own message stays in the log and the trace (F43). Each agent has two or three tools, checked at startup against `config/agents.yaml`.
 
+### What makes a specialist: its tools
+
+An agent in FRIIS is a specialist because of the two or three tools it may call, and for no other reason. The supervisor (A1) and the planner (A2) have none: they decide who works, and never look anything up.
+
+| Agent | Its tools | What only it can do |
+| --- | --- | --- |
+| A3 Document retrieval | `hybrid_search`, `rewrite_query` | Find the policy clause, with its citation |
+| A4 Portfolio analytics | `sql_query`, `benchmark_returns` | Read portfolio rows through allow-listed SQL templates; index returns from Yahoo Finance |
+| A5 Risk assessment | `risk_tier`, `limit_check`, `approval_route` | Compute a tier, check a limit, name the approval level |
+| A6 Compliance validator | `hybrid_search`, `web_search` | Find the regulatory clause; outside context only with `FRIIS_EXTERNAL_TOOLS=1` |
+| A7 Escalation manager | `evaluate_triggers`, `open_ticket` | Apply E1 to E9 and write the ticket |
+| A8 Answer verifier | `ungrounded_numbers`, `confidence`, `calculator` | Refuse a number no source holds |
+
+```mermaid
+flowchart LR
+    A1["A1 supervisor: no tools"] --> A3 & A4 & A5 & A6
+    A3["A3 documents"] --> T1["hybrid_search"] & T2["rewrite_query"]
+    A4["A4 data"] --> T3["sql_query"] & T4["benchmark_returns"]
+    A5["A5 risk"] --> T5["risk_tier"] & T6["limit_check"] & T7["approval_route"]
+    A6["A6 compliance"] --> T1 & T8["web_search"]
+    T1 --> S1[("Astra DB and PostgreSQL")]
+    T3 --> S2[("PostgreSQL")]
+    T4 --> S3(["Yahoo Finance"])
+    T8 --> S4(["Tavily, Serper or DuckDuckGo"])
+```
+
+**Where a tool is configured, in three places that are held together by tests:**
+
+1. **The registry**, [`src/friis/tools/__init__.py`](../src/friis/tools/__init__.py) (`TOOLS`): each tool's name, the function it is, and one line on what it does. A tool that is not here does not exist.
+2. **The assignment**, [`config/agents.yaml`](../config/agents.yaml) (`tools:` under each agent): which agent may call which tool. [`agents/budgets.py`](../src/friis/agents/budgets.py) refuses to start unless every name is registered and each agent has two or three tools, or none.
+3. **The MCP server**, [`src/friis/mcp_server.py`](../src/friis/mcp_server.py): the read-only tools (`risk_tier`, `limit_check`, `approval_route`, `calculator`, `benchmark_returns`, `web_search`) served over the Model Context Protocol with the `mcp` package, on stdio. [`.mcp.json`](../.mcp.json) names it `friis-tools` and starts it with `uv run python -m friis.mcp_server`, so any MCP client (Claude Code, an IDE) calls the same functions the agents call.
+
+Inside a run the agents call these functions directly, through `call_tool`, and not over MCP: a process boundary on every tool call would cost time and add a failure, and the budgets, the trace and the retry live in `call_tool`. MCP is how the same tools are offered outside FRIIS. The other eight servers in `.mcp.json` (Neon, Astra DB, Langfuse, Auth0, Azure, Tavily, Yahoo Finance, Playwright) are tools for whoever works on FRIIS; no agent calls one.
+
+### Three attempts at most
+
+An agent's call is tried three times at most: the first attempt and two more (`MAX_ATTEMPTS` in [`tools/guarded.py`](../src/friis/tools/guarded.py), the owner's rule of Nov 27). The configuration asks for less: one retry of a model or tool call that failed (`step_retries_on_error: 1`) and one redraft when A8 finds a fixable gap (`reflection_retries: 1`), so two attempts today. The cap holds in three places: the configuration refuses a value above two retries, `call_tool` clamps whatever it is passed, and the graph's model call does the same. After the last attempt the step reports missing data and the question goes to a person (E9).
+
 ## 9. Data and tickets
 
 - **Pool** ([pool.py](../src/friis/db/pool.py)). Autocommit connections with a statement timeout, and a bounded wait for a free one, so a slow database gives a 503 instead of a hung request.

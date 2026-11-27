@@ -68,6 +68,10 @@
   --r-4: 20px;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --rail: 272px;
+  /* The lower right corner of the window: how far a thing there stands from the edges,
+     and the size of the round button the Ask screen keeps there. */
+  --corner-gap: 20px;
+  --corner-size: 52px;
 }
 
 :root[data-theme="light"] {

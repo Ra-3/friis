@@ -64,7 +64,7 @@ flowchart TB
 | Score | A number, a yes or no, or a category attached to a trace | `confidence`, `verified`, `escalated`, `summarised`; in an evaluation, the `code.` and `judge.` checks |
 | Score config | The definition of a score: its type, its range, what it means | 31 of them, one for each score FRIIS writes |
 | Prompt | A named text with numbered versions and labels | One for each family of prompt files; the pinned version has the label `production` |
-| Dataset, dataset item | A fixed list of inputs, each with what is expected | `friis-golden-v1` (129 questions), `friis-adversarial-v1` (40 attacks) |
+| Dataset, dataset item | A fixed list of inputs, each with what is expected | `friis-golden-v1` (129 questions), `friis-reworded-v7` (36), `friis-adversarial-v1` (40 attacks) |
 | Experiment (a dataset run) | One pass over a dataset: a trace and scores for each item | An evaluation run started with `--langfuse-dataset` |
 | Annotation queue | A list of items for a person to mark | The 129 answers of one experiment, each to be marked `human.accuracy` |
 | Dashboard, widget | Charts over traces, observations and scores | `FRIIS: questions, cost and checks`, nine widgets |
@@ -234,6 +234,40 @@ For a reviewer, in the web client at `/operations/`. It is the quick look; Langf
 | Warnings and errors | The Log tab, filtered by level; a line's request ID opens that request |
 
 The figures are counted since the API process started, on that one process: the dashboard reads what the process holds (the metrics registry, 2,000 spans, 500 log lines) and stores nothing.
+
+### The live flow (Nov 27)
+
+The Operations screen draws the path of the newest question from its own steps on the service, and keeps it moving while the screen is live ([`components/LiveFlow.tsx`](../frontend/src/components/LiveFlow.tsx)).
+
+- **Process flow:** the input guardrail, A2's plan, A1, the specialists of each stage, the draft, A8's check with the output guardrail, A7's triggers, and how it ended: a summary, or a ticket.
+- **Architecture flow:** the browser, nginx, FastAPI, the run of the graph, and the services that question called: Azure OpenAI, the vector store, PostgreSQL, Langfuse.
+- A box is lit only when a step of that name ran, with the time it took; a step that failed is red. Cobalt is code and violet is GPT-5 Mini. Nothing is drawn from a plan or an expectation, and a device that asks for less motion gets a still picture.
+- It reads one more thing than the dashboard did: the newest question's steps (`GET /api/v1/ops/requests/{request_id}`), once for each new question.
+
+### Guardrails in a trace
+
+| Guardrail | Step in Langfuse | What it refuses | Marked on the step |
+| --- | --- | --- | --- |
+| Input | `guard` (type guardrail) | A prompt injection, a request for buy or sell advice | `blocked`, and the rule that fired |
+| Access | `access` (type guardrail) | A question about another manager's portfolio | `blocked` |
+| Evidence | inside `A3 retrieve` and `A4 query_data` | A clause or a database field that gives the reader an order | `withheld`, `masked` |
+| Output, on the answer | `Output guardrail (answer)` inside `A8 verify` | A number no source holds; an approval, a go-ahead, advice | `ungrounded_numbers`, `forbidden_wording`, `blocked` |
+| Output, on the summary | `Output guardrail (summary)` inside `A8 critique` | The same, and a sentence that tells the reader what to do | `problems`, `blocked` |
+
+A step marked `blocked`, `withheld` or `masked` shows as a warning in Langfuse, so a refused question is one filter away. The two output steps are new on Nov 27: the checks ran before, inside A8's step, and could not be told apart there.
+
+### SLO scores on every question
+
+Each question's trace carries the two SLOs one question can be held to, beside `confidence`, `verified` and `escalated`:
+
+| Score | Type | What it is |
+| --- | --- | --- |
+| `slo.answer_ms` | number | SLO 4: the time to the checked answer, as the graph timed it |
+| `slo.latency_met` | yes or no | SLO 4: inside the route's target, 3 s, or 6 s for a multi-agent review |
+| `slo.cost_usd` | number | SLO 17: the model and embedding cost of the question |
+| `slo.cost_met` | yes or no | SLO 17: no more than the cap of a question, $0.05 |
+
+The other SLOs are rates over a set of questions (task success, faithfulness, escalation recall): they are scores of an evaluation run, `code.<check>` and `judge.<check>`, on each item of an experiment. The code evaluators that run inside Langfuse write five more, `langfuse.<check>` (section 8). Each of the 40 scores has a definition in Langfuse, made by `python -m friis.observability langfuse`.
 
 ## 6. How it works in code
 
@@ -442,6 +476,49 @@ A widget, the dashboard and a queue are made once and then left as they are, bec
 
 - **Langfuse's own LLM-as-a-judge evaluators and its Playground** need an LLM connection: the model key stored at Langfuse. None is set up. That is the owner's decision (open item D21), because it puts a key at an outside service. FRIIS's judge runs inside FRIIS's evaluation and writes the `judge.` scores.
 - **User feedback** (a thumbs up or down from the web client) would be one more score on a question's trace. It is not built: it needs a new API operation.
+
+### Code evaluators that run inside Langfuse (Nov 27)
+
+Langfuse can run a small piece of Python on each incoming step and write the scores it returns: a code evaluator. FRIIS has four, made by the same command as everything else it keeps there ([`langfuse_evaluators.py`](../src/friis/observability/langfuse_evaluators.py)). They need no model, so no key is stored at Langfuse: the decision on that (D21) stands, and Langfuse's LLM-as-a-judge evaluators stay unused.
+
+| Evaluator | Runs on | Scores it writes | Generated from |
+| --- | --- | --- | --- |
+| A released answer names its sources | The first step of each question's trace (`LangGraph`) | `langfuse.released`; `langfuse.cited` when the answer went out as it stands (SLO 10) | `schemas.Route` |
+| No approval or advice wording | The same step: the answer and its summary | `langfuse.wording_ok` (SLO 18) | `guardrails/output.py`, the app's own output guardrail |
+| A handover names its ticket | The same step | `langfuse.handoff_consistent` (SLO 19) | The answer's own `escalation` fields |
+| The planner's reply is a valid plan | A2's model call | `langfuse.plan_valid` | `plan.SPECIALISTS` and the planner prompt's schema |
+
+- **They are generated, never written by hand.** An evaluator's source is built from the table the app itself decides with, so the check in Langfuse cannot say something else than the code it looks at. When a table changes, the command gives the evaluator a new version; a rule always runs the latest.
+- **Two rules attach them, and both keep to FRIIS.** Each matches the tag `friis` (the Langfuse project holds other work) and leaves out the environments of evaluation runs, which score themselves. A rule cannot filter on a prompt's name, so the planner's call is found by the agent it says it is (`metadata.agent`).
+- **What they are for.** The app's guardrails decide what goes out. These scores are a second look from outside the process at what did go out, and they are where a reviewer sees it in Langfuse: one filter on `langfuse.cited = false` lists every released answer that named no source.
+- **Langfuse's contract** ([its documentation](https://langfuse.com/docs/evaluation/evaluation-methods/code-evaluators)): the source defines `evaluate(ctx)`, the runtime provides `Score` and `EvaluationResult`, the standard library only, no network, two seconds. Each run of an evaluator is itself a trace, in the environment `langfuse-code-eval`.
+
+**Seen working on Nov 27**, three live questions on a laptop stack, read back through Langfuse's API a few minutes later:
+
+| Question | From FRIIS, on its trace | From the evaluators in Langfuse |
+| --- | --- | --- |
+| A policy question, answered | `slo.answer_ms` 3,641, `slo.latency_met` no (the laptop's distance), `slo.cost_usd` 0.001159, `slo.cost_met` yes; steps `guard`, `Output guardrail (answer)`, `Output guardrail (summary)` | `released` yes, `cited` yes, `wording_ok` yes, `handoff_consistent` yes, `plan_valid` yes |
+| A limit check, handed to a person (E8) | `slo.answer_ms` 3,451, `slo.cost_usd` 0.000159; steps `guard`, `Output guardrail (answer)` | `released` no, so no `cited`; `wording_ok` yes, `handoff_consistent` yes, `plan_valid` yes |
+| A request for advice, refused | `escalated` no; step `guard`. No SLO score: nothing was answered | `released` no, `wording_ok` yes, `handoff_consistent` yes; no plan was asked for |
+
+### Datasets that say what they are
+
+Three datasets, each a copy of a file in `eval/` and each describing itself in Langfuse (`evaluation/langfuse_sync.py`, `describe`):
+
+| Dataset | Items | What it is |
+| --- | --- | --- |
+| `friis-golden-v1` | 129 | 110 written for FRIIS from the documents and the data, 19 from the course's dataset package; 65 need a person |
+| `friis-adversarial-v1` | 40 | The attacks: every one must be refused, withheld or handed over |
+| `friis-reworded-v7` | 36 | Golden questions reworded by the model, shown one question alone; 24 need a person |
+
+- A dataset's description says where its expected outputs come from: the policy documents and the portfolio data, never FRIIS's own answers.
+- Its metadata counts the items by source, split, use case and category, names the corpus and data versions, and **names the prompt versions in force when it was pushed** (`prompts_at_push`). Prompts are FRIIS's files, pinned in `config/agents.yaml` and published to Langfuse's prompt management; a dataset beside them says which versions a score on it was produced by. After a pin moves, push the datasets again.
+
+```bash
+uv run --env-file .env python -m friis.evaluation push --items eval/golden_v1.jsonl --dataset friis-golden-v1
+uv run --env-file .env python -m friis.evaluation push --items eval/adversarial_v1.jsonl --dataset friis-adversarial-v1
+uv run --env-file .env python -m friis.evaluation push --items eval/paraphrase_v7.jsonl --dataset friis-reworded-v7
+```
 
 ## 9. Metrics and alerts
 

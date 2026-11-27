@@ -51,9 +51,13 @@ describe("OperationsView", () => {
     const tiles = within(await screen.findByRole("region", { name: "Key figures" }));
     const tile = (label: string) => tiles.getByText(label).closest(".tile")!;
     expect(tile("Questions")).toHaveTextContent("41 with a person, 1 refused");
-    expect(tile("P95 latency, single route")).toHaveTextContent("2.41 sTarget 3.00 s, median 1.89 s");
-    expect(tile("P95 latency, single route").querySelector(".dot--ok")).not.toBeNull(); // inside the target
-    expect(tile("P95 latency, full risk review")).toHaveTextContent("—Target 6.00 s, 0 questions");
+    // SLO 4 is the time to the checked answer (D14): the tile says so, and gives the
+    // complete response, summary included, beside it.
+    expect(tile("P95 to the checked answer, single route")).toHaveTextContent(
+      "2.41 sTarget 3.00 s, median 1.89 s; complete response 2.41 s",
+    );
+    expect(tile("P95 to the checked answer, single route").querySelector(".dot--ok")).not.toBeNull(); // inside the target
+    expect(tile("P95 to the checked answer, full risk review")).toHaveTextContent("—Target 6.00 s, 0 questions");
     expect(tile("Cost per question")).toHaveTextContent("$0.00021Target $0.02");
     expect(tile("Model calls")).toHaveTextContent("2,090 tokens in, 37 out, 0 failed");
     expect(tile("Server errors")).toHaveTextContent("061 requests answered since start");
@@ -90,11 +94,14 @@ describe("OperationsView", () => {
   it("marks a latency over its target, and has no Langfuse button when it is not connected", async () => {
     const slow = opsSummary();
     slow.single_route.p95_ms = 4748;
+    slow.single_route.complete_p95_ms = 8092;
     slow.langfuse_url = null;
     slow.server_errors = 2;
     show(fakeApi({ opsSummary: vi.fn(async () => slow) }));
     const tiles = within(await screen.findByRole("region", { name: "Key figures" }));
-    expect(tiles.getByText("P95 latency, single route").closest(".tile")!.querySelector(".dot--bad")).not.toBeNull();
+    const latency = tiles.getByText("P95 to the checked answer, single route").closest(".tile")!;
+    expect(latency.querySelector(".dot--bad")).not.toBeNull();
+    expect(latency).toHaveTextContent("complete response 8.09 s");
     expect(tiles.getByText("Server errors").closest(".tile")!.querySelector(".dot--bad")).not.toBeNull();
     expect(screen.queryByRole("link", { name: "Open Langfuse" })).not.toBeInTheDocument();
   });

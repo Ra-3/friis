@@ -8,11 +8,19 @@ find an approval route (15%), read the reviewer queue (10%). The report gives co
 errors and nearest-rank P50, P95 and P99 per operation. Exit code 1 means a 5xx or a
 transport error happened, or the question P95 exceeded --slo-ms (SLO 4: 3,000 ms on
 a single route). Until the agent graph exists this measures the API's own overhead.
+
+Where login is on (a deployment), a development header is refused: `--login EMAIL` logs
+in as that user of FRIIS's own login, with the password in FRIIS_CHECK_PASSWORD, and
+every call carries the token. Use a reviewer: the mix reads the reviewer's queue. An
+answer of 429 means the run itself was held back by the rate limit of the one-container
+image (deploy/README.md): it is an error of the run and is not timed, because a refusal
+comes back at once and would make the service look fast.
 """
 
 import argparse
 import asyncio
 import math
+import os
 import random
 import sys
 import time
@@ -48,6 +56,22 @@ MIX: list[tuple[str, float, Call]] = [
         lambda c, r: c.get("/api/v1/escalations", params={"limit": 50}, headers=REVIEWER),
     ),
 ]
+
+
+def bearer(
+    url: str, email: str | None, transport: httpx.BaseTransport | None = None
+) -> dict[str, str]:
+    """The header every call carries: nothing in header mode, or a token from FRIIS's own
+    login for `email`, whose password is read from FRIIS_CHECK_PASSWORD."""
+    if email is None:
+        return {}
+    with httpx.Client(base_url=url, timeout=30, transport=transport) as client:
+        reply = client.post(
+            "/api/v1/auth/token",
+            json={"email": email, "password": os.environ.get("FRIIS_CHECK_PASSWORD", "")},
+        )
+        reply.raise_for_status()
+        return {"Authorization": f"Bearer {reply.json()['access_token']}"}
 
 
 @dataclass
@@ -96,6 +120,9 @@ async def run(client: httpx.AsyncClient, users: int, seconds: float, seed: int =
             except httpx.HTTPError as exc:
                 report.errors[name].append(type(exc).__name__)
                 continue
+            if response.status_code == 429:  # held back by a rate limit: not a measurement
+                report.errors[name].append("429")
+                continue
             report.latencies_ms[name].append((time.perf_counter() - start) * 1000)
             if response.status_code >= 500:
                 report.errors[name].append(str(response.status_code))
@@ -110,11 +137,15 @@ def main() -> int:
     parser.add_argument("--users", type=int, default=50)
     parser.add_argument("--seconds", type=float, default=30.0)
     parser.add_argument("--slo-ms", type=float, default=3000.0)
+    parser.add_argument("--login", help="log in as this user of FRIIS's own login (a reviewer)")
     args = parser.parse_args()
+    headers = bearer(args.url, args.login)
 
     async def go() -> Report:
         limits = httpx.Limits(max_connections=args.users)
-        async with httpx.AsyncClient(base_url=args.url, timeout=30, limits=limits) as client:
+        async with httpx.AsyncClient(
+            base_url=args.url, timeout=30, limits=limits, headers=headers
+        ) as client:
             return await run(client, args.users, args.seconds)
 
     report = asyncio.run(go())
