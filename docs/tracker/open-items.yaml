@@ -282,6 +282,14 @@ items:
     how: "The owner's to decide, because it stores the Azure OpenAI key at an outside service. If yes: Langfuse, Settings, LLM connections, add the Azure OpenAI deployment; a separate key with a spending limit is better than the one FRIIS runs on. Without it nothing is missing from the evaluation: FRIIS's own judge writes judge.<check> on every experiment item, and every prompt version is in Langfuse's prompt management"
     task: "20, 55"
 
+  - id: D22
+    kind: Decision
+    status: Decided
+    item: "F88: how to answer for the core deliverables FRIIS does not have (LCEL, gRPC, WebSocket, GitHub Pages, Vercel, PyPI, an M365 agent)"
+    unblocks: "A straight answer when a reviewer asks for one of them"
+    how: "Decided by the owner on Nov 27: add one small chain and explain. Built the same day (review log F89): the evaluation's judge is one LCEL chain, read | ask | score, with FRIIS's own client as the model step, so nothing a question does has changed. The others are explained and not built: gRPC was cut in ADR-005 and server-sent events fit a one-way stream; Pages, Vercel, PyPI and the M365 agent are platforms or optional homework outside the product (docs/mentor-reviews.md, Nov 27). Still open, with the deployment (A7): a rate limit before the address is given out, a few lines in deploy/single/nginx.conf.template"
+    task: "53, 56"
+
   # ---- Reviews the owner fixes -----------------------------------------------------------
   - id: R1
     kind: Review

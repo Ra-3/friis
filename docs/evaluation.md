@@ -62,7 +62,7 @@ The first 120 items keep the capstone pack's proportions (15 : 10 : 10 : 10 : 5)
 | --- | --- |
 | Systems (`harness.py`) | `rules` reports only what the routing rules decide. `api` asks a running FRIIS. `graph` runs the agent graph in process on a database you name, with tickets in memory |
 | Code scorers (`scorers.py`) | Route, risk, escalation, triggers, citations, rows, grounded numbers, the summary's grounding. Deterministic and free |
-| Judge (`judge.py`) | Faithfulness, relevance, accuracy and an overall grade, in steps of 0.25 |
+| Judge (`judge.py`) | Faithfulness, relevance, accuracy and an overall grade, in steps of 0.25. Written as one LCEL chain, three steps joined with the pipe operator (read, ask, score), with FRIIS's own client as the model step |
 | Repeatability (`repeatability.py`) | Compares the factual signature of each item across repeated runs |
 | Report (`report.py`) | The SLO table with its targets, the items that failed, the slowest items, the plan each use case ran, and a table of summaries. Anything not measured says so with the reason |
 | Gate (`__main__.py`) | `--gate` exits 1 when a code check falls below a committed baseline |

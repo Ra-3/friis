@@ -30,6 +30,7 @@ PORT = 9333
 _ids = itertools.count(1)
 
 DOCS = [
+    (["docs/PROJECT.md"], "FRIIS_Project_Documentation.pdf"),
     (["docs/requirements.md"], "FRIIS_Requirements.pdf"),
     (["docs/architecture.md"], "FRIIS_Architecture.pdf"),
     (["docs/rag-pipeline.md"], "FRIIS_RAG_Pipeline.pdf"),
@@ -41,6 +42,7 @@ DOCS = [
     (["docs/production-readiness.md"], "FRIIS_Production_Readiness.pdf"),
     (["docs/review-log.md"], "FRIIS_Code_Review_Log.pdf"),
     (["docs/mentor-reviews.md"], "FRIIS_Mentor_Reviews.pdf"),
+    (["docs/project-audit.md"], "FRIIS_Project_Audit.pdf"),
     (
         sorted(str(p.relative_to(ROOT)) for p in (ROOT / "docs/adr").glob("ADR-*.md")),
         "FRIIS_ADRs.pdf",

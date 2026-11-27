@@ -138,8 +138,14 @@ Check tool docstrings as each tool is built.
 - **Keys:** the model key (Azure OpenAI), Langfuse (since Nov 15), Astra DB and Tavily (since Nov 20) all exist.
   - Nothing may need a key to start or to pass its tests: `tests/test_external_services.py` checks this and blocks any outbound call.
   - Its live tests (`external` marker) run only with `FRIIS_RUN_EXTERNAL=1`.
+- **MCP servers of a coding session** (`.mcp.json`; six added Nov 26: `yahoo-finance`, `tavily`, `langfuse`, `astra-db`, `auth0`, `azure`): tools for whoever works on FRIIS. FRIIS's agents call none of them, and a number in an answer comes from FRIIS's own tools (`friis-tools`).
+  - **A downloaded server names its exact version, and `.mcp.json` holds no key.** A key reaches a server through `scripts/mcp_keys.py`, which hands it the keys its line names and leaves out the rest of `.env`. `tests/test_mcp_keys.py` holds both rules.
+  - **Astra DB and Langfuse are read through MCP and written by FRIIS's own commands** (`friis.retrieval ingest`, `python -m friis.observability langfuse`): `.claude/settings.json` denies their writing tools.
+  - **`auth0` serves a named list of tools:** the reads, and the three that make and deploy an Action (A9). Its tools that write a client secret into `.env` stay off the list. It starts once the owner has logged in with its `init` command.
+  - `azure` is read-only and answers once the owner has run `az login`; deployment stays `deploy/azure/deploy.py`.
+  - `yahoo-finance` is a community package (`yfmcp`): read its code again before moving its version.
 - **Evaluation datasets:** build them when the owner asks; the plan is in [docs/evaluation.md](docs/evaluation.md), section 2.
-- **Documents:** `docs/` holds eleven documents, one concern each, listed in the README (Documents). They were merged from 25 on Nov 25 at the owner's request.
+- **Documents:** `docs/` holds thirteen documents, one concern each, listed in the README (Documents): eleven since the merge from 25 on Nov 25 at the owner's request, and two the owner asked for on Nov 27, `docs/PROJECT.md` (the whole project in one document) and `docs/project-audit.md` (the build held to its specification: 117 of 131 requirements fully implemented, review log F88 and F89). The course's core deliverables list is answered in `docs/mentor-reviews.md`.
   - Add to the document that owns the concern; do not create a new one for a brief, a plan or a session's notes.
   - A mentor session goes into `docs/mentor-reviews.md`, and a finding into `docs/review-log.md`.
   - `scripts/build_pdfs.py` (`DOCS`) builds one PDF for each document; rebuild after a change the owner will present.
@@ -227,6 +233,7 @@ Check tool docstrings as each tool is built.
     - A step that cannot get its data adds to `missing`, and missing data escalates (E9). Keep that: the graph fails closed.
     - A5/A6 establish only what their use case's main flow computes; A7 applies E1–E9 from `config/policy_limits.yaml` to those facts.
     - Test the LLM path with recorded replies (`tests/test_graph.py::Recorded`), never the network.
+    - **LCEL is used in one place, the evaluation's judge** (`evaluation/judge.py`, the owner's decision of Nov 27, F89): `read | ask | score`, three of FRIIS's own functions joined as LangChain runnables, with FRIIS's own client as the model step. A question's own path stays LangGraph and that client: do not move a graph step's model call into a LangChain chat model, because the budgets, the cost and the trace live in `llm/client.py`.
     - External context (web search for A6) runs only with `FRIIS_EXTERNAL_TOOLS=1`.
   - **Evaluation:** use `python -m friis.evaluation run --items … --system rules|api|graph`.
     - `--system graph` needs `--database-url` or `FRIIS_EVAL_DATABASE_URL`, a database with finance-v2 and the corpus; never Neon `production`. Tickets stay in memory.

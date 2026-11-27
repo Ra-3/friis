@@ -1,6 +1,6 @@
 # FRIIS Mentor Reviews
 
-Nov 6, 13 and 15, 2026 · the three mentor sessions in one record · merged Nov 25, 2026
+Nov 6, 13 and 15, 2026, and the core deliverables list of Nov 27 · the mentor's questions in one record · merged Nov 25, 2026
 
 Each section keeps the answers as they were given on its date. Where the build has moved on, a line marked **Since then** says what is true today. For the current design, read the [architecture](architecture.md), the [RAG pipeline](rag-pipeline.md) and the [backend walkthrough](backend-walkthrough.md).
 
@@ -11,6 +11,7 @@ Each section keeps the answers as they were given on its date. Where the build h
 | Nov 6 | Backend wiring: what was built and tested | steps 1–5 of ADR-005 | A status brief, six decisions |
 | Nov 13 | RAG, determinism and evaluation | `32ae68d` (Prototype 1) | Seven questions |
 | Nov 15 | RAG storage and multi-agent design | `4ee9c5e` | Eleven questions (R1–R5, M1–M6) |
+| Nov 27 | The core deliverables list | `64c5a54` | 32 items by course: eleven answered on Nov 15, 21 answered here |
 
 ## What has changed since these answers
 
@@ -267,6 +268,158 @@ On Nov 15, live: $0.0005 a question, task success 0.708, and a policy answer in 
 - **With what:** a ticket with a six-part packet: the conversation, the clauses quoted, the rows read, the risk tier, the confidence and the reasoning trace.
 - **Rule:** FRIIS approves nothing. A reviewer decides once.
 - **Not built:** resuming the same conversation after the decision. The run ends when the ticket opens.
+
+## Nov 27 · The core deliverables list
+
+The list has 32 items by course. Eleven were answered on Nov 15 (R1 to R5 and M1 to M6, above). The other 21 are answered here. Each says whether FRIIS does it, so nothing is claimed that the code does not show; the [project review](project-audit.md) holds every item to its evidence.
+
+| Group | Met | Partly | Not in FRIIS |
+| --- | --- | --- | --- |
+| RAG (5) | All five, answered in R1 to R5 | | |
+| Multi-agent (6) | All six, answered in M1 to M6; the flow diagram is in the [project documentation](PROJECT.md), section 6.1 | | |
+| Course 2 (5) | Agent control, observability platform, LCEL (one chain), frontend | Auth0: built, no real login yet | |
+| Course 1 (6) | Testing, database, endpoints, data types and errors, code quality | Protocols: REST and SSE | gRPC, WebSocket |
+| Cloud and platform (6) | Neon, Microsoft Foundry, Langfuse | Auth0 | GitHub Pages, Vercel |
+| Optional homework (4) | Why multi-agent | Skills | PyPI, an M365 agent |
+
+### Course 2
+
+**1. How is a single agent's behaviour controlled?** By the harness around the model, not by the model.
+
+| Control | In FRIIS |
+| --- | --- |
+| The prompt | One versioned file per prompt, pinned in `config/agents.yaml`; the reply must fit a JSON schema |
+| A budget | Each agent has a limit on steps, model calls, tool calls, tokens in and out, and seconds |
+| Its tools | Two or three named tools per agent, each called with a time limit and one retry (`tools/guarded.py`) |
+| A closed choice | The planner picks specialists from a list of four; it cannot invent a step |
+| Guardrails | Code before the model, on the text it reads, and on the answer's wording |
+| A checker | A8 verifies the draft; a draft rejected twice is never released |
+| Fail closed | Any error, timeout or exceeded budget becomes a ticket |
+
+**2. Which observability platform, and what does it cover?** Langfuse.
+
+| Area | What FRIIS keeps there |
+| --- | --- |
+| Prompt management | 15 prompt versions; the pinned one is labelled `production`; each model call links to its version, so cost and latency can be read per version |
+| Tracing | One trace per question: each agent's step, each model call with tokens and cost, each search and tool |
+| Evaluation | 31 score definitions; scores named by who judged: `code.`, `judge.`, `human.` |
+| Datasets | 129 golden questions and 40 attacks |
+| Automated tests | An evaluation run published as an experiment on a dataset |
+| Manual tests | A queue in which a person marks each answer. Nobody has read an item yet |
+
+**3. Auth0 and OAuth 2.0.** The web client is a single-page application, so it uses the authorization code flow with PKCE and holds no client secret.
+
+1. The browser sends the user to Auth0 with a code challenge.
+2. Auth0 logs the user in and returns a one-time code.
+3. The browser exchanges the code and its verifier for an access token.
+4. Every API call carries the token. The API checks its signature with Auth0's public keys (RS256), its issuer, its audience and its expiry, and reads one FRIIS role from a claim.
+
+**State:** built and tested against a stand-in tenant. The owner's tenant passes the configuration check; its first real login was refused because its tokens carry no role yet (open item A9).
+
+**4. LCEL.** LangChain Expression Language composes steps with the pipe operator, `prompt | model | parser`, and every piece can be invoked, streamed or batched the same way.
+
+**FRIIS uses it in one place: the evaluation's judge** (`src/friis/evaluation/judge.py`, added Nov 27). Judging one answer is a straight line with no branch, which is what LCEL is for:
+
+```python
+self.chain = (
+    RunnablePassthrough.assign(values=RunnableLambda(self._read))  # what the prompt needs
+    | RunnablePassthrough.assign(reply=RunnableLambda(self._ask))  # the model
+    | RunnableLambda(self._score)  # the reply, as scores
+)
+scores = await self.chain.ainvoke({"item": item, "obs": obs})
+```
+
+| Piece | What it does here |
+| --- | --- |
+| The pipe operator | Joins the steps: each one's output is the next one's input |
+| `RunnableLambda` | Makes one of FRIIS's own functions a step |
+| `RunnablePassthrough.assign` | Runs a step and adds its result to what flows on, so the last step still has the item beside the reply |
+| `ainvoke`, `abatch` | Every chain gets these for free: one answer, or several at once |
+
+- **The model step is FRIIS's own client,** not a LangChain chat model. So the prompt version, the cost per question and the trace are exactly what they were, and three live questions judged through the chain on Nov 27 read back as before.
+- **Why not in a question's own path?** That path has branches, parallel stages and loops (a redraft, a rewrite), and a plan that code must hold to the rules. That is a graph, so it is LangGraph. LCEL fits the one part that is a straight line.
+
+**5. Which frontend components?** React 19 on Next.js 16, exported as static files, in TypeScript.
+
+| Part | What it is |
+| --- | --- |
+| Five screens | Ask, Sign-off queue, Operations, Admin, Service status (`frontend/src/app/`) |
+| The answer card | The run graph, and tabs for the answer, its sources and its trace |
+| The shell | A rail, a command palette, toasts, the request drawer (`frontend/src/desk/`, `ui/`) |
+| Charts | Hand-drawn SVG: a bar list and a latency chart (`frontend/src/charts/`) |
+| Login | `@auth0/auth0-spa-js` |
+| Types | Generated from `docs/openapi.json`, never written by hand |
+
+### Course 1
+
+**1. Testing.** 1,192 backend tests and 132 web client tests. Branch coverage is 97.88%, and a build fails under 95%.
+
+| Kind | Example |
+| --- | --- |
+| Unit | A risk score of 78 is Tier 4 (`test_risk_tier.py`) |
+| Integration | The ticket store and the SQL tool on a real PostgreSQL (`test_postgres.py`) |
+| Contract | The API against `docs/openapi.json` (`test_openapi.py`) |
+| Property | Hypothesis tries inputs nobody wrote down (`test_properties.py`) |
+| Concurrency and chaos | 40 reviewers racing on one ticket; the database down |
+| Mutation | Small bugs planted in the money and safety logic must be caught (`scripts/mutation_gate.py`) |
+| End to end | The smoke test over all 27 operations; a real browser driving the pages |
+
+**2. Protocols.**
+
+| Protocol | In FRIIS | Why |
+| --- | --- | --- |
+| REST | Yes: 25 live operations, JSON, one error shape | Simple, cacheable semantics, readable in Swagger |
+| Server-sent events | Yes: the answer stream and the operations feed | The server pushes one way over plain HTTP, and the browser reconnects by itself |
+| WebSocket | No | It is for two-way traffic; FRIIS's streams are one-way |
+| gRPC | No | Planned for an agent service and cut ([ADR-005](adr/ADR-005-protocols-and-cloud.md)); it suits typed calls between services |
+| MCP | Yes: the read-only tools, for other clients | `python -m friis.mcp_server` |
+
+**3. Connecting to the database.** psycopg 3 with an async connection pool, opened when the application starts (`db/pool.py`). Connections are autocommit, each statement has a five-second limit, and an idle connection is tested before use. The address is Neon's direct one; a local PostgreSQL is chosen only if Neon does not answer at startup. Astra DB is reached over HTTPS with `astrapy`.
+
+**4. API endpoints.** 27 operations, listed in the [project documentation](PROJECT.md), section 7.
+
+**5. Python data types, and custom error handling.**
+
+| Type | Count | Used for |
+| --- | --- | --- |
+| Pydantic `BaseModel` | 83 | Everything that crosses a boundary: requests, responses, configuration, evaluation items |
+| Frozen `dataclass` | 40 | Values inside the service: a retrieved clause, a tool's result, a span |
+| `Protocol` | 10 | Interfaces: a vector store, an embedder, a model client |
+| Enumeration | 4 | Closed sets: routes, ticket states |
+| `TypedDict` | 1 | The graph's shared state |
+| `Literal`, `Annotated`, `SecretStr` | | A fixed set of values, a constrained field, a secret that never prints |
+
+**Errors:** 17 exception types say what failed (`LLMUnavailable`, `BudgetExceeded`, `TicketAlreadyDecidedError`). `api/errors.py` turns each into one response shape, RFC 9457, with the request ID.
+
+**6. Code quality tools.** ruff for lint and format, mypy in strict mode, bandit and semgrep for insecure patterns, pip-audit and npm audit for dependencies, eslint and tsc for the web client, pre-commit before each commit. pylint is not used: ruff does its job here.
+
+### Cloud and platform
+
+| Platform | State |
+| --- | --- |
+| Neon | In use: the production database |
+| Microsoft Foundry | In use: GPT-5 Mini and `text-embedding-3-small` on Azure OpenAI, East US 2 |
+| Langfuse | In use: Langfuse Cloud |
+| Auth0 | Configured; no real login yet (A9) |
+| GitHub Pages | A workflow is written and has never run; the repository is on GitLab |
+| Vercel | Not used: the web client is static files inside the one container image |
+| Where FRIIS runs | Not deployed yet. Planned: Azure Container Apps |
+
+### Optional homework
+
+**1. A Python library on PyPI.** FRIIS builds as a package (`pyproject.toml`, hatchling), and `uv build` then `uv publish` would upload it. It has not been published.
+
+**2. Optimising tokens with SKILL.md.** A skill keeps a short name and description in view and loads its body only when used. FRIIS's four specialists are published in that format in Langfuse. At run time the same idea is in code: the planner reads one sentence per specialist, and only the specialists it picks run. Other limits: tokens in and out per agent, the last five exchanges, the best chunk of each section. A question costs $0.00035 on average.
+
+**3. Socratic learning with an M365 agent.** Not part of FRIIS, and not built. Such an agent is described by a name, a description, instructions and skills; a FRIIS agent has the same four parts in `config/agents.yaml`, its prompt file and its tools.
+
+**4. Why multi-agent?**
+
+- **Different evidence needs different tools.** Documents, SQL rows, risk rules and compliance duties each have their own specialist with two or three tools.
+- **The maker is not the checker.** A8 verifies what A1 drafts.
+- **Each agent has its own budget,** and a trace shows which one spent what.
+- **Stages run at the same time,** which a single agent's loop cannot do.
+- **The honest counterpoint:** a simple lookup needs one specialist, and FRIIS sends out only one. Most of the work is code: a lookup makes one model call, and no question may make more than eight.
 
 ## Decisions asked of the mentor, and where each stands
 

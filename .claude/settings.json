@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "deny": [
+      "mcp__astra-db__Create*",
+      "mcp__astra-db__Update*",
+      "mcp__astra-db__Delete*",
+      "mcp__astra-db__Bulk*",
+      "mcp__astra-db__Insert*",
+      "mcp__astra-db__Alter*",
+      "mcp__astra-db__Drop*",
+      "mcp__langfuse__create*",
+      "mcp__langfuse__update*",
+      "mcp__langfuse__upsert*",
+      "mcp__langfuse__delete*",
+      "mcp__langfuse__batch*",
+      "mcp__langfuse__set*",
+      "mcp__langfuse__attach*",
+      "mcp__langfuse__detach*",
+      "mcp__langfuse__add*",
+      "mcp__langfuse__run*",
+      "mcp__langfuse__submit*",
+      "mcp__langfuse__test*"
+    ]
+  }
+}

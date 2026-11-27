@@ -13,6 +13,7 @@ dependencies = [
     "pgvector>=0.3",
     "numpy>=2.0",
     "langgraph>=0.2",
+    "langchain-core>=1.0",  # LCEL: the judge's chain (evaluation/judge.py); LangGraph brings it too
     "pdfplumber>=0.11",
     "prometheus-client>=0.26.0",
     "psycopg-pool>=3.2",

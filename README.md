@@ -92,10 +92,11 @@ Latest SLO evaluation on Nov 25 and 26, 2026 ([judged report](eval/reports/sprin
 
 ## Documents
 
-Eleven documents, one concern each. Read them in this order.
+Thirteen documents, one concern each. The first is the whole project in one document; the next eleven go deeper, in reading order; the last is a review of the build against its specification.
 
 | Document | Its one concern | PDF |
 | --- | --- | --- |
+| [Project documentation](docs/PROJECT.md) | The whole project in one document: purpose, stack, structure, architecture, components, flows, the 27 operations, settings, database, decisions, error handling, how to run it | [PDF](docs/pdf/FRIIS_Project_Documentation.pdf) |
 | [Requirements and use cases](docs/requirements.md) | What FRIIS must do: the problem, the scope, UC-01 to UC-10, triggers E1–E9, 34 functional and 12 non-functional requirements | [PDF](docs/pdf/FRIIS_Requirements.pdf) |
 | [Architecture](docs/architecture.md) | How it is designed: layers, agents and their budgets, the plan, tools, prompts, memory, determinism, patterns | [PDF](docs/pdf/FRIIS_Architecture.pdf) |
 | [RAG pipeline](docs/rag-pipeline.md) | How policy text is ingested, stored in Astra DB and PostgreSQL, retrieved, quoted and checked | [PDF](docs/pdf/FRIIS_RAG_Pipeline.pdf) |
@@ -103,10 +104,11 @@ Eleven documents, one concern each. Read them in this order.
 | [API reference](docs/api.md) | The 27 operations, streams, conventions, schemas, and how to check them by hand | [PDF](docs/pdf/FRIIS_API_Reference.pdf) |
 | [Testing framework](docs/testing.md) | How software defects are caught: the layers, the gates, the smoke test, CI | [PDF](docs/pdf/FRIIS_Testing_Framework.pdf) |
 | [Evaluation plan](docs/evaluation.md) | How answer quality is measured: the 20 SLOs, the datasets, the harness, the rules for a number | [PDF](docs/pdf/FRIIS_Evaluation_Plan.pdf) |
-| [Observability](docs/observability.md) | Tracing in Langfuse, what FRIIS keeps there beside its traces (prompts, skills, score configs, a dashboard, a review queue), metrics, the operations dashboard, and the demo script | [PDF](docs/pdf/FRIIS_Observability.pdf) |
+| [Observability](docs/observability.md) | Langfuse explained from the start, the trace of a question with five real examples, how the code sends it, what FRIIS keeps there beside its traces (prompts, skills, score configs, a dashboard, a review queue), metrics, the operations dashboard, and the demo script | [PDF](docs/pdf/FRIIS_Observability.pdf) |
 | [Production readiness](docs/production-readiness.md) | The measured SLO values and what stops a go-live | [PDF](docs/pdf/FRIIS_Production_Readiness.pdf) |
 | [Review log](docs/review-log.md) | Every finding (CR-01 to CR-18, F1 to F58), its reproduction and its state; the Nov 15 tracker audit | [PDF](docs/pdf/FRIIS_Code_Review_Log.pdf) |
-| [Mentor reviews](docs/mentor-reviews.md) | The three mentor sessions (Nov 6, 13, 15), their answers and what has changed since | [PDF](docs/pdf/FRIIS_Mentor_Reviews.pdf) |
+| [Mentor reviews](docs/mentor-reviews.md) | The three mentor sessions (Nov 6, 13, 15), their answers and what has changed since; the core deliverables list of Nov 27, answered item by item | [PDF](docs/pdf/FRIIS_Mentor_Reviews.pdf) |
+| [Project review](docs/project-audit.md) | The build held to its specification (Nov 27): 131 requirements traced to their evidence, a code review, a scorecard, the gaps and the recommendations. Written by the assistant that helped build it, so not an independent audit | [PDF](docs/pdf/FRIIS_Project_Audit.pdf) |
 
 Beside them:
 

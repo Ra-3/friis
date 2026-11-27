@@ -82,6 +82,26 @@ async def test_nothing_is_judged_without_an_answer_or_a_usable_reply():
     assert set((await unusable(ITEM, ANSWER)).values()) == {None}
 
 
+async def test_judging_is_one_lcel_chain_and_the_model_step_is_friis_own_client():
+    """Judging an answer is a straight line, so it is written in LCEL: three steps joined
+    with `|`. The model step is FRIIS's own client, so the prompt version, the cost and
+    the trace are what they were, and the chain's own `abatch` judges several answers."""
+    from langchain_core.runnables import RunnableSequence
+
+    llm = Recorded(GOOD)
+    judge = Judge(llm)
+    assert isinstance(judge.chain, RunnableSequence) and len(judge.chain.steps) == 3
+    case = {"item": ITEM, "obs": ANSWER}
+    # The chain by itself gives what the judge gives.
+    assert await judge.chain.ainvoke(case) == await Judge(Recorded(GOOD))(ITEM, ANSWER)
+    assert llm.sent[0]["question"] == ITEM.input.question  # step 1 fed step 2
+    # LCEL gives every chain `abatch`: two answers, two model calls, both costs counted.
+    spent = judge.spent
+    both = await judge.chain.abatch([case, case])
+    assert both[0] == both[1] and both[0]["faithfulness"] == 1.0
+    assert len(llm.sent) == 3 and judge.spent == pytest.approx(3 * spent)
+
+
 async def test_accuracy_needs_reference_facts():
     no_facts = next(i for i in ITEMS if not i.expected_output.answer_facts)
     scores = await Judge(Recorded(GOOD))(no_facts, ANSWER)
