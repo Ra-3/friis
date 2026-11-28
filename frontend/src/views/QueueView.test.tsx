@@ -56,10 +56,15 @@ describe("QueueView", () => {
     expect(packet.getByText(/required data is missing/)).toBeInTheDocument();
     expect(packet.getByText(/Could not be established: the policy documents are not indexed/)).toBeInTheDocument();
 
-    const approve = packet.getByRole("button", { name: "Approve" });
+    // The decision box is closed until the reviewer opens it: nothing lies over the ticket.
+    expect(screen.queryByLabelText("Note for the record")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Decide this ticket" }));
+    const box = within(screen.getByRole("dialog", { name: "Your decision" }));
+    expect(box.getByLabelText("Note for the record")).toHaveFocus();
+    const approve = box.getByRole("button", { name: "Approve" });
     expect(approve).toBeDisabled(); // a decision needs a note for the record
-    await user.type(packet.getByLabelText("Note for the record"), "Needs a current risk assessment first.");
-    await user.click(packet.getByRole("button", { name: "Reject" }));
+    await user.type(box.getByLabelText("Note for the record"), "Needs a current risk assessment first.");
+    await user.click(box.getByRole("button", { name: "Reject" }));
 
     expect(api.decide).toHaveBeenCalledWith("risk_manager", ticket.ticket_id, {
       outcome: "rejected",
@@ -67,6 +72,31 @@ describe("QueueView", () => {
     });
     expect(await screen.findByText(/Rejected by risk manager/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    // A decided ticket has nothing to decide: the box and its button are gone.
+    expect(screen.queryByRole("dialog", { name: "Your decision" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Decide this ticket" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the decision box behind the corner button, and Escape closes it", async () => {
+    const api = fakeApi([pendingTicket()]);
+    const user = userEvent.setup();
+    render(<QueueView api={api} role="cio" />);
+    await user.click(await screen.findByRole("button", { name: /Global Growth Fund/ }));
+    const opener = screen.getByRole("button", { name: "Decide this ticket" });
+    expect(opener).toHaveAttribute("aria-expanded", "false");
+    // The link where the ticket ends opens the same box.
+    await user.click(screen.getByRole("button", { name: "Give your decision" }));
+    expect(screen.getByRole("dialog", { name: "Your decision" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Note for the record"), "Half a note");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Your decision" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Decide this ticket" })).toHaveFocus();
+    // What was written is kept while the ticket stays open.
+    await user.click(screen.getByRole("button", { name: "Decide this ticket" }));
+    expect(screen.getByLabelText("Note for the record")).toHaveValue("Half a note");
+    await user.click(screen.getByRole("button", { name: "Close the decision box" }));
+    expect(screen.queryByRole("dialog", { name: "Your decision" })).not.toBeInTheDocument();
+    expect(api.decide).not.toHaveBeenCalled();
   });
 
   it("says so when someone else decided the ticket first", async () => {
@@ -79,9 +109,12 @@ describe("QueueView", () => {
     const user = userEvent.setup();
     render(<QueueView api={api} role="cio" />);
     await user.click(await screen.findByRole("button", { name: /Global Growth Fund/ }));
+    await user.click(screen.getByRole("button", { name: "Give your decision" }));
     await user.type(screen.getByLabelText("Note for the record"), "Approved after review.");
     await user.click(screen.getByRole("button", { name: "Approve" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Conflict: This ticket was already decided.");
+    // The refusal is shown in the box, which stays open.
+    const box = within(screen.getByRole("dialog", { name: "Your decision" }));
+    expect(await box.findByRole("alert")).toHaveTextContent("Conflict: This ticket was already decided.");
   });
 
   it("filters by state and searches by question, trigger or ticket ID", async () => {

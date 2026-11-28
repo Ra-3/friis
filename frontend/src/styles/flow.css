@@ -77,7 +77,9 @@
   fill: var(--bad);
 }
 
-.flow__box rect {
+/* A box is a step and a diamond is a decision: both take their colour the same way. */
+.flow__box rect,
+.flow__box polygon {
   fill: var(--surface-2);
   stroke: var(--line);
   stroke-width: 1;
@@ -97,24 +99,42 @@
   font: 10px var(--font-mono);
 }
 
-.flow__box--lit.flow__box--code rect {
+.flow__box--lit.flow__box--code rect,
+.flow__box--lit.flow__box--code polygon {
   fill: var(--code-soft);
   stroke: var(--code);
 }
 
-.flow__box--lit.flow__box--model rect {
+.flow__box--lit.flow__box--model rect,
+.flow__box--lit.flow__box--model polygon {
   fill: var(--model-soft);
   stroke: var(--model);
 }
 
-.flow__box--lit.flow__box--warn rect {
+.flow__box--lit.flow__box--warn rect,
+.flow__box--lit.flow__box--warn polygon {
   fill: var(--warn-soft);
   stroke: var(--warn);
 }
 
-.flow__box--lit.flow__box--bad rect {
+.flow__box--lit.flow__box--bad rect,
+.flow__box--lit.flow__box--bad polygon {
   fill: var(--bad-soft);
   stroke: var(--bad);
+}
+
+/* Not done in this run, and next: the reviewer's decision after a ticket. */
+.flow__box--next rect,
+.flow__box--next polygon {
+  stroke: var(--code);
+  stroke-dasharray: 4 3;
+}
+
+/* The answer a line stands for after a decision: yes, or no. */
+.flow__answer {
+  text-anchor: end;
+  fill: var(--ink-3);
+  font: 9.5px var(--font-mono);
 }
 
 .flow__box--lit .flow__label {

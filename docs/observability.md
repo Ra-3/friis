@@ -239,9 +239,22 @@ The figures are counted since the API process started, on that one process: the 
 
 The Operations screen draws the path of the newest question from its own steps on the service, and keeps it moving while the screen is live ([`components/LiveFlow.tsx`](../frontend/src/components/LiveFlow.tsx)).
 
-- **Process flow:** the input guardrail, A2's plan, A1, the specialists of each stage, the draft, A8's check with the output guardrail, A7's triggers, and how it ended: a summary, or a ticket.
-- **Architecture flow:** the browser, nginx, FastAPI, the run of the graph, and the services that question called: Azure OpenAI, the vector store, PostgreSQL, Langfuse.
+- **Process flow:** the input guardrail, A2's plan, A1, the specialists of each stage, the draft, A8's check, the output guardrail, A7's triggers, and how it ended: a summary, or a ticket.
+- **Architecture flow:** the browser, nginx, FastAPI, the run of the graph, and the services that question called: Azure OpenAI, the vector store, PostgreSQL, Langfuse. Three gates stand on the way: nginx's rate limit, the login, and the guardrails.
+- **User flow** (Nov 28): what the person who asked lived through. They sign in, ask, are let in or refused, FRIIS works, and then either they read the checked answer and its summary, or the question is with a person and the reviewer's turn waits, drawn dashed.
+- **A box is a step and a diamond is a decision**, and each diamond says how it went under its name: "passed" or "stopped", "clean" or "held back", the triggers that fired or "none fired", "yes" or "no". In the user flow each line after a decision carries its answer. A decision is read from what its step decided, never assumed. Two are true of every request that has steps at all, and say so in the code: a request over nginx's limit is answered 429 and one without a valid login 401, and neither reaches a run.
+
+```mermaid
+flowchart LR
+    S([Signs in]) --> Q[Asks a question] --> G{Allowed?}
+    G -->|no| X([Refused, and told why])
+    G -->|yes| W[FRIIS works: agents and tools] --> P{A person?}
+    P -->|no| A[Reads the checked answer] --> M[Reads the summary]
+    P -->|yes| T[With a person: a ticket] -.-> V[A reviewer signs off]
+```
+
 - A box is lit only when a step of that name ran, with the time it took; a step that failed is red. Cobalt is code and violet is GPT-5 Mini. Nothing is drawn from a plan or an expectation, and a device that asks for less motion gets a still picture.
+- The three pictures on one question that went to a person: [process](../eval/reports/sprint9-2026-11-27/ui/ui-7-operations-live-flow.png), [architecture](../eval/reports/sprint9-2026-11-27/ui/ui-7b-live-flow-architecture.png), [user flow](../eval/reports/sprint9-2026-11-27/ui/ui-7c-live-flow-user.png).
 - It reads one more thing than the dashboard did: the newest question's steps (`GET /api/v1/ops/requests/{request_id}`), once for each new question.
 
 ### Guardrails in a trace

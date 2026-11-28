@@ -116,7 +116,7 @@ export function QueueView({
   }
 
   return (
-    <div className="view view--wide">
+    <div className={`view view--wide${open?.status === "pending" ? " view--deciding" : ""}`}>
       <header className="view__head">
         <div>
           <h1>Sign-off queue</h1>

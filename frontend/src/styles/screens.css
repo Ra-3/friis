@@ -871,10 +871,10 @@
   font: 500 12px var(--font-mono);
 }
 
+/* A ticket's decision. One that waits is a popup at the corner of the window, behind the
+   same round button as the Ask screen's question box (.asker): nothing is pinned over the
+   ticket a reviewer reads. One that was made is a part of the ticket. */
 .decision {
-  position: sticky;
-  bottom: 16px;
-  z-index: 3;
   display: grid;
   gap: 10px;
   padding: 16px 18px;
@@ -903,6 +903,49 @@
 .decision--made {
   position: relative;
   padding-right: 150px;
+}
+
+/* The form inside the popup: nothing shows through it, and it stands off the page. */
+.decision--popup {
+  max-height: calc(100vh - var(--corner-size) - 3 * var(--corner-gap) - 12px);
+  overflow-y: auto;
+  background: var(--surface);
+  backdrop-filter: none;
+  box-shadow:
+    0 1px 0 var(--sheen) inset,
+    0 0 0 1px var(--glow),
+    0 30px 70px -24px var(--shadow-deep);
+}
+
+.decision--popup .decision__actions > .quiet {
+  flex-basis: 100%; /* the note has a line of its own under the two buttons */
+}
+
+/* Where a waiting ticket ends: the way to the decision box. */
+.ticket__next {
+  margin: 22px 0 0;
+  font-size: 14px;
+}
+
+.ticket__next .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* While a ticket waits, the lower right corner of the window is the decision button's.
+   The screen ends to its left, so the button never lies over the ticket. */
+.view--deciding {
+  --corner: calc(var(--corner-gap) + var(--corner-size) + 12px);
+  margin-right: max(calc(var(--corner) - var(--main-pad)), calc((100% - 1360px) / 2));
+}
+
+@media (max-width: 920px) {
+  /* A narrow window has no width to give up: the screen keeps it, and ends above the button. */
+  .view--deciding {
+    margin-right: auto;
+    padding-bottom: calc(var(--corner-size) + var(--corner-gap));
+  }
 }
 
 .decision__note {

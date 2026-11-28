@@ -1,0 +1,109 @@
+# The one-container image with the diamonds, the user flow and the decision popup, checked before it goes to Azure (Nov 28, 2026, 04:15 to 04:25 UTC)
+# make single-image, a full build, from the working tree: commit c3acac7 plus the uncommitted web-client changes of F106 and F107.
+# Run on the laptop with the port a host sets, header mode, a throwaway local database,
+# GPT-5 Mini on Azure East US 2, vectors in Astra DB, Langfuse on (environment: verification).
+# Memory after the three checks: 295 MiB. Errors in the container's log: 0.
+# An earlier attempt to build failed inside Docker's build service (DeadlineExceeded reaching Docker Hub); the second built.
+
+## Smoke test, through the image's nginx
+PASS  200      1.9 ms  GET   /health                                            getHealth
+PASS  200     47.2 ms  GET   /ready                                             getReadiness
+PASS  200      2.2 ms  GET   /api/v1/version                                    getVersion
+PASS  200      2.3 ms  GET   /api/v1/policy/limits                              getPolicyLimits
+PASS  200      2.0 ms  GET   /api/v1/policy/escalation-triggers                 listEscalationTriggers
+PASS  200      3.8 ms  POST  /api/v1/tools/risk-tier                            computeRiskTier
+PASS  200      2.0 ms  POST  /api/v1/tools/limit-check                          checkLimits
+PASS  200      1.9 ms  POST  /api/v1/tools/approval-route                       findApprovalRoute
+PASS  200   2764.5 ms  POST  /api/v1/queries/plan                               previewPlan
+PASS  200   2135.9 ms  POST  /api/v1/queries                                    askQuestion
+PASS  200      8.9 ms  GET   /api/v1/escalations                                listEscalations
+PASS  200      8.0 ms  GET   /api/v1/escalations/2e1aa9d0-e67c-4d61-bea0-51ea845b655d  getEscalation
+PASS  200      8.8 ms  POST  /api/v1/escalations/2e1aa9d0-e67c-4d61-bea0-51ea845b655d/decision  decideEscalation
+PASS  200   2890.3 ms  POST  /api/v1/queries/stream                             askQuestionStreaming
+PASS  200      5.7 ms  GET   /api/v1/ops/stream                                 streamOperations
+PASS  200      7.0 ms  GET   /api/v1/threads/pm-session-1                       getThread
+PASS  200      7.5 ms  GET   /metrics                                           getMetrics
+PASS  200     23.8 ms  GET   /api/v1/ops/summary                                getOperationsSummary
+PASS  200      3.4 ms  GET   /api/v1/ops/requests                               listRecentRequests
+PASS  200      4.0 ms  GET   /api/v1/ops/requests/smoke-test                    getRequestTrace
+PASS  200      2.8 ms  GET   /api/v1/ops/logs                                   listRecentLogs
+PASS  200      9.1 ms  GET   /api/v1/admin/configuration                        getConfiguration
+PASS  200     11.0 ms  GET   /api/v1/admin/data                                 getDataOverview
+PASS  501      2.6 ms  POST  /api/v1/auth/token                                 issueToken
+PASS  200      2.1 ms  GET   /api/v1/auth/config                                getLoginConfig
+PASS  200      5.8 ms  GET   /api/v1/auth/me                                    getCaller
+PASS  200   1229.2 ms  POST  /api/v1/ingestions                                 startIngestion
+PASS  501      2.1 ms  POST  /api/v1/payments/webhook                           receivePaymentWebhook
+PASS  403      2.0 ms  GET   /api/v1/escalations                                guard: tickets need a reviewer
+PASS  409      4.1 ms  POST  /api/v1/escalations/2e1aa9d0-e67c-4d61-bea0-51ea845b655d/decision  guard: a ticket is decided once
+PASS  422      1.6 ms  POST  /api/v1/tools/risk-tier                            guard: bad input is a 422
+PASS  404      1.4 ms  GET   /api/v1/no-such-endpoint                           guard: unknown paths are a 404
+
+32 of 32 calls passed; 28 operations checked
+
+## Browser check, with the page's own config.json
+PASS  the page opens on the ask screen, in development mode
+PASS  before any question, the run graph shows the path every question takes
+PASS  a policy question is answered with quoted clauses: {"state":"Answered by FRIIS","clauses":7,"done":"Code A2 A1 A3 A1 A8 A7 A1 A8","skipped":3,"meter":"1","summary":"A Medium-risk portfolio may draw down at most 8%.134 If the 8% breach occurs the Drawd
+PASS  the run graph shows the agents that ran and the ones the plan left out: Code A2 A1 A3 A1 A8 A7 A1 A8
+PASS  a released answer has its checked summary (with a model key), or says why not: A Medium-risk portfolio may draw down at most 8%.134 If the 8% breach occurs the Drawdown Analysis & Recovery Policy requires rebalance, risk review, committee notified and a recovery target within 120 days.2 
+PASS  after an answer the question box is closed, and its button is at the corner, over nothing: {"box":false,"clear":true,"right":20,"bottom":20}
+PASS  the button opens the question box with the reader in it, and Escape closes it
+PASS  the Sources tab numbers what was read: 5 sources
+PASS  the Trace tab gives the request ID: df126a27b84d41db95ab7e2eaf7ff873
+PASS  a lookup's rows are a table, and a column heading sorts it: 10 rows; risk score ↑ ascending
+PASS  a limit check sends A3 and A4 out at the same time: {"said":1,"a3":"A3 Retrieve: done","a4":"A4 Query data: done","plan":"A1 Plan3 specialists"}
+PASS  an override request goes to a person with a ticket: 6a649f59-ab7a-4690-be8d-01a9d64da035
+PASS  a portfolio manager is offered no link into the queue
+PASS  a request for investment advice is refused before any agent runs
+PASS  a refusal shows no confidence: a rule decided it
+PASS  raising the reasoning says what it changes, and that the plan stays at minimal
+PASS  with review on, the plan is shown and nothing runs: {"says":"FRIIS read this as a question the policy documents answer. 1 of 4 specialists work on it: A3.","left":3,"calls":3,"box":false}
+PASS  the reader adds a specialist and the plan grows; nothing takes one out: {"says":"FRIIS read this as a check of the data against the policy documents. 3 of 4 specialists work on it: A3, A4, A5.","why":"GPT-5 Mini named it for this question | You added it | A4 cannot work without it","remove":false}
+PASS  the run does the confirmed plan, and its answer says the reasoning was raised: {"a4":"A4 Query data: done","raised":"Reasoning raised: orchestrator low"}
+PASS  the queue, the dashboard and Admin stay closed to a portfolio manager
+PASS  the navigation shows how many tickets wait, counted again after the answer: 5
+PASS  the answer's link opens its own ticket in the queue: 51e16cb8-8613-4e4a-af1f-b1418916abba
+PASS  the queue's search narrows the list
+PASS  a waiting ticket's decision box is closed, and its button is at the corner, over nothing: {"box":false,"clear":true,"right":20,"bottom":20}
+PASS  a reviewer cannot decide a ticket they raised, and the page says who must: Forbidden: You raised this ticket, so another reviewer must decide it (cio).
+PASS  another reviewer's decision is recorded, stamped, and the box and its button are gone
+PASS  the count of waiting tickets drops when one is decided
+PASS  the dashboard shows the figures against their targets: Questions = 9 | P95 to the checked answer, single route = 3.38 s | P95 to the checked answer, full risk review = — | Cost per question = $0.00038 | Model calls = 13 | Server errors = 2
+PASS  a not-ready probe is counted beside the server errors, not among them: Server errors266 requests answered since startNot ready: 0
+PASS  the chart plots the single-route questions
+PASS  the requests list opens on the questions alone: Handed to a person | Policy documents and portfolio data | Refused | Handed to a person | Policy documents and portfolio data | Portfolio data | Policy documents | Policy documents and portfolio data | Policy documents and portfolio data
+PASS  the live flow lights only the steps the newest question ran, and moves: {"lit":["Input guard","A2 plans","A1 supervises","A1 drafts","A8 checks","Output guard","A7 triggers","Ticket"],"boxes":13,"moving":7,"says":"The newest question, as the service ran it: 0 model calls, 87 ms to the checked answer. Open its steps"}
+PASS  the process flow's three decisions are diamonds that say how they went: Input guard: passed | Output guard: clean | A7 triggers: E1 E6
+PASS  the architecture flow shows the layers a request crosses, its three gates and the services this one called: Browser, nginx, Rate limit, FastAPI, Login, LangGraph, Guardrails, PostgreSQL, Langfuse
+PASS  the user flow follows the asker to a person, and shows the reviewer's turn waiting: {"lit":"Signs in, Asks, Allowed?, FRIIS works, A person?, With a person","answers":"yes no no yes","next":"Reviewer signswaits"}
+PASS  all requests are one click away, without the dashboard's own reads: GET /api/v1/escalations | POST /api/v1/escalations/{ticket_id}/decision | GET /api/v1/escalations | GET /api/v1/escalations | POST /api/v1/escalations/{ticket_i
+PASS  a request opens as a timeline of its steps: http graph.guard graph.classify llm.complete graph.plan graph.query_data tool.sql_query graph.retrieve tool.hybrid_search keyword.search embedding.batch vector.search graph.assess graph.draft graph.verify guardrail.output graph.triggers graph.escalate
+PASS  the address follows the open request, so a trace can be linked to: ?request=eb2977df8a5a44b48baa12832898375d
+PASS  the drawer and its scrim cover the window, not the page area inside it: {"top":0,"bottom":900,"right":1440,"scrim":"1440x900","window":"1440x900"}
+PASS  the log lists what the service logged
+PASS  the live feed is receiving
+PASS  Admin says what the process runs on: Servicefriis 0.1.0verification environmentStarted11/28/2026, 9:36:58 AMup for 1 min 4 sSign-inNone: the role is chosen in the page (developm
+PASS  the agent map shows whom a route sends out, and an agent's budget: {"out":"A3 A6","card":"Risk assessment","says":"For portfolio data, the plan sends out A4, A5."}
+PASS  the architecture diagram opens over the page, layer by layer: {"layers":6,"boxes":17,"model":2,"top":0}
+PASS  Admin lists every operation with who may call it: {"rows":28,"admin":3}
+PASS  Admin counts what the database holds: Policy chunks3747 documentsTickets64 pending, 2 rejectedAudit rows8append-onlyConversation turns183 conversationsAccount
+PASS  an ingestion preview shows what each stage did with the seven documents: 1Read the PDFs Done7 documents, 29 pages, version corpus-eb98c77a7efc: the same corpus as is stored2Tables first Done261 table rows, each kept with its column h
+PASS  a run asks first, and Cancel stores nothing
+PASS  the command palette finds a screen, goes there and closes
+PASS  the status page shows the readiness checks
+PASS  a screen opens from its own address, with the reader's role kept
+PASS  with nothing chosen the page follows the device (dark here)
+PASS  Light turns the whole page light on a dark device, the rail included: {"body":246,"rail":255,"card":255}
+PASS  Dark is remembered, and the control shows which is in force
+PASS  no request failed and the page logged no error
+
+## Observability check
+PASS  request: HTTP 200, ID obs-2085747bf81b
+PASS  request ID kept: sent obs-2085747bf81b, got obs-2085747bf81b
+PASS  metric friis_http_requests_total: +2
+PASS  metric friis_tool_calls_total: +1
+PASS  metric friis_embedding_tokens_total: present
+PASS  log spans: 16 spans; missing none
+PASS  Langfuse trace: trace 1478d68df568cd19beb552e6da3c760a: 13 observations; missing none
+all checks passed

@@ -1,9 +1,10 @@
 "use client";
 
-import { type CSSProperties, type FormEvent, useState } from "react";
+import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from "react";
 
 import { ApiProblem } from "../api/client";
 import type { DecisionRequest, EscalationTicket } from "../api/types";
+import { EASE_OUT, m, Overlay, Presence } from "../ui/motion";
 import { Icon } from "./Icon";
 
 /** The parts of a ticket's context packet this screen shows (escalation/packet.py). */
@@ -58,7 +59,21 @@ export function TicketDetail({ ticket, onDecide }: Props) {
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // The decision box is a popup behind the round button at the corner, as the question
+  // box is on the Ask screen: closed, so nothing lies over the ticket a reviewer reads.
+  const [deciding, setDeciding] = useState(false);
+  const noteBox = useRef<HTMLTextAreaElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   const reasons = fired(packet);
+
+  useEffect(() => {
+    if (deciding) noteBox.current?.focus();
+  }, [deciding]);
+
+  function closeBox() {
+    setDeciding(false);
+    opener.current?.focus();
+  }
 
   async function decide(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -189,38 +204,85 @@ export function TicketDetail({ ticket, onDecide }: Props) {
       )}
 
       {ticket.status === "pending" ? (
-        <form className="decision" onSubmit={decide}>
-          <h3>Your decision</h3>
-          <label htmlFor="note">Note for the record</label>
-          <textarea
-            id="note"
-            rows={3}
-            maxLength={2000}
-            value={note}
-            onChange={(change) => setNote(change.target.value)}
-          />
-          {problem && (
-            <p className="problem" role="alert">
-              {problem}
-            </p>
-          )}
-          <div className="decision__actions">
-            <button type="submit" className="button" value="approved" disabled={saving || note.trim().length < 3}>
-              <Icon name="check" size={16} />
-              Approve
+        <>
+          {/* Where the ticket ends, the way to the decision: the box itself is closed, at the corner. */}
+          <p className="ticket__next">
+            <button type="button" className="link" onClick={() => setDeciding(true)}>
+              <Icon name="question" size={18} />
+              Give your decision
             </button>
-            <button
-              type="submit"
-              className="button button--no"
-              value="rejected"
-              disabled={saving || note.trim().length < 3}
-            >
-              <Icon name="close" size={16} />
-              Reject
-            </button>
-            <span className="quiet">The decision is final and recorded once.</span>
-          </div>
-        </form>
+          </p>
+          {/* Drawn at the end of the document, like everything else that sits over the window. */}
+          <Overlay>
+            <div className="asker">
+              <Presence>
+                {deciding && (
+                  <m.div
+                    key="box"
+                    id="decide-box"
+                    className="asker__box"
+                    role="dialog"
+                    aria-label="Your decision"
+                    initial={{ opacity: 0, y: 14, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                    transition={{ duration: 0.24, ease: EASE_OUT }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") closeBox();
+                    }}
+                  >
+                    <form className="decision decision--popup" onSubmit={decide}>
+                      <h3>Your decision</h3>
+                      <label htmlFor="note">Note for the record</label>
+                      <textarea
+                        ref={noteBox}
+                        id="note"
+                        rows={3}
+                        maxLength={2000}
+                        value={note}
+                        onChange={(change) => setNote(change.target.value)}
+                      />
+                      {problem && (
+                        <p className="problem" role="alert">
+                          {problem}
+                        </p>
+                      )}
+                      <div className="decision__actions">
+                        <button type="submit" className="button" value="approved" disabled={saving || note.trim().length < 3}>
+                          <Icon name="check" size={16} />
+                          Approve
+                        </button>
+                        <button
+                          type="submit"
+                          className="button button--no"
+                          value="rejected"
+                          disabled={saving || note.trim().length < 3}
+                        >
+                          <Icon name="close" size={16} />
+                          Reject
+                        </button>
+                        <span className="quiet">The decision is final and recorded once.</span>
+                      </div>
+                    </form>
+                  </m.div>
+                )}
+              </Presence>
+              <button
+                ref={opener}
+                id="decide-open"
+                type="button"
+                className={`asker__open${deciding ? " asker__open--on" : ""}`}
+                aria-expanded={deciding}
+                aria-controls={deciding ? "decide-box" : undefined}
+                aria-label={deciding ? "Close the decision box" : "Decide this ticket"}
+                title={deciding ? "Close" : "Your decision"}
+                onClick={() => (deciding ? closeBox() : setDeciding(true))}
+              >
+                <Icon name={deciding ? "close" : "question"} size={26} />
+              </button>
+            </div>
+          </Overlay>
+        </>
       ) : (
         <section className="decision decision--made">
           <h3>Decision</h3>

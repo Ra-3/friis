@@ -262,22 +262,32 @@ check("the answer's link opens its own ticket in the queue", (await js(`document
 await type("#ticket-search", "escalation_flag");
 await sleep(300);
 check("the queue's search narrows the list", (await js(`document.querySelectorAll(".queue__item").length`)) >= 2);
-await until(`!!document.getElementById("note")`, "the decision form");
+// The decision box is a popup behind the round button at the corner, as on the Ask screen:
+// closed, and clear of the ticket a reviewer reads.
+await until(`!!document.getElementById("decide-open")`, "the decision button");
+const waits = await js(`(() => { const at = (e) => e.getBoundingClientRect(); const b = at(document.getElementById("decide-open")), t = at(document.querySelector(".ticket")), page = document.documentElement; return { box: !!document.getElementById("note"), clear: b.left >= t.right, right: Math.round(page.clientWidth - b.right), bottom: Math.round(page.clientHeight - b.bottom) }; })()`);
+check("a waiting ticket's decision box is closed, and its button is at the corner, over nothing", !waits.box && waits.clear && waits.right === waits.bottom, JSON.stringify(waits));
 await shot("ui-6-reviewer-ticket", 1100);
+await click("#decide-open");
+await until(`document.activeElement?.id === "note"`, "the decision box, with the reader in it");
 await type("#note", "Rejected: the escalation flag stands. End-to-end UI check.");
 // The reviewer who raised a ticket may not decide it: the API refuses, and the page
 // says who must. That one refusal is expected, so it is taken out of the failures.
 await click("form.decision button[value=rejected]");
-await until(`/You raised this ticket/.test(document.querySelector(".ticket [role=alert]")?.textContent ?? "")`, "the refusal of a self-decision");
-check("a reviewer cannot decide a ticket they raised, and the page says who must", await js(`!!document.getElementById("note")`), await js(`document.querySelector(".ticket [role=alert]").textContent`));
+await until(`/You raised this ticket/.test(document.querySelector("#decide-box [role=alert]")?.textContent ?? "")`, "the refusal of a self-decision");
+check("a reviewer cannot decide a ticket they raised, and the page says who must", await js(`!!document.getElementById("note")`), await js(`document.querySelector("#decide-box [role=alert]").textContent`));
+await shot("ui-6a-decision-box", 1100);
 for (let at = failures.length - 1; at >= 0; at--) if (/403/.test(failures[at]) && /\/decision/.test(failures[at])) failures.splice(at, 1);
 // Another reviewer decides it, once.
 await role("cio");
-await until(`document.getElementById("role").value === "cio" && !!document.getElementById("note")`, "the queue, as the chief investment officer");
+await until(`document.getElementById("role").value === "cio" && !!document.getElementById("decide-open")`, "the queue, as the chief investment officer");
 await sleep(600);
+if (!(await js(`!!document.getElementById("note")`))) await click("#decide-open");
+await until(`!!document.getElementById("note")`, "the decision box, as the chief investment officer");
+if ((await js(`document.getElementById("note").value.trim().length`)) < 3) await type("#note", "Rejected: the escalation flag stands. End-to-end UI check.");
 await click("form.decision button[value=rejected]");
 await until(`/Rejected by/.test(document.querySelector(".ticket")?.textContent ?? "")`, "the recorded decision");
-check("another reviewer's decision is recorded, stamped, and the form is gone", !(await js(`!!document.getElementById("note")`)) && (await js(`document.querySelector(".stamp")?.textContent`)) === "Rejected");
+check("another reviewer's decision is recorded, stamped, and the box and its button are gone", !(await js(`!!document.getElementById("note") || !!document.getElementById("decide-open")`)) && (await js(`document.querySelector(".stamp")?.textContent`)) === "Rejected");
 await until(`document.querySelector(".nav__count")?.textContent === ${JSON.stringify(String(parseInt(badge, 10) - 1))}`, "one ticket fewer waiting");
 check("the count of waiting tickets drops when one is decided", true);
 await shot("ui-6b-decided");
@@ -300,13 +310,22 @@ const FLOW = `document.querySelector("[aria-label='Live flow']")`;
 const litBoxes = `[...${FLOW}.querySelectorAll(".flow__box--lit .flow__label")].map(t => t.textContent)`;
 await until(`${litBoxes}.length >= 2`, "the live flow to light the newest question's steps");
 const flow = await js(`({ lit: ${litBoxes}, boxes: ${FLOW}.querySelectorAll(".flow__box").length, moving: ${FLOW}.querySelectorAll(".flow__packet").length, says: ${FLOW}.querySelector(".flow__says").textContent })`);
-check("the live flow lights only the steps the newest question ran, and moves", flow.lit.includes("Input guardrail") && flow.lit.includes("Ticket") && flow.lit.length < flow.boxes && flow.moving > 0 && /to the checked answer/.test(flow.says), JSON.stringify(flow).slice(0, 260));
+check("the live flow lights only the steps the newest question ran, and moves", flow.lit.includes("Input guard") && flow.lit.includes("Ticket") && flow.lit.length < flow.boxes && flow.moving > 0 && /to the checked answer/.test(flow.says), JSON.stringify(flow).slice(0, 260));
+// A decision is a diamond, and says how it went: let in, let out, and whether a person is needed.
+const decisions = await js(`[...${FLOW}.querySelectorAll(".flow__box")].filter(g => g.querySelector("polygon")).map(g => [...g.querySelectorAll("text")].map(t => t.textContent).join(": "))`);
+check("the process flow's three decisions are diamonds that say how they went", decisions.length === 3 && /Input guard: passed/.test(decisions[0]) && /A7 triggers: E\d/.test(decisions[2]), decisions.join(" | "));
 const picture = (words) => js(`[...${FLOW}.querySelectorAll(".segmented button")].find(b => b.textContent.includes(${JSON.stringify(words)})).click()`);
 await picture("Architecture");
 await until(`${litBoxes}.includes("FastAPI")`, "the architecture flow");
 const services = await js(`${litBoxes}.join(", ")`);
-check("the architecture flow shows the layers a request crosses and the services this one called", /^Browser, nginx, FastAPI, LangGraph/.test(services) && /PostgreSQL/.test(services), services);
+check("the architecture flow shows the layers a request crosses, its three gates and the services this one called", /^Browser, nginx, Rate limit, FastAPI, Login, LangGraph, Guardrails/.test(services) && /PostgreSQL/.test(services), services);
 await shot("ui-7b-live-flow-architecture", 1500);
+// The user flow: what the person who asked lived through. This one was handed to a person.
+await picture("User flow");
+await until(`${litBoxes}.includes("Asks")`, "the user flow");
+const journey = await js(`({ lit: ${litBoxes}.join(", "), answers: [...${FLOW}.querySelectorAll(".flow__answer")].map(t => t.textContent).join(" "), next: ${FLOW}.querySelector(".flow__box--next")?.textContent ?? "" })`);
+check("the user flow follows the asker to a person, and shows the reviewer's turn waiting", /^Signs in, Asks, Allowed\?, FRIIS works, A person\?, With a person$/.test(journey.lit) && journey.answers === "yes no no yes" && /Reviewer signs/.test(journey.next), JSON.stringify(journey));
+await shot("ui-7c-live-flow-user", 1500);
 await picture("Process");
 await shot("ui-7-operations", 1500);
 await js(`[...document.querySelectorAll("[aria-label='Requests shown'] button")].find(b => /All requests/.test(b.textContent)).click()`);

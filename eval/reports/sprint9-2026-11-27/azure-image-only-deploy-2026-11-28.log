@@ -27,3 +27,25 @@ the container's log since its start at 19:17 UTC: the friis database, no pending
 ## Not checked there
 Anything behind a login: the site's login is at Auth0, and a script cannot log in there.
 The live flow on the screen, and the SLO scores and the output guardrail step on a new question's trace, are the owner's to look at.
+
+# The second image of the day: the diamonds, the user flow and the decision popup (Nov 28, 04:08 to 04:12 UTC)
+# At the owner's word ("push to live let me verify"), before the commit: the image's tag names the commit before it.
+
+## The commands it ran
++ az acr login --name friisf7c6a19f51
++ docker build --platform linux/amd64 --file deploy/single/Dockerfile --tag friisf7c6a19f51.azurecr.io/friis:c3acac7-202611280408 .
++ docker push friisf7c6a19f51.azurecr.io/friis:c3acac7-202611280408
++ az containerapp update --name friis --resource-group friis-demo --image friisf7c6a19f51.azurecr.io/friis:c3acac7-202611280408
+The app now runs friisf7c6a19f51.azurecr.io/friis:c3acac7-202611280408 as revision friis--0000007; its settings are as they were.
+
+## Read back on the live site
+revision friis--0000007: Healthy, 100% of traffic
+the image before it, for a way back: friisf7c6a19f51.azurecr.io/friis:c79d489-202611271915 (revision friis--0000006)
+GET /ready: ready | primary: Neon (ep-late-bird-be5u9k64, database friis) | ready (astra-db) | langfuse
+GET /api/v1/auth/config: mode auth0; GET /api/v1/auth/me with no token: 401; /queue/ and /operations/: 200
+the Operations page's scripts hold 'User flow', 'Rate limit' and 'A person?'; the queue page's hold the decision button
+the container's log since its start: no warning and no error
+04:11:54 UTC: a login through Auth0 got in on this revision and opened the sign-off queue (the owner, verifying)
+
+## Not checked there
+What the screens look like behind the login: the owner's to see.
