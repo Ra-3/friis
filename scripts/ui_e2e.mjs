@@ -83,6 +83,15 @@ const shot = async (name, height = 900) => {
 };
 const results = [];
 const check = (name, ok, detail = "") => results.push(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? ": " + detail : ""}`);
+// The space between the blocks that stand one under another in a container, beside the
+// one figure every screen takes it from (--gap in tokens.css).
+const gaps = (selector) =>
+  js(`(() => {
+    const blocks = [...document.querySelectorAll(${JSON.stringify(selector)})].filter(e => e.getBoundingClientRect().height > 0);
+    const apart = blocks.slice(1).map((e, at) => Math.round(e.getBoundingClientRect().top - blocks[at].getBoundingClientRect().bottom));
+    return { want: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--gap")), apart };
+  })()`);
+const even = ({ want, apart }, count) => apart.length >= count && apart.every((gap) => gap === want);
 const click = (selector) => js(`document.querySelector(${JSON.stringify(selector)})?.click()`);
 const tab = (name) =>
   js(`[...document.querySelectorAll("main [role=tab]")].filter(t => !t.closest(".live")).reverse().find(t => t.textContent.startsWith(${JSON.stringify(name)}))?.click()`);
@@ -298,13 +307,17 @@ await until(`document.querySelectorAll(".tile").length >= 6 && document.querySel
 await sleep(1300); // the figures count up to their values
 const tiles = await js(`[...document.querySelectorAll(".tile")].map(t => t.querySelector(".tile__label").textContent + " = " + t.querySelector(".tile__value").textContent).join(" | ")`);
 check("the dashboard shows the figures against their targets", /Questions = [1-9]/.test(tiles), tiles);
+// The tiles, the live flow, the panels and the activity stand the same distance apart.
+await until(`!!document.querySelector("[aria-label='Live flow']")`, "the live flow");
+const ops = await gaps(".view > section");
+check("the blocks of the Operations screen stand one gap apart, the live flow included", even(ops, 3), JSON.stringify(ops));
 // D16: the readiness probe saying "not yet" is its own figure, never a server error.
 const failed = await js(`[...document.querySelectorAll(".tile")].find(t => t.querySelector(".tile__label").textContent === "Server errors")?.textContent ?? ""`);
 check("a not-ready probe is counted beside the server errors, not among them", /Not ready: \d+/.test(failed), failed);
 check("the chart plots the single-route questions", (await js(`document.querySelectorAll(".chart__dot").length`)) >= 2);
 const listed = await js(`[...document.querySelectorAll(".rows--pick tbody tr td:nth-child(2)")].map(td => td.textContent).join(" | ")`);
 check("the requests list opens on the questions alone", !/GET|POST/.test(listed), listed);
-// The live flow: the newest question's own path, as a process flow and as an architecture flow.
+// The live flow: the newest question's own path, as a process flow, an architecture flow and a user flow.
 // Here it is the override request above: stopped by a rule, and written as a ticket.
 const FLOW = `document.querySelector("[aria-label='Live flow']")`;
 const litBoxes = `[...${FLOW}.querySelectorAll(".flow__box--lit .flow__label")].map(t => t.textContent)`;
@@ -315,17 +328,101 @@ check("the live flow lights only the steps the newest question ran, and moves", 
 const decisions = await js(`[...${FLOW}.querySelectorAll(".flow__box")].filter(g => g.querySelector("polygon")).map(g => [...g.querySelectorAll("text")].map(t => t.textContent).join(": "))`);
 check("the process flow's three decisions are diamonds that say how they went", decisions.length === 3 && /Input guard: passed/.test(decisions[0]) && /A7 triggers: E\d/.test(decisions[2]), decisions.join(" | "));
 const picture = (words) => js(`[...${FLOW}.querySelectorAll(".segmented button")].find(b => b.textContent.includes(${JSON.stringify(words)})).click()`);
+// How near the words of a box come to its border, in the picture now shown: the least
+// distance on the screen, and whose words they are. A diamond's note stands outside it.
+const wordsClear = () =>
+  js(`(() => {
+    let least = 99, whose = "";
+    for (const g of ${FLOW}.querySelectorAll(".flow__box")) {
+      const shape = g.querySelector("rect");
+      if (!shape) continue;
+      const edge = shape.getBoundingClientRect();
+      for (const text of g.querySelectorAll("text")) {
+        const words = text.getBoundingClientRect();
+        const room = Math.min(words.left - edge.left, edge.right - words.right);
+        if (room < least) [least, whose] = [room, text.textContent];
+      }
+    }
+    return { least: Math.round(least * 10) / 10, whose };
+  })()`);
+const room = { process: await wordsClear() };
 await picture("Architecture");
 await until(`${litBoxes}.includes("FastAPI")`, "the architecture flow");
 const services = await js(`${litBoxes}.join(", ")`);
-check("the architecture flow shows the layers a request crosses, its three gates and the services this one called", /^Browser, nginx, Rate limit, FastAPI, Login, LangGraph, Guardrails/.test(services) && /PostgreSQL/.test(services), services);
-await shot("ui-7b-live-flow-architecture", 1500);
+room.architecture = await wordsClear();
+check("the architecture flow shows the layers a request goes down through, its three gates and the services this one called", /^User, Web client, nginx, Rate limit, FastAPI, Login, Guardrails, A2 Planner/.test(services) && /PostgreSQL/.test(services), services);
+// It is a control flow diagram: top to bottom, one layer under another, each gate's "no" to the side.
+const shape = await js(`(() => {
+  const svg = ${FLOW}.querySelector(".flow__svg");
+  const tops = [...svg.querySelectorAll(".flow__layer rect")].map(r => r.y.baseVal.value);
+  // The box or the diamond itself: a diamond's note stands outside it.
+  const rect = (word) => [...svg.querySelectorAll(".flow__box")].find(g => g.querySelector(".flow__label").textContent === word).querySelector("rect, polygon").getBoundingClientRect();
+  return {
+    down: svg.classList.contains("flow__svg--down"),
+    tall: svg.viewBox.baseVal.height > svg.viewBox.baseVal.width,
+    layers: [...svg.querySelectorAll(".flow__layer-name")].map(t => t.textContent).join(", "),
+    ordered: tops.length === 7 && tops.every((y, at) => at === 0 || y > tops[at - 1]),
+    spine: ["User", "nginx", "FastAPI", "Guardrails"].map(word => Math.round(rect(word).x)).join(" "),
+    below: rect("Azure OpenAI").y > rect("A3 Documents").y && rect("A3 Documents").y > rect("Guardrails").y && rect("Guardrails").y > rect("User").y,
+    no: rect("Refused").x > rect("Guardrails").right && Math.abs(rect("Refused").y - rect("Guardrails").y) < 12,
+    answers: [...svg.querySelectorAll(".flow__answer")].map(t => t.textContent).join(" "),
+    fits: svg.getBoundingClientRect().width <= ${FLOW}.getBoundingClientRect().width,
+  };
+})()`);
+check("the architecture flow runs from top to bottom, layer under layer, with each gate's no to its side", shape.down && shape.tall && shape.ordered && shape.below && shape.no && shape.fits && new Set(shape.spine.split(" ")).size === 1 && shape.answers === "no yes no yes no yes" && /^User application, One container, Orchestration, Agents, Integration, Knowledge, storage, Observability$/.test(shape.layers), JSON.stringify(shape));
+await shot("ui-7b-live-flow-architecture", 1900);
 // The user flow: what the person who asked lived through. This one was handed to a person.
 await picture("User flow");
 await until(`${litBoxes}.includes("Asks")`, "the user flow");
-const journey = await js(`({ lit: ${litBoxes}.join(", "), answers: [...${FLOW}.querySelectorAll(".flow__answer")].map(t => t.textContent).join(" "), next: ${FLOW}.querySelector(".flow__box--next")?.textContent ?? "" })`);
-check("the user flow follows the asker to a person, and shows the reviewer's turn waiting", /^Signs in, Asks, Allowed\?, FRIIS works, A person\?, With a person$/.test(journey.lit) && journey.answers === "yes no no yes" && /Reviewer signs/.test(journey.next), JSON.stringify(journey));
+const journey = await js(`({ lit: ${litBoxes}.join(", "), answers: [...${FLOW}.querySelectorAll(".flow__answer")].map(t => t.textContent).join(" "), next: ${FLOW}.querySelector(".flow__box--next")?.textContent ?? "", lanes: [...${FLOW}.querySelectorAll(".flow__layer-name")].map(t => t.textContent).join(", "), notes: [...${FLOW}.querySelectorAll(".flow__box--lit")].map(g => [...g.querySelectorAll("text")].map(t => t.textContent).join(": ")).join(" | ") })`);
+check("the user flow follows the asker lane by lane to a person, and shows the reviewer's turn waiting", /^Signs in, Asks, Allowed\?, Plans, Builds answer, Checks, A person\?, Gets the reply, Ticket opened$/.test(journey.lit) && journey.answers === "no yes no yes" && /Reviewer signs/.test(journey.next) && journey.lanes === "Asker, FRIIS, Reviewer", JSON.stringify(journey).slice(0, 420));
+// Each box says what its step decided: who settled the plan, the check's verdict, where the reply stands.
+check("the user flow's boxes say what each step decided", /Plans: by rule/.test(journey.notes) && /Checks: \w+ · \d\.\d\d/.test(journey.notes) && /A person\?: yes: E\d/.test(journey.notes) && /Gets the reply: with a person/.test(journey.notes), journey.notes);
+room.user = await wordsClear();
+// "asks a question" was as wide as the user's box and reached its border (the owner's report).
+check("no words touch their box, in any of the three pictures", Object.values(room).every((one) => one.least >= 5), JSON.stringify(room));
+// No box stands on its lane's edge: the last column did, before it had an inset of its own.
+const clear = await js(`(() => {
+  const flow = ${FLOW};
+  const lanes = [...flow.querySelectorAll(".flow__layer rect")].map(r => r.getBoundingClientRect());
+  const within = [...flow.querySelectorAll(".flow__box")].map(g => g.querySelector("rect, polygon").getBoundingClientRect()).map(b => {
+    const lane = lanes.find(l => b.top >= l.top && b.bottom <= l.bottom);
+    return lane ? { right: lane.right - b.right, top: b.top - lane.top, bottom: lane.bottom - b.bottom } : null;
+  });
+  const least = (side) => Math.round(Math.min(...within.filter(Boolean).map(one => one[side])));
+  return { boxes: within.length, outside: within.filter(one => !one).length, right: least("right"), top: least("top"), bottom: least("bottom") };
+})()`);
+check("no box of the user flow touches its lane's edge", clear.boxes >= 12 && clear.outside === 0 && clear.right >= 10 && clear.top >= 5 && clear.bottom >= 5, JSON.stringify(clear));
 await shot("ui-7c-live-flow-user", 1500);
+// The tech stack: no picture. The libraries, how Python wires a question, RAG and the
+// design patterns, each marked only where this question used it.
+await picture("Tech stack");
+await until(`!!${FLOW}.querySelector(".stack__table")`, "the tech stack");
+const stack = await js(`(() => {
+  const flow = ${FLOW};
+  const row = (name) => [...flow.querySelectorAll(".stack__table tbody tr")].find(tr => tr.querySelector(".stack__name").textContent === name)?.textContent ?? "";
+  const card = (name) => [...flow.querySelectorAll(".stack__card")].find(li => li.querySelector("strong").textContent === name);
+  return {
+    picture: !!flow.querySelector(".flow__svg"),
+    headings: [...flow.querySelectorAll(".stack h3")].map(h => h.textContent).join(" | "),
+    rows: flow.querySelectorAll(".stack__table tbody tr").length,
+    layers: flow.querySelectorAll(".stack__layer").length,
+    fastapi: /this question/.test(row("FastAPI")),
+    langgraph: /this question/.test(row("LangGraph")),
+    pdfplumber: /at ingestion/.test(row("pdfplumber")),
+    mcp: /for other clients/.test(row("MCP")),
+    calls: flow.querySelectorAll(".stack__call").length,
+    patterns: [...flow.querySelectorAll("[aria-label='Design patterns'] strong")].map(b => b.textContent).join(", "),
+    react: /not used/.test(card("ReAct")?.textContent ?? ""),
+    person: card("Human-in-the-loop")?.classList.contains("stack__card--on") && /E\\d/.test(card("Human-in-the-loop").textContent),
+    rag: flow.querySelectorAll("[aria-label='RAG patterns'] li").length,
+    wide: flow.querySelector(".stack").scrollWidth <= flow.clientWidth,
+  };
+})()`);
+check("the tech stack lists the libraries, how Python wires a question, RAG and the design patterns", !stack.picture && stack.headings === "Libraries and packages | How Python wires one question | Where RAG comes in | Agentic design patterns" && stack.rows >= 25 && stack.layers >= 8 && stack.calls >= 8 && stack.rag === 6 && stack.wide, JSON.stringify(stack).slice(0, 330));
+check("the tech stack marks what this question used, and says when the rest works", stack.fastapi && stack.langgraph && stack.pdfplumber && stack.mcp, JSON.stringify({ fastapi: stack.fastapi, langgraph: stack.langgraph, pdfplumber: stack.pdfplumber, mcp: stack.mcp }));
+check("the seven design patterns are there: ReAct is said to be unused, and this question's own are lit", stack.patterns === "ReAct, Reflection, Planning, Tool use, Multi-agent collaboration, Sequential workflow, Human-in-the-loop" && stack.react && stack.person, stack.patterns + " " + JSON.stringify({ react: stack.react, person: stack.person }));
+await shot("ui-7e-live-flow-tech-stack", 3300);
 await picture("Process");
 await shot("ui-7-operations", 1500);
 await js(`[...document.querySelectorAll("[aria-label='Requests shown'] button")].find(b => /All requests/.test(b.textContent)).click()`);
@@ -358,6 +455,8 @@ await go("/admin/");
 await until(`!!document.querySelector(".factgrid")`, "the Admin screen");
 const facts = await js(`document.querySelector(".factgrid").textContent`);
 check("Admin says what the process runs on", /friis \d/.test(facts) && /Language model/.test(facts) && /Database/.test(facts), facts.slice(0, 140));
+const overview = await gaps(".overview > *");
+check("Admin's sections stand the same gap apart as the Operations screen's", even(overview, 2), JSON.stringify(overview));
 await shot("ui-11-admin-overview", 1500);
 await tab("Agents");
 await until(`document.querySelectorAll(".map__node").length === 8`, "the eight agents");
@@ -412,6 +511,8 @@ await until(`location.pathname.endsWith("/status/") && !!document.querySelector(
 await until(`!document.querySelector(".palette__box")`, "the palette to close");
 check("the command palette finds a screen, goes there and closes", true);
 check("the status page shows the readiness checks", /Document search/.test(await js(`document.querySelector(".checks").textContent`)));
+const status = await gaps(".view > :not(header)");
+check("the status page's blocks stand the same gap apart", even(status, 2), JSON.stringify(status));
 await load("/queue/");
 await until(`document.querySelectorAll(".queue__item").length > 0`, "the queue, loaded by its address");
 check("a screen opens from its own address, with the reader's role kept", (await js(`document.querySelector(".rail a[aria-current=page]").textContent`)).startsWith("Sign-off queue"));

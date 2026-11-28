@@ -11,7 +11,12 @@ FRIIS is at a public address since Nov 27 (tracker Task 56, open item A7), check
 **Since 0.9, not yet tagged** (the night of Nov 27; review log F100 to F104):
 
 - **Deployed** to Azure Container Apps, with `--build local`, `--image-only`, a check that logs in (`scripts/cloud_check.py`) and SLO 4 measured where it runs.
-- **Live flow** on the Operations screen: the newest question's path as a process flow and an architecture flow.
+- **Live flow** on the Operations screen: the newest question's path as a process flow, an architecture flow and a user flow, each decision a diamond that says how it went (F106). The architecture flow is a control flow diagram from top to bottom, layer by layer, and a call's line is lit only when the call was made (F109).
+- **Diagrams in the dark theme:** boxes lighter than the panel under them, on the live flow, the run graph and Admin's architecture diagram (F110).
+- **The user flow in three lanes** (asker, FRIIS, reviewer), each box saying what its step decided (F111).
+- **A Tech stack tab** on the live flow: the libraries and packages, how Python wires one question, where RAG comes in, and the seven agentic design patterns, marked where the newest question used them (F112).
+- **One gap between a screen's blocks** on every screen; the live flow no longer touches the tiles above it (F113).
+- **Sign-off queue:** a waiting ticket's decision box is a popup behind a round button, as on the Ask screen (F107).
 - **In a trace:** the output guardrail as a step of its own, and the two SLOs one question can be held to (`slo.answer_ms`, `slo.latency_met`, `slo.cost_usd`, `slo.cost_met`).
 - **In Langfuse:** four code evaluators generated from the app's own tables, with two rules; datasets that describe themselves, and a third, `friis-reworded-v7`.
 - **An agent's call is tried three times at most.**

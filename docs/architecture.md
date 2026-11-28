@@ -200,6 +200,20 @@ What can still change an answer: the model naming a different plan where no rule
 | Observer | The tracer and its observers | Tracing without naming a vendor in a step |
 | Record–replay | Recorded model replies in the graph tests | The model path is tested with no network |
 
+### The seven agentic patterns, and which FRIIS uses
+
+The Operations screen's Tech stack tab shows the same list, and marks the ones the newest question used.
+
+| Pattern | In FRIIS | Code |
+| --- | --- | --- |
+| ReAct (reason and act in a loop) | **Not used.** The model never picks its next action from what it has just observed: A2 plans once, and code runs that plan inside a limit on steps. The nearest thing is A3's one rewrite of a weak search | `orchestration/plan.py` |
+| Reflection | A maker and a checker: A8 checks A1's draft by code and critiques its summary with the model; one rewrite, then the summary is dropped | `orchestration/summary.py` |
+| Planning | A planner and an executor: A2 proposes the specialists once, code completes the plan and holds it to the rules' floor, A1 runs it stage by stage | `orchestration/plan.py` |
+| Tool use | Each specialist has two or three registered tools; a call is guarded, and SQL comes from an allow-list of templates | `tools/__init__.py`, `tools/guarded.py` |
+| Multi-agent collaboration | Hierarchical: A1 supervises A3 to A6 over a shared state, two of them together where neither needs the other | `orchestration/graph.py` |
+| Sequential workflow | The stages keep one order: guard, plan, gather, draft, verify, triggers, summary. `execution: sequential` runs the specialists one at a time | `config/agents.yaml` |
+| Human-in-the-loop | A7's triggers send a question to a person: a ticket with its evidence, and a reviewer's sign-off in the queue | `escalation/triggers.py` |
+
 ### The RAG patterns, and where each is in the code
 
 | Pattern | In FRIIS | Code |

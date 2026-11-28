@@ -237,24 +237,93 @@ The figures are counted since the API process started, on that one process: the 
 
 ### The live flow (Nov 27)
 
-The Operations screen draws the path of the newest question from its own steps on the service, and keeps it moving while the screen is live ([`components/LiveFlow.tsx`](../frontend/src/components/LiveFlow.tsx)).
+The Operations screen draws the path of the newest question from its own steps on the service, and keeps it moving while the screen is live ([`components/LiveFlow.tsx`](../frontend/src/components/LiveFlow.tsx)). The panel has four tabs: three pictures of the run, and the tech stack, read against the same question.
 
 - **Process flow:** the input guardrail, A2's plan, A1, the specialists of each stage, the draft, A8's check, the output guardrail, A7's triggers, and how it ended: a summary, or a ticket.
-- **Architecture flow:** the browser, nginx, FastAPI, the run of the graph, and the services that question called: Azure OpenAI, the vector store, PostgreSQL, Langfuse. Three gates stand on the way: nginx's rate limit, the login, and the guardrails.
-- **User flow** (Nov 28): what the person who asked lived through. They sign in, ask, are let in or refused, FRIIS works, and then either they read the checked answer and its summary, or the question is with a person and the reviewer's turn waits, drawn dashed.
-- **A box is a step and a diamond is a decision**, and each diamond says how it went under its name: "passed" or "stopped", "clean" or "held back", the triggers that fired or "none fired", "yes" or "no". In the user flow each line after a decision carries its answer. A decision is read from what its step decided, never assumed. Two are true of every request that has steps at all, and say so in the code: a request over nginx's limit is answered 429 and one without a valid login 401, and neither reaches a run.
+- **Architecture flow:** a control flow diagram, read from top to bottom (Nov 28, after the owner's reference picture of a layered architecture). The request goes down the middle through seven layers, each a band with its name on the left: the user application, the one container (nginx, FastAPI), the orchestration (the guardrails, A2, A1, A8, A7), the agents (A3 to A6), the integration layer (the tools), knowledge and storage with the model (Azure OpenAI, the vector store, PostgreSQL), and observability (Langfuse, and its evaluators, which wait: they score the trace after the run). Three gates stand on the way, nginx's rate limit, the login and the guardrails, and each gate's "no" leaves to its side: 429, 401, refused.
+- **User flow** (Nov 28): what the person who asked lived through, in three lanes that say who did what. The asker signs in, asks, and gets the reply or a refusal; FRIIS lets the question in, plans, builds the answer, checks it, and decides whether a person is needed; the reviewer's lane holds the ticket and the sign-off, which waits, drawn dashed. Each box says what its step decided: the use case and the route A2 read ("UC-03 · hybrid"), who settled the plan ("by rule", "by model"), the stages that went out ("A3 ∥ A4 → A5"), the check's verdict and confidence, the triggers, and whether the summary was kept. A refusal says the guardrail's own reason.
+- **Tech stack** (Nov 28, [`components/TechStack.tsx`](../frontend/src/components/TechStack.tsx)): no picture, four lists. The libraries and packages layer by layer, each with what it does in FRIIS and the file it is wired in; how Python wires one question, call by call, from `create_app()` to the stream of events; where RAG comes in (ingestion, retrieval, the six RAG patterns); and the seven agentic design patterns, one of which, ReAct, FRIIS does not use and says so. A row is marked "this question" only when a step of the newest question used it; what works at another time says when (at start, at ingestion, in evaluation, for other clients). No version and no count is written into it. A test holds every package named to `pyproject.toml` and `package.json`, every file named to the repository, and every MCP server to `.mcp.json`.
+- **A box is a step and a diamond is a decision**, and each diamond says how it went beside its name: "passed" or "stopped", "clean" or "held back", the triggers that fired or "none fired", "yes" or "no". In the user flow and the architecture flow each line after a decision carries its answer, and every line has an arrowhead. A decision is read from what its step decided, never assumed. Two are true of every request that has steps at all, and say so in the code: a request over nginx's limit is answered 429 and one without a valid login 401, and neither reaches a run.
 
 ```mermaid
-flowchart LR
-    S([Signs in]) --> Q[Asks a question] --> G{Allowed?}
-    G -->|no| X([Refused, and told why])
-    G -->|yes| W[FRIIS works: agents and tools] --> P{A person?}
-    P -->|no| A[Reads the checked answer] --> M[Reads the summary]
-    P -->|yes| T[With a person: a ticket] -.-> V[A reviewer signs off]
+flowchart TB
+    subgraph Asker
+        S([Signs in]) --> Q[Asks]
+        X([Refused, and told why])
+        R[Gets the reply]
+        M([Reads the summary])
+    end
+    subgraph FRIIS
+        G{Allowed?} -->|yes| P[Plans: A2, then A1] --> B[Builds the answer: specialists and tools] --> C[Checks: A8] --> H{A person?}
+        H -->|no| W[Summarises: A1 writes, A8 checks]
+    end
+    subgraph Reviewer
+        T[Ticket opened] -.-> V([A reviewer signs off])
+    end
+    Q --> G
+    G -->|no| X
+    H --> R
+    H -->|yes| T
+    W --> M
 ```
 
-- A box is lit only when a step of that name ran, with the time it took; a step that failed is red. Cobalt is code and violet is GPT-5 Mini. Nothing is drawn from a plan or an expectation, and a device that asks for less motion gets a still picture.
-- The three pictures on one question that went to a person: [process](../eval/reports/sprint9-2026-11-27/ui/ui-7-operations-live-flow.png), [architecture](../eval/reports/sprint9-2026-11-27/ui/ui-7b-live-flow-architecture.png), [user flow](../eval/reports/sprint9-2026-11-27/ui/ui-7c-live-flow-user.png).
+The reply follows A7 whichever way it went, so its line carries no yes or no; the box says which reply it was, the checked answer or "with a person".
+
+```mermaid
+flowchart TB
+    U([User]) --> W
+    subgraph L1[User application]
+        W[Web client: static pages]
+    end
+    W --> N
+    subgraph L2[One container, one address]
+        N[nginx] --> R{Rate limit}
+        R -->|yes| F[FastAPI: request ID, trace] --> LG{Login}
+    end
+    R -->|no| R429([429])
+    LG -->|no| L401([401])
+    LG -->|yes| G
+    subgraph L3[Orchestration: LangGraph]
+        G{Guardrails}
+        G -->|yes| A2[A2 Planner] --> A1[A1 Supervisor] --> A8[A8 Verifier] --> A7[A7 Triggers]
+    end
+    G -->|no| X([Refused, and told why])
+    subgraph L4[Agents: the specialists]
+        A3[A3 Documents]
+        A4[A4 Data]
+        A5[A5 Risk]
+        A6[A6 Compliance]
+    end
+    A1 --> A3 & A4 & A5 & A6
+    subgraph L5[Integration: the tools, also served over MCP]
+        HS[Hybrid search]
+        SQL[SQL templates]
+        EXT[External tools]
+    end
+    A3 --> HS
+    A6 --> HS
+    A4 --> SQL
+    A6 --> EXT
+    subgraph L6[Knowledge, storage and the model]
+        OAI[Azure OpenAI: GPT-5 Mini]
+        VS[Vector store: Astra DB]
+        PG[PostgreSQL]
+    end
+    HS --> OAI & VS & PG
+    SQL --> PG
+    A2 --> OAI
+    subgraph L7[Observability and evaluation]
+        LF[Langfuse: the trace] -.-> EV[Evaluators, after the run]
+    end
+    F -->|the trace| LF
+    PG ~~~ LF
+```
+
+- A box is lit only when a step of that name ran, with the time it took; a step that failed is red. Cobalt is code and violet is GPT-5 Mini: a box that may ask the model is violet only in a run where it did, so a plan a rule settled is cobalt. Nothing is drawn from a plan or an expectation, and a device that asks for less motion gets a still picture.
+- **A line that stands for a call is lit only when that step made the call** (Nov 28). Each step names the step it ran under, and the page reads it: when A3 searched and A6 did not, the line from A6 to the search stays grey; the line from the search to Azure OpenAI is lit when the query was embedded, and the line from A2 when the planner asked the model.
+- The specialists' tools are a registry called inside the process. `python -m friis.mcp_server` serves the same read-only tools to other clients, which is no step of a question: the layer says so in its name, and no box stands for it.
+- **In the dark theme a diagram's boxes are lighter than the panel they are drawn on**, and a step that ran lighter again (Nov 28, the owner's report). The live flow, the run graph on an answer and Admin's architecture diagram take their boxes and lines from one set of paired colours (`--flow-*` in `styles/tokens.css`); before, a box in the dark was a panel's own tint, and hard to tell from its background.
+- The three pictures on one question that went to a person: [process](../eval/reports/sprint9-2026-11-27/ui/ui-7-operations-live-flow.png), [architecture](../eval/reports/sprint9-2026-11-27/ui/ui-7b-live-flow-architecture.png) ([in the dark theme](../eval/reports/sprint9-2026-11-27/ui/ui-7d-live-flow-architecture-dark.png)), [user flow](../eval/reports/sprint9-2026-11-27/ui/ui-7c-live-flow-user.png), [tech stack](../eval/reports/sprint9-2026-11-27/ui/ui-7e-live-flow-tech-stack.png).
 - It reads one more thing than the dashboard did: the newest question's steps (`GET /api/v1/ops/requests/{request_id}`), once for each new question.
 
 ### Guardrails in a trace

@@ -43,6 +43,7 @@
 
 .run__node {
   --by: var(--code);
+  --ran: var(--flow-code);
   position: relative;
   display: flex;
   align-items: center;
@@ -50,9 +51,9 @@
   min-width: 0;
   height: var(--node-h);
   padding: 0 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--flow-line);
   border-radius: var(--r-3);
-  background: var(--surface);
+  background: var(--flow-box);
   cursor: default;
   transition:
     border-color 0.35s,
@@ -69,14 +70,17 @@
 
 .run__node--model {
   --by: var(--model);
+  --ran: var(--flow-model);
 }
 
 .run__node--warn {
   --by: var(--warn);
+  --ran: var(--flow-warn);
 }
 
 .run__node--bad {
   --by: var(--bad);
+  --ran: var(--flow-bad);
 }
 
 .run__ring {
@@ -85,7 +89,7 @@
   place-items: center;
   width: 22px;
   height: 22px;
-  border: 2px solid var(--line-strong);
+  border: 2px solid var(--flow-line);
   border-radius: 50%;
   color: var(--surface);
   transition:
@@ -138,8 +142,8 @@
 
 .run__node--done,
 .run__node--stopped {
-  border-color: color-mix(in oklab, var(--by) 42%, var(--line));
-  background: color-mix(in oklab, var(--by) 7%, var(--surface));
+  border-color: color-mix(in oklab, var(--by) 70%, var(--flow-line));
+  background: var(--ran);
 }
 
 .run__node--done .run__ring,
@@ -153,9 +157,15 @@
   animation: pop 0.4s var(--ease) backwards;
 }
 
+/* On a step that ran, the words stand on its colour: nearer the ink than the colour itself. */
 .run__node--done .run__id,
 .run__node--stopped .run__id {
-  color: var(--by);
+  color: color-mix(in oklab, var(--by) 55%, var(--ink));
+}
+
+.run__node--done .run__note,
+.run__node--stopped .run__note {
+  color: var(--ink-2);
 }
 
 .run__node--skipped {
@@ -228,7 +238,7 @@
 
 .run__wire {
   fill: none;
-  stroke: var(--line-strong);
+  stroke: var(--flow-line);
   stroke-width: 1.5;
   stroke-linecap: round;
   transition: stroke 0.35s;
@@ -236,7 +246,7 @@
 
 .run__wire--done,
 .run__wire--stopped {
-  stroke: color-mix(in oklab, var(--code) 58%, var(--line-strong));
+  stroke: color-mix(in oklab, var(--code) 70%, var(--flow-line));
 }
 
 .run__wire--active {
@@ -251,7 +261,7 @@
 }
 
 .run__hub {
-  fill: var(--line-strong);
+  fill: var(--flow-line);
 }
 
 @keyframes flow {

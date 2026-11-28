@@ -478,7 +478,7 @@
 .tiles {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  gap: var(--gap);
 }
 
 .data__counts {
@@ -615,7 +615,7 @@
   position: sticky;
   top: 20px;
   display: grid;
-  gap: 12px;
+  gap: var(--gap);
 }
 
 .queue__side .segmented {
@@ -712,7 +712,7 @@
 
 .ticket {
   display: grid;
-  gap: 14px;
+  gap: var(--gap);
 }
 
 .ticket__head {
@@ -983,11 +983,18 @@
 
 /* ---- Operations ------------------------------------------------------------------------ */
 
+/* The blocks of a wide screen (the tiles, the live flow, the panels, the activity) stand
+   one gap apart, whichever they are. The live flow had no rule of its own, and touched
+   the tiles above it. */
+.view--wide > section + section {
+  margin-top: var(--gap);
+}
+
 .panels {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  margin-top: 14px;
+  gap: var(--gap);
+  margin-top: var(--gap);
 }
 
 .panel--chart {
@@ -1008,7 +1015,7 @@
 }
 
 .activity {
-  margin-top: 14px;
+  margin-top: var(--gap);
 }
 
 .activity .segmented {
@@ -1437,7 +1444,7 @@
 .checks {
   display: grid;
   gap: 8px;
-  margin-top: 16px;
+  margin-top: var(--gap);
 }
 
 .check {
@@ -1494,7 +1501,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px 18px;
-  margin-top: 18px;
+  margin-top: var(--gap);
   font-size: 13.5px;
 }
 
@@ -1505,7 +1512,7 @@
 .prompts,
 .data {
   display: grid;
-  gap: 14px;
+  gap: var(--gap);
 }
 
 .factgrid {
@@ -1701,7 +1708,7 @@
 .agents {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr);
-  gap: 14px;
+  gap: var(--gap);
   align-items: start;
 }
 
@@ -2304,7 +2311,7 @@
 
 .admin__bar {
   align-items: center;
-  margin-bottom: 12px;
+  margin-bottom: var(--gap);
 }
 
 .admin__bar p,
@@ -2319,6 +2326,10 @@
 .ingestion > .panel {
   display: grid;
   gap: 16px;
+}
+
+.ingestion {
+  gap: var(--gap);
 }
 
 .ingestion__actions,
@@ -2446,21 +2457,23 @@
   display: grid;
   gap: 2px;
   padding: 10px 12px;
+  border: 1px solid color-mix(in oklab, var(--code) 45%, var(--flow-line));
   border-radius: var(--r-2);
-  background: var(--code-soft);
+  background: var(--flow-code);
   font-size: 13px;
 }
 
 .architecture__box strong {
-  color: var(--code);
+  color: color-mix(in oklab, var(--code) 55%, var(--ink));
 }
 
 .architecture__box--model {
-  background: var(--model-soft);
+  border-color: color-mix(in oklab, var(--model) 45%, var(--flow-line));
+  background: var(--flow-model);
 }
 
 .architecture__box--model strong {
-  color: var(--model);
+  color: color-mix(in oklab, var(--model) 55%, var(--ink));
 }
 
 .architecture__down {

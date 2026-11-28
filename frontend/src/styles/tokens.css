@@ -45,6 +45,18 @@
   --bad: light-dark(#c2302a, #ff8479);
   --bad-soft: light-dark(#fdeceb, #36161a);
 
+  /* A diagram's boxes and lines (the live flow, the run graph, the architecture). In the
+     dark a box is lighter than the panel it is drawn on, and a step that ran lighter
+     again: the soft colours above are a panel's own tints there, too close to it to tell
+     a box from its background. In the light they are those soft colours. */
+  --flow-box: light-dark(#f6f8fc, #222e4d);
+  --flow-line: light-dark(#bfc8da, #62739c);
+  --flow-band: light-dark(#fbfcfe, #141d31);
+  --flow-code: light-dark(#e8edff, #2c459c);
+  --flow-model: light-dark(#f0eaff, #4a3399);
+  --flow-warn: light-dark(#fff3dc, #6b4d0c);
+  --flow-bad: light-dark(#fdeceb, #742830);
+
   /* Depth and light */
   --shadow: light-dark(rgb(16 24 48 / 0.1), rgb(0 0 0 / 0.55));
   --shadow-deep: light-dark(rgb(16 24 48 / 0.2), rgb(0 0 0 / 0.72));
@@ -61,6 +73,10 @@
   --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-serif: "IBM Plex Serif", Georgia, "Times New Roman", serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* The space between two blocks of a screen: tiles, panels, the sections of a tab. One
+     figure, so a block added later cannot stand nearer or further than its neighbours. */
+  --gap: 14px;
 
   --r-1: 6px;
   --r-2: 10px;

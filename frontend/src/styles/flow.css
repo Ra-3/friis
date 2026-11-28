@@ -24,10 +24,53 @@
   margin: 0 auto;
 }
 
+/* A picture that runs down is narrow and tall: it keeps its own size. */
+.flow__svg--down {
+  min-width: 560px;
+}
+
+/* A layer of the architecture: a band behind its rows, its name in the gutter. */
+.flow__layer rect {
+  fill: var(--flow-band);
+  stroke: var(--flow-line);
+  stroke-width: 1;
+  stroke-opacity: 0.55;
+}
+
+.flow__layer-name {
+  fill: var(--ink-2);
+  font: 600 11px var(--font-sans);
+}
+
+.flow__layer-about {
+  fill: var(--ink-3);
+  font: 10px var(--font-sans);
+}
+
 .flow__edge {
   fill: none;
-  stroke: var(--line);
+  stroke: var(--flow-line);
   stroke-width: 1.2;
+}
+
+.flow__arrow {
+  fill: var(--flow-line);
+}
+
+.flow__arrow--code {
+  fill: var(--code);
+}
+
+.flow__arrow--model {
+  fill: var(--model);
+}
+
+.flow__arrow--warn {
+  fill: var(--warn);
+}
+
+.flow__arrow--bad {
+  fill: var(--bad);
 }
 
 .flow__edge--on {
@@ -80,14 +123,18 @@
 /* A box is a step and a diamond is a decision: both take their colour the same way. */
 .flow__box rect,
 .flow__box polygon {
-  fill: var(--surface-2);
-  stroke: var(--line);
-  stroke-width: 1;
+  fill: var(--flow-box);
+  stroke: var(--flow-line);
+  stroke-width: 1.2;
 }
 
 .flow__box text {
   text-anchor: middle;
   fill: var(--ink-3);
+}
+
+.flow__box .flow__label {
+  fill: var(--ink-2);
 }
 
 /* 11px: the longest label, "Output guardrail", stands inside its 96px box. */
@@ -101,26 +148,30 @@
 
 .flow__box--lit.flow__box--code rect,
 .flow__box--lit.flow__box--code polygon {
-  fill: var(--code-soft);
+  fill: var(--flow-code);
   stroke: var(--code);
+  stroke-width: 1.6;
 }
 
 .flow__box--lit.flow__box--model rect,
 .flow__box--lit.flow__box--model polygon {
-  fill: var(--model-soft);
+  fill: var(--flow-model);
   stroke: var(--model);
+  stroke-width: 1.6;
 }
 
 .flow__box--lit.flow__box--warn rect,
 .flow__box--lit.flow__box--warn polygon {
-  fill: var(--warn-soft);
+  fill: var(--flow-warn);
   stroke: var(--warn);
+  stroke-width: 1.6;
 }
 
 .flow__box--lit.flow__box--bad rect,
 .flow__box--lit.flow__box--bad polygon {
-  fill: var(--bad-soft);
+  fill: var(--flow-bad);
   stroke: var(--bad);
+  stroke-width: 1.6;
 }
 
 /* Not done in this run, and next: the reviewer's decision after a ticket. */
@@ -133,8 +184,8 @@
 /* The answer a line stands for after a decision: yes, or no. */
 .flow__answer {
   text-anchor: end;
-  fill: var(--ink-3);
-  font: 9.5px var(--font-mono);
+  fill: var(--ink-2);
+  font: 600 9.5px var(--font-mono);
 }
 
 .flow__box--lit .flow__label {
@@ -143,6 +194,177 @@
 
 .flow__box--lit .flow__note {
   fill: var(--ink-2);
+}
+
+/* ---- The tech stack: no picture, four lists read against the newest question ---------- */
+
+.stack {
+  display: grid;
+  gap: 22px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.stack h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.stack p {
+  margin: 0;
+}
+
+.stack code {
+  color: var(--ink-3);
+  font: 11.5px var(--font-mono);
+  overflow-wrap: break-word;
+}
+
+.stack__table {
+  font-size: 12.5px;
+}
+
+.stack__table th,
+.stack__table td {
+  vertical-align: top;
+}
+
+.stack__layer {
+  width: 118px;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.stack__name {
+  color: var(--ink-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stack__row--on .stack__name {
+  color: var(--ink);
+}
+
+/* When a thing works, where that is no step of the newest question. */
+.stack__when {
+  color: var(--ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.stack__lead {
+  margin-bottom: 8px;
+  color: var(--ink-2);
+}
+
+/* One step after another: a pill for each, an arrow between two. */
+.stack__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.stack__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stack__step + .stack__step::before {
+  color: var(--ink-3);
+  content: "→";
+}
+
+.stack__step span {
+  padding: 3px 10px;
+  border: 1px solid var(--flow-line);
+  border-radius: 999px;
+  background: var(--flow-box);
+  color: var(--ink-2);
+}
+
+.stack__step--on span {
+  border-color: var(--code);
+  background: var(--flow-code);
+  color: var(--ink);
+}
+
+.stack__chain,
+.stack__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The calls are a sequence: each carries its number. */
+.stack__chain {
+  counter-reset: call;
+}
+
+.stack__call,
+.stack__card {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--flow-line);
+  border-radius: var(--r-2);
+  background: var(--flow-box);
+}
+
+.stack__call--on,
+.stack__card--on {
+  border-color: var(--code);
+  background: var(--flow-code);
+}
+
+.stack__call--on > code,
+.stack__card--on > code {
+  color: var(--ink-2);
+}
+
+/* A pattern FRIIS does not use: said, and drawn as an empty place. */
+.stack__card--unused {
+  border-style: dashed;
+  background: none;
+  color: var(--ink-2);
+}
+
+.stack__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.stack__title strong {
+  font-size: 13px;
+}
+
+.stack__title code {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.stack__call .stack__title code::before {
+  margin-right: 8px;
+  color: var(--ink-3);
+  content: counter(call);
+  counter-increment: call;
+}
+
+/* What this question did with a pattern: its stages, its triggers, its grade. */
+.stack__said {
+  color: var(--ink);
+  font: 500 11.5px var(--font-mono);
 }
 
 /* A device that asks for less motion gets a still picture. */
