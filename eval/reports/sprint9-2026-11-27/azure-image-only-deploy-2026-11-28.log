@@ -1,0 +1,29 @@
+# The image of the night of Nov 27 goes to the live site (Nov 27, 2026, 19:15 to 19:20 UTC; Nov 28 for the owner)
+# At the owner's word (yes for the new image), after the commit c79d489.
+# uv run python deploy/azure/deploy.py --image-only --build local: no key is read and none is sent.
+
+## The commands it ran
++ az account show --query id --output tsv
++ az acr login --name friisf7c6a19f51
++ docker build --platform linux/amd64 --file deploy/single/Dockerfile --tag friisf7c6a19f51.azurecr.io/friis:c79d489-202611271915 .
++ docker push friisf7c6a19f51.azurecr.io/friis:c79d489-202611271915
++ az containerapp update --name friis --resource-group friis-demo --image friisf7c6a19f51.azurecr.io/friis:c79d489-202611271915 --query properties.latestRevisionName --output tsv
+The app now runs friisf7c6a19f51.azurecr.io/friis:c79d489-202611271915 as revision friis--0000006; its settings and secrets are as they were.
+  To go back: deploy/README.md, 'Going back to the version before'.
+deploy exit 0
+
+## Read back on the live site
+revision friis--0000006: Healthy, 100% of traffic, 1 replica, image friis:c79d489-202611271915
+the image before it, for a way back: friisf7c6a19f51.azurecr.io/friis:6fec6d6-202611271416 (revision friis--0000005)
+the app's 18 setting names are the same as before; none was written
+GET /ready: ready | primary: Neon (ep-late-bird-be5u9k64, database friis) | ready (astra-db) | langfuse
+GET /api/v1/auth/config: mode auth0, with the tenant's domain, the application's ID and the audience
+GET /api/v1/auth/me with no token: 401; with the development header: 401
+GET / and /operations/: 200
+the Operations page's scripts hold 'Live flow', 'Architecture flow' and 'Output guardrail'; its styles hold flow__box
+the container's log since its start at 19:17 UTC: the friis database, no pending migration, Langfuse connected,
+  4 skills, 40 score configs, conversation turns purged: 0; no warning and no error
+
+## Not checked there
+Anything behind a login: the site's login is at Auth0, and a script cannot log in there.
+The live flow on the screen, and the SLO scores and the output guardrail step on a new question's trace, are the owner's to look at.
