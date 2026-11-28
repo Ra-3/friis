@@ -129,3 +129,5 @@ select = ["E", "F", "I", "B", "UP"]
 "eval/build_golden.py" = ["E501"]
 # The tracker updater writes spreadsheet XML templates.
 "scripts/update_tracker.py" = ["E501"]
+# The presentation's diagrams are sentences and SVG templates, each best on one line.
+"presentation/src/build_diagrams.py" = ["E501"]

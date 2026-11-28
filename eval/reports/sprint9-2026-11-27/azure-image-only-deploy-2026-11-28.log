@@ -49,3 +49,28 @@ the container's log since its start: no warning and no error
 
 ## Not checked there
 What the screens look like behind the login: the owner's to see.
+
+
+# The third image of the day: the top-to-bottom architecture flow, the user flow in lanes, the Tech stack tab, even spacing (Nov 28, 06:15 to 06:22 UTC)
+# At the owner's word ("commit and push to live now"), after the commit 4569932: the image's tag names that commit.
+# Before it: the one-container image built in full from the same tree passed the three checks on the laptop
+# (smoke test 32 of 32, browser check 65 of 65, observability check 7 of 7; predeploy-one-container-words-clear-2026-11-28.log).
+
+## The commands it ran
++ az acr login --name friisf7c6a19f51
++ docker build --platform linux/amd64 --file deploy/single/Dockerfile --tag friisf7c6a19f51.azurecr.io/friis:4569932-202611280621 .
++ docker push friisf7c6a19f51.azurecr.io/friis:4569932-202611280621
++ az containerapp update --name friis --resource-group friis-demo --image friisf7c6a19f51.azurecr.io/friis:4569932-202611280621
+The app now runs friisf7c6a19f51.azurecr.io/friis:4569932-202611280621 as revision friis--0000008; its settings and secrets are as they were.
+
+## Read back on the live site
+revision friis--0000008: Healthy, 100% of traffic; revision friis--0000007 deprovisioning
+the image before it, for a way back: friisf7c6a19f51.azurecr.io/friis:c3acac7-202611280408 (revision friis--0000007)
+GET /ready: ready | database ok | ready (astra-db) | langfuse
+GET /api/v1/auth/config: mode auth0; POST /api/v1/queries with no token: 401, and with the development header: 401
+the Operations page's scripts hold 'Tech stack', 'Gets the reply', 'One container' and 'retry later'
+the container's log since its start (32 lines): no warning and no error
+
+## Not checked there
+Anything behind the login: the owner's to see.
+

@@ -109,6 +109,7 @@ Thirteen documents, one concern each. The first is the whole project in one docu
 | [Review log](docs/review-log.md) | Every finding (CR-01 to CR-18, F1 to F58), its reproduction and its state; the Nov 15 tracker audit | [PDF](docs/pdf/FRIIS_Code_Review_Log.pdf) |
 | [Mentor reviews](docs/mentor-reviews.md) | The three mentor sessions (Nov 6, 13, 15), their answers and what has changed since; the core deliverables list of Nov 27, answered item by item | [PDF](docs/pdf/FRIIS_Mentor_Reviews.pdf) |
 | [Project review](docs/project-audit.md) | The build held to its specification (Nov 27): 131 requirements traced to their evidence, a code review, a scorecard, the gaps and the recommendations. Written by the assistant that helped build it, so not an independent audit | [PDF](docs/pdf/FRIIS_Project_Audit.pdf) |
+| [Presentation kit](presentation/README.md) | For the demo of Nov 28: ten slides with the presenter's notes, six diagrams (architecture, user flow, backend wiring, orchestration, RAG, Langfuse), and the project brief, 15 pages with 35 prepared answers |
 
 Beside them:
 
