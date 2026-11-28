@@ -4,8 +4,11 @@ import type {
   AccessRequestView,
   CallerInfo,
   Configuration,
+  CorpusDocument,
   DataOverview,
   DecisionRequest,
+  DocumentList,
+  DocumentText,
   EscalationTicket,
   IngestionReport,
   LogLine,
@@ -22,6 +25,7 @@ import type {
   RequestRow,
   RequestTrace,
   Role,
+  SharedDocument,
   TokenResponse,
   TicketStatus,
   TriggerRule,
@@ -93,6 +97,16 @@ export interface Api {
   adminData(role: Role): Promise<DataOverview>;
   /** Read the policy PDFs again: a preview that writes nothing, or the run that stores them. */
   ingest(role: Role, mode: "preview" | "run"): Promise<IngestionReport>;
+  /** The documents a question searches, and whether uploading is switched on (ADR-018). */
+  documents(role: Role): Promise<DocumentList>;
+  /** Upload a PDF: its bytes are the request's body, its name is a header. */
+  uploadDocument(role: Role, file: File): Promise<CorpusDocument>;
+  /** One document's passages, as an answer would quote them. */
+  readDocument(role: Role, docId: string): Promise<DocumentText>;
+  /** Share an upload with every question (a reviewer who may act). */
+  shareDocument(role: Role, docId: string): Promise<SharedDocument>;
+  /** Remove an upload: the caller's own, or any for a reviewer who may act. */
+  removeDocument(role: Role, docId: string): Promise<CorpusDocument>;
   /** The limits the deterministic tools apply, each with the clause it comes from. */
   policyLimits(): Promise<PolicyLimits>;
   /** How this API expects a caller to log in: Auth0, its own JWT, or not at all. */
@@ -128,7 +142,8 @@ export function createApi(baseUrl: string, fetcher: Fetch = fetch): Api {
     const bearer = outside ? null : typeof token === "function" ? await token() : token;
     if (bearer) headers.set("Authorization", `Bearer ${bearer}`);
     else if (role) headers.set("X-FRIIS-Role", role);
-    if (init.body) headers.set("Content-Type", "application/json");
+    // A body is JSON unless the call says what it is (an uploaded PDF's bytes).
+    if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
     let response: Response;
     try {
       // no-store: the browser keeps no reply; every request reaches the API.
@@ -223,6 +238,27 @@ export function createApi(baseUrl: string, fetcher: Fetch = fetch): Api {
     adminData: (role) => json("/api/v1/admin/data", {}, role),
     ingest: (role, mode) =>
       json("/api/v1/ingestions", { method: "POST", body: JSON.stringify({ mode }) }, role),
+    documents: (role) => json("/api/v1/documents", {}, role),
+    uploadDocument: (role, file) =>
+      json(
+        "/api/v1/documents",
+        {
+          method: "POST",
+          body: file,
+          // The file's name is a header, never part of the address: a server's access log
+          // writes every address it is asked for. Percent-encoded, as a header is ASCII.
+          headers: {
+            "Content-Type": "application/pdf",
+            "X-FRIIS-Document-Name": encodeURIComponent(file.name),
+          },
+        },
+        role,
+      ),
+    readDocument: (role, docId) => json(`/api/v1/documents/${encodeURIComponent(docId)}`, {}, role),
+    shareDocument: (role, docId) =>
+      json(`/api/v1/documents/${encodeURIComponent(docId)}/share`, { method: "POST" }, role),
+    removeDocument: (role, docId) =>
+      json(`/api/v1/documents/${encodeURIComponent(docId)}`, { method: "DELETE" }, role),
     policyLimits: () => json("/api/v1/policy/limits"),
     loginConfig: () => json("/api/v1/auth/config"),
     me: () => json("/api/v1/auth/me"),

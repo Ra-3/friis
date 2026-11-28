@@ -64,6 +64,16 @@ class Settings(BaseSettings):
     # (portfolios.portfolio_manager): which portfolios they may read (Task 44).
     auth0_manager_claim: str = "https://friis.example/portfolio_manager"
 
+    # Uploaded policy documents (ADR-018). "off": nothing can be uploaded, and a question's
+    # vector search is the request it always was. "on": a person may add a PDF to the
+    # corpus from the Ask screen; one of the four roles' is shared with every question at
+    # once, a protected visitor's is read by that visitor's questions only until a
+    # reviewer shares it. `uploads_each` is how many one person may hold, and
+    # `uploads_in_all` how many the service holds.
+    uploads: Literal["off", "on"] = "off"
+    uploads_each: int = Field(default=3, ge=1, le=50)
+    uploads_in_all: int = Field(default=50, ge=1, le=500)
+
     # How a new account gets in (ADR-016). "dashboard": the owner gives it a role in the
     # Auth0 dashboard, as since Nov 26. "email": the first `open_seats` Google logins are
     # let in to a protected view, and for every later account the owner gets an email
@@ -98,6 +108,14 @@ class Settings(BaseSettings):
     # External context for the agents (ADR-008): web search for A6. Off by default, so
     # FRIIS answers from its own documents and data unless this is set.
     external_tools: bool = False
+
+    @model_validator(mode="after")
+    def _uploads_need_a_database(self) -> "Settings":
+        """An uploaded document's passages are rows: without a database there is nowhere
+        to keep one, and the service says so when it starts, not at the first upload."""
+        if self.uploads == "on" and self.ticket_store != "postgres":
+            raise ValueError("FRIIS_UPLOADS=on needs FRIIS_TICKET_STORE=postgres (the documents)")
+        return self
 
     @model_validator(mode="after")
     def _login_needs_a_key_and_users(self) -> "Settings":

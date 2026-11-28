@@ -292,7 +292,10 @@ _OVERVIEW = sql.SQL(
     " ORDER BY loaded_at DESC, version DESC LIMIT 1) d) AS dataset,"
     " (SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.doc_id), '[]'::jsonb) FROM"
     " (SELECT doc_id, count(*) AS chunks, count(DISTINCT section) AS sections,"
-    " max(corpus_version) AS version FROM document_chunks GROUP BY doc_id) c) AS documents,"
+    # What every question searches: an upload that is not shared yet is its uploader's
+    # alone (ADR-018), and is not counted here, even as a number.
+    " max(corpus_version) AS version FROM document_chunks WHERE only_for IS NULL"
+    " GROUP BY doc_id) c) AS documents,"
     " (SELECT coalesce(jsonb_object_agg(status, n), '{{}}'::jsonb) FROM"
     " (SELECT status, count(*) AS n FROM escalations GROUP BY status) s) AS tickets,"
     " (SELECT count(*) FROM audit_log) AS audit_rows,"

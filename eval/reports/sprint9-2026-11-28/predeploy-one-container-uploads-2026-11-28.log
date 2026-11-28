@@ -1,0 +1,50 @@
+FRIIS, the one-container image checked on the laptop before the uploads change is committed (ADR-018)
+The second image of the day: built in full after the review's fixes (review log F125).
+When: 2026-11-28 17:44 UTC
+Image: friis:local 6be1792cd4fb, built from the working tree on top of commit 4d496bf
+Database: a throwaway one (friis_ui_image) with finance-v2 and the seven documents. No model key: the offline stand-in. Vectors in memory.
+
+== 1. With its default settings (uploads off) ==
+  /ready: ready | search index: ready (in-memory)
+-- smoke test (scripts/smoke_test.py), through nginx
+40 of 40 calls passed; 36 operations checked
+-- browser check (scripts/ui_e2e.mjs), the page's own config.json
+  exit 0; 72 PASS, 0 FAIL
+PASS  the upload is offered under the question box only where uploads are on (here: off): {"there":false,"button":null}
+  container log: 0 errors
+
+== 2. With FRIIS_UPLOADS=on ==
+  /ready: ready | search index: ready (in-memory)
+-- uploads through nginx, read by the child process inside the Linux container
+PASS  the service says uploads are on: on
+PASS  a 6 MB body is refused by nginx with 413, as a problem: 413 application/problem+json
+PASS  every other call is still held to 64 kB: 413
+PASS  a PDF is uploaded through nginx, read in the container and stored: 201 {"doc_id":"FRIIS-DOC-101","name":"Vendor Risk Policy.pdf","uploaded":true,"shared":true,"yours":true,"pages":2,"sections":4,"passages":7,"uploaded_role":"portfo
+PASS  a question it answers cites it as an uploaded document, with how it was found: [('p1c', ['vector', 'keyword']), ('p1b', ['vector', 'keyword']), ('p2', ['vector', 'keyword']), ('p1', ['vector', 'keyword'])]
+PASS  its uploader removes it again: 200
+PASS  a document that gives its reader an order is refused whole, naming the page and not the text: 422 This document is not stored: page 2 holds text that gives its reader an order. A policy states rules
+PASS  thirty listings in a row are all answered: [200]
+PASS  a run of uploads from one address is told to wait, as a problem: 2 read and refused as no PDF, 10 told to wait
+PASS  nothing of any of it is left: 7 documents
+  exit 0
+-- browser check with one upload from its first byte to its removal (FRIIS_E2E_UPLOAD=1)
+  exit 0; 76 PASS, 0 FAIL
+PASS  the upload is offered under the question box only where uploads are on (here: on): {"there":true,"button":"Upload a policy document"}
+PASS  an uploaded PDF is read, stored and listed as the reader's own, and the page says who reads it: Stored as FRIIS-DOC-102: 1 page, 5 passages. Every question searches it from now on.
+PASS  a question the upload answers quotes it, marked as an uploaded document: {"clause":"A single vendor may hold at most 15% of client records.FRIIS-DOC-102 §p1c, 2. LimitsUploaded1","marked":true}
+PASS  the Sources tab names the uploaded document and says which search found the passage: 1FRIIS-DOC-102 §p1c Uploaded document: e2e-vendor-policy.pdf, page 1Found by the vector search and the keyword search
+PASS  the uploader removes it again, and the corpus is the shipped documents once more: 7 documents
+-- the container's log after both
+  lines that name an uploaded file: 0
+  lines that hold a passage of one, stored or refused: 0
+  errors: 0
+  the upload's own lines:
+{"ts": "2026-11-28T17:45:11.260891+00:00", "level": "INFO", "logger": "friis.documents", "message": "document uploaded", "request_id": "36b1869b826b4bb6929c9761466b092e", "doc_id": "FRIIS-DOC-101", "p
+{"ts": "2026-11-28T17:45:11.361132+00:00", "level": "INFO", "logger": "friis.documents", "message": "document removed", "request_id": "687884ff58bc4b23ac8d771d1bcb6600", "doc_id": "FRIIS-DOC-101"}
+{"ts": "2026-11-28T17:45:11.928556+00:00", "level": "INFO", "logger": "friis.documents", "message": "upload refused: gives_orders", "request_id": "63a46005d7604f078ccd823fbf3ccf4b"}
+{"ts": "2026-11-28T17:45:13.057787+00:00", "level": "INFO", "logger": "friis.documents", "message": "upload refused: not_a_pdf", "request_id": "61b46e182f6c470a9a7cf78bcabf6ab9"}
+{"ts": "2026-11-28T17:45:13.064081+00:00", "level": "INFO", "logger": "friis.documents", "message": "upload refused: not_a_pdf", "request_id": "f45631ab5103439a8d2410685de3cbaa"}
+{"ts": "2026-11-28T17:45:26.412214+00:00", "level": "INFO", "logger": "friis.documents", "message": "document uploaded", "request_id": "e3eaf501c2ad46ab8c7c73efad877fba", "doc_id": "FRIIS-DOC-102", "p
+2026/11/28 17:45:10 [error] 28#28: *3 client intended to send too large body: 6291461 bytes, client: 192.168.65.1, server: _, request: "POST /api/v1/documents H
+INFO:     192.168.65.1:0 - "POST /api/v1/documents HTTP/1.1" 201 Created
+INFO:     192.168.65.1:0 - "POST /api/v1/documents HTTP/1.1" 422 Unprocessable Entity

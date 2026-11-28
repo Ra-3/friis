@@ -1631,15 +1631,21 @@
                       "citations": [
                         {
                           "doc": "FRIIS-DOC-001",
-                          "section": "2"
+                          "section": "2",
+                          "uploaded": false,
+                          "found_by": []
                         },
                         {
                           "doc": "FRIIS-DOC-002",
-                          "section": "4"
+                          "section": "4",
+                          "uploaded": false,
+                          "found_by": []
                         },
                         {
                           "doc": "FRIIS-DOC-007",
-                          "section": "2"
+                          "section": "2",
+                          "uploaded": false,
+                          "found_by": []
                         }
                       ],
                       "data_provenance": [],
@@ -1665,15 +1671,21 @@
                       "citations": [
                         {
                           "doc": "FRIIS-DOC-001",
-                          "section": "§2"
+                          "section": "§2",
+                          "uploaded": false,
+                          "found_by": []
                         },
                         {
                           "doc": "FRIIS-DOC-002",
-                          "section": "§4"
+                          "section": "§4",
+                          "uploaded": false,
+                          "found_by": []
                         },
                         {
                           "doc": "FRIIS-DOC-001",
-                          "section": "§3"
+                          "section": "§3",
+                          "uploaded": false,
+                          "found_by": []
                         }
                       ],
                       "data_provenance": [
@@ -1759,12 +1771,16 @@
                         {
                           "doc": "FRIIS-DOC-002",
                           "section": "4",
-                          "page": 3
+                          "page": 3,
+                          "uploaded": false,
+                          "found_by": []
                         },
                         {
                           "doc": "FRIIS-DOC-005",
                           "section": "4",
-                          "page": 4
+                          "page": 4,
+                          "uploaded": false,
+                          "found_by": []
                         }
                       ],
                       "data_provenance": [],
@@ -7061,6 +7077,1398 @@
         ]
       }
     },
+    "/api/v1/documents": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "The documents a question searches: the shipped ones, and the uploads you may read",
+        "description": "Every role. The seven documents that ship with FRIIS, every shared upload, and the caller's own uploads that are not shared yet. A reviewer who may act also sees the uploads that wait to be shared. `uploads` says whether uploading is switched on, and `limits` what an upload may be.",
+        "operationId": "listDocuments",
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentList"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Upload a policy document: a PDF whose text joins what every question searches",
+        "description": "Every role, and a visitor in a protected view. The body is the PDF's bytes (`application/pdf`), at most 5 MB, 40 pages and 400 passages; the file's name is the header `X-FRIIS-Document-Name`, percent-encoded. FRIIS reads it in a process of its own with limits on time and memory, takes its text only, and refuses the whole document if any passage gives its reader an order (422, naming the pages). The passages are embedded and stored beside the shipped documents'; the file itself is not kept. An upload by one of the four roles is shared with every question at once. A visitor's is private: only that visitor's questions read it until a reviewer shares it. 501 unless `FRIIS_UPLOADS=on`.",
+        "operationId": "uploadDocument",
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "X-FRIIS-Document-Name",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 600
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required: the file's name, percent-encoded (UTF-8). It travels in a header and never in the address, because an address is written to access logs.",
+              "examples": [
+                "Vendor%20Risk%20Policy.pdf"
+              ],
+              "title": "X-Friis-Document-Name"
+            },
+            "description": "Required: the file's name, percent-encoded (UTF-8). It travels in a header and never in the address, because an address is written to access logs."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorpusDocument"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Request Entity Too Large",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unsupported Media Type",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Implemented",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: the body is not valid JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/pdf": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/documents/{doc_id}": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "One document's passages, as an answer would quote them",
+        "description": "Every role, for a document the caller's questions search. A reviewer who may act also reads an upload that waits to be shared, so sharing is never blind. 404 for a document that does not exist and for one the caller may not read: the two are told apart by nothing.",
+        "operationId": "readDocument",
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^FRIIS-DOC-\\d{3}$",
+              "description": "A document's ID",
+              "examples": [
+                "FRIIS-DOC-101"
+              ],
+              "title": "Doc Id"
+            },
+            "description": "A document's ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentText"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Remove an upload: its passages and its vectors",
+        "description": "The uploader removes their own; a reviewer who may act removes any. The vectors are removed first and then the passages, with an audit row, so a document is never left half removed: 503 when the vector store does not answer, and nothing is removed. A shipped document cannot be removed. 404 for an upload that is not the caller's to remove. 501 unless `FRIIS_UPLOADS=on`.",
+        "operationId": "removeDocument",
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^FRIIS-DOC-\\d{3}$",
+              "description": "A document's ID",
+              "examples": [
+                "FRIIS-DOC-101"
+              ],
+              "title": "Doc Id"
+            },
+            "description": "A document's ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorpusDocument"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Implemented",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/documents/{doc_id}/share": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Share an upload: every question searches it from now on",
+        "description": "For a reviewer who may act (no visitor in a protected view). The upload's passages are opened to every reader, with an audit row that says who shared it. Sharing a shared document changes nothing, so the call can be made again: `vectors` is false when the vector store did not follow, and true once it has. 409 when the same file is shared already as another document. 501 unless `FRIIS_UPLOADS=on`.",
+        "operationId": "shareDocument",
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^FRIIS-DOC-\\d{3}$",
+              "description": "A document's ID",
+              "examples": [
+                "FRIIS-DOC-101"
+              ],
+              "title": "Doc Id"
+            },
+            "description": "A document's ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedDocument"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Conflict",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "501": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Implemented",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/payments/webhook": {
       "post": {
         "tags": [
@@ -7773,6 +9181,37 @@
               }
             ],
             "title": "Page"
+          },
+          "uploaded": {
+            "type": "boolean",
+            "title": "Uploaded",
+            "description": "The document was uploaded: it is not one of those that ship with FRIIS",
+            "default": false
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "An uploaded document's file name"
+          },
+          "found_by": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "vector",
+                "keyword",
+                "cited"
+              ]
+            },
+            "type": "array",
+            "title": "Found By",
+            "description": "The searches that returned the passage. `cited`: it was not searched for, a rule names its section. Empty for a clause a tool applied."
           }
         },
         "type": "object",
@@ -7897,6 +9336,102 @@
           "documents"
         ],
         "title": "Corpus"
+      },
+      "CorpusDocument": {
+        "properties": {
+          "doc_id": {
+            "type": "string",
+            "title": "Doc Id",
+            "examples": [
+              "FRIIS-DOC-101"
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "An upload's file name; null for a shipped document"
+          },
+          "uploaded": {
+            "type": "boolean",
+            "title": "Uploaded"
+          },
+          "shared": {
+            "type": "boolean",
+            "title": "Shared",
+            "description": "Every question searches it. False: only its uploader's questions do, until a reviewer shares it"
+          },
+          "yours": {
+            "type": "boolean",
+            "title": "Yours",
+            "description": "The caller uploaded it"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "sections": {
+            "type": "integer",
+            "title": "Sections"
+          },
+          "passages": {
+            "type": "integer",
+            "title": "Passages"
+          },
+          "uploaded_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uploaded Role"
+          },
+          "uploaded_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uploaded At"
+          },
+          "shared_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "doc_id",
+          "uploaded",
+          "shared",
+          "yours",
+          "pages",
+          "sections",
+          "passages"
+        ],
+        "title": "CorpusDocument",
+        "description": "One document a question may search: one that ships with FRIIS, or an upload."
       },
       "Critiqued": {
         "properties": {
@@ -8163,6 +9698,100 @@
           "sections"
         ],
         "title": "DocumentCount"
+      },
+      "DocumentList": {
+        "properties": {
+          "uploads": {
+            "type": "string",
+            "enum": [
+              "off",
+              "on"
+            ],
+            "title": "Uploads"
+          },
+          "may_share": {
+            "type": "boolean",
+            "title": "May Share",
+            "description": "The caller is a reviewer who may share and remove any"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/UploadLimits"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/CorpusDocument"
+            },
+            "type": "array",
+            "title": "Documents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uploads",
+          "may_share",
+          "limits",
+          "documents"
+        ],
+        "title": "DocumentList"
+      },
+      "DocumentPassage": {
+        "properties": {
+          "chunk_id": {
+            "type": "string",
+            "title": "Chunk Id"
+          },
+          "section": {
+            "type": "string",
+            "title": "Section"
+          },
+          "section_title": {
+            "type": "string",
+            "title": "Section Title"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chunk_id",
+          "section",
+          "section_title",
+          "page",
+          "kind",
+          "text"
+        ],
+        "title": "DocumentPassage",
+        "description": "One passage as it is stored: what an answer quotes, and where it is from."
+      },
+      "DocumentText": {
+        "properties": {
+          "document": {
+            "$ref": "#/components/schemas/CorpusDocument"
+          },
+          "passages": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentPassage"
+            },
+            "type": "array",
+            "title": "Passages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document",
+          "passages"
+        ],
+        "title": "DocumentText"
       },
       "Drafted": {
         "properties": {
@@ -10784,6 +12413,24 @@
         "title": "ShareFigure",
         "description": "A pictograph: so many of so many."
       },
+      "SharedDocument": {
+        "properties": {
+          "document": {
+            "$ref": "#/components/schemas/CorpusDocument"
+          },
+          "vectors": {
+            "type": "boolean",
+            "title": "Vectors",
+            "description": "False: the keyword search finds it for everybody already, and the vector search will once the call is made again"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document",
+          "vectors"
+        ],
+        "title": "SharedDocument"
+      },
       "SloSnapshot": {
         "properties": {
           "kind": {
@@ -11346,6 +12993,35 @@
           "source"
         ],
         "title": "TriggerRule"
+      },
+      "UploadLimits": {
+        "properties": {
+          "megabytes": {
+            "type": "integer",
+            "title": "Megabytes"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "passages": {
+            "type": "integer",
+            "title": "Passages"
+          },
+          "each": {
+            "type": "integer",
+            "title": "Each",
+            "description": "How many uploads one person may hold"
+          }
+        },
+        "type": "object",
+        "required": [
+          "megabytes",
+          "pages",
+          "passages",
+          "each"
+        ],
+        "title": "UploadLimits"
       },
       "Verified": {
         "properties": {

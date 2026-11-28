@@ -207,7 +207,11 @@ async def _stored(pool: AsyncConnectionPool | None) -> tuple[str | None, int]:
     if pool is None:
         return None, 0
     async with pool.connection() as conn:
-        cur = await conn.execute("SELECT min(corpus_version), count(*) FROM document_chunks")
+        # The shipped documents only: an uploaded one has a version of its own (ADR-018).
+        cur = await conn.execute(
+            "SELECT min(corpus_version), count(*) FROM document_chunks"
+            " WHERE doc_id < 'FRIIS-DOC-100'"
+        )
         row = await cur.fetchone()
     return (row[0], int(row[1])) if row else (None, 0)
 

@@ -314,3 +314,38 @@ describe("the page behind a button of FRIIS's email", () => {
     }
   });
 });
+
+describe("the documents a question searches, and uploads", () => {
+  it("sends a PDF's bytes as the body, as a PDF, with its name in a header and never in the address", async () => {
+    const fetcher = vi.fn(async () => json({ doc_id: "FRIIS-DOC-101" }));
+    const api = createApi("http://friis.test", fetcher);
+    const file = new File(["%PDF-1.4 ..."], "Vendor Risk Policy (v2).pdf", { type: "application/pdf" });
+    await api.uploadDocument("portfolio_manager", file);
+    const [[url, sent]] = fetcher.mock.calls as unknown as [[string, RequestInit]];
+    expect(url).toBe("http://friis.test/api/v1/documents"); // an address is written to access logs
+    expect(sent.method).toBe("POST");
+    expect(sent.body).toBe(file); // the file itself, never read into the page's memory as text
+    const headers = new Headers(sent.headers);
+    expect(headers.get("Content-Type")).toBe("application/pdf"); // not the JSON every other body is
+    expect(headers.get("X-FRIIS-Document-Name")).toBe("Vendor%20Risk%20Policy%20(v2).pdf");
+    expect(headers.get("X-FRIIS-Role")).toBe("portfolio_manager");
+  });
+
+  it("lists, reads, shares and removes by the document's ID", async () => {
+    const fetcher = vi.fn(async () => json({}));
+    const api = createApi("http://friis.test", fetcher);
+    await api.documents("cio");
+    await api.readDocument("cio", "FRIIS-DOC-101");
+    await api.shareDocument("cio", "FRIIS-DOC-101");
+    await api.removeDocument("cio", "FRIIS-DOC-101");
+    const calls = (fetcher.mock.calls as unknown as [string, RequestInit][]).map(
+      ([url, init]) => `${init.method ?? "GET"} ${url.replace("http://friis.test/api/v1", "")}`,
+    );
+    expect(calls).toEqual([
+      "GET /documents",
+      "GET /documents/FRIIS-DOC-101",
+      "POST /documents/FRIIS-DOC-101/share",
+      "DELETE /documents/FRIIS-DOC-101",
+    ]);
+  });
+});

@@ -11,7 +11,15 @@ import { Icon } from "./Icon";
 interface Packet {
   question?: string;
   conversation?: { speaker: string; text: string }[];
-  clauses?: { citation: string; title: string; page: number | null; text: string }[];
+  /** `uploaded`, `document`: a passage of an uploaded document and the file's name (ADR-018). */
+  clauses?: {
+    citation: string;
+    title: string;
+    page: number | null;
+    text: string;
+    uploaded?: boolean;
+    document?: string | null;
+  }[];
   sql_results?: { template: string; table: string; row_count: number; rows: Record<string, unknown>[] }[];
   risk_tier?: { level: string | null; basis: string };
   confidence?: number;
@@ -146,10 +154,26 @@ export function TicketDetail({ ticket, onDecide }: Props) {
               <li key={`${clause.citation}-${index}`}>
                 <strong>{clause.citation}</strong>
                 {clause.page != null && <span className="quiet">, page {clause.page}</span>}
+                {clause.uploaded && (
+                  <>
+                    {" "}
+                    <span className="chip chip--upload" title="From an uploaded document, not one that ships with FRIIS">
+                      Uploaded
+                    </span>
+                    {clause.document && <span className="quiet"> {clause.document}</span>}
+                  </>
+                )}
                 <p>{clause.text}</p>
               </li>
             ))}
           </ul>
+        )}
+        {(packet.clauses ?? []).some((clause) => clause.uploaded) && (
+          // A reviewer decides from this ticket: an upload must not read as a reviewed policy.
+          <p className="quiet" role="note">
+            A clause marked Uploaded is from a document somebody added, not from the policies that ship with FRIIS.
+            FRIIS takes no limit from it: check it before you rely on it.
+          </p>
         )}
       </section>
 

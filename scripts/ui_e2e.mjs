@@ -13,6 +13,10 @@
 // a device set to dark.
 // It never confirms an ingestion run: a run writes the vectors wherever the service
 // keeps them, and that may be the Astra DB collection the live service reads.
+// For the same reason it uploads no document unless asked to: with FRIIS_E2E_UPLOAD=1,
+// against a service with FRIIS_UPLOADS=on, it uploads one small PDF, asks a question
+// the PDF answers, reads where the answer came from, and removes the PDF again. Ask for
+// that only where the vectors are in memory.
 // It also fails if any request the page made was refused or the page logged an error.
 // Each step prints PASS or FAIL and saves a screenshot; the exit code is 1 on a failure.
 // To look at one screen by hand instead, use the Playwright MCP server in .mcp.json.
@@ -217,6 +221,103 @@ await until(`!!${latest}.querySelector(".fig--share .picto__icon") && !!${latest
 const counted = await js(`(() => { const f = ${latest}.querySelector(".fig--share"); const said = /^(\\d+) of (\\d+) portfolios trail their benchmark\\.$/.exec(f.querySelector(".picto__says").textContent.trim()); return { said: said?.[0] ?? f.querySelector(".picto__says").textContent, icons: f.querySelectorAll(".picto__icon").length, filled: f.querySelectorAll(".picto__icon--counted").length, count: Number(said?.[1]), total: Number(said?.[2]), bars: ${FIGURE("Return against the benchmark")}?.querySelectorAll(".recharts-bar-rectangle").length ?? 0 }; })()`);
 check("a count is a pictograph: one icon for each fund, the trailing ones filled, and the count in words", counted.total > 0 && counted.total <= 30 && counted.icons === counted.total && counted.filled === counted.count && counted.bars > 0, JSON.stringify(counted));
 await shot("ui-4d-pictograph", 1500);
+
+// 2e. The documents strip under the question box (ADR-018). It is there only where
+// uploads are switched on, which this script learns from the API itself, not the page.
+const api = (apiUrl ?? site).replace(/\/+$/, "");
+const corpus = await (await fetch(`${api}/api/v1/documents`, { headers: { "X-FRIIS-Role": "portfolio_manager" } })).json();
+await box();
+await sleep(400);
+const strip = await js(`({ there: !!document.querySelector("form.composer .docs"), button: document.querySelector(".docs__add")?.textContent.trim() ?? null })`);
+check(`the upload is offered under the question box only where uploads are on (here: ${corpus.uploads})`, strip.there === (corpus.uploads === "on") && (!strip.there || strip.button === "Upload a policy document"), JSON.stringify(strip));
+await key("Escape", "Escape");
+await until(`!document.getElementById("question")`, "the closed question box");
+
+// 2f. One upload from its first byte to its removal, when asked for (FRIIS_E2E_UPLOAD=1).
+// It writes an upload's vectors wherever the service keeps them, and removes them again.
+// Run it against a service whose vectors are in memory: this script must stay safe to
+// run against one that reads the Astra DB collection the live service reads.
+if (process.env.FRIIS_E2E_UPLOAD === "1" && corpus.uploads === "on") {
+  const NAME = "e2e-vendor-policy.pdf";
+  const pdf = (pages) => {
+    // A small real PDF, written by hand: a correct cross-reference table and only text.
+    const objects = ["", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+    const kids = [];
+    for (const lines of pages) {
+      const ops = ["BT", "/F1 11 Tf", "14 TL", "72 730 Td"];
+      for (const line of lines) {
+        if (line) ops.push(`(${line.replace(/[\\()]/g, "\\$&")}) Tj`);
+        ops.push("T*");
+      }
+      ops.push("ET");
+      const stream = ops.join("\n");
+      objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+      objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${objects.length} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`);
+      kids.push(objects.length);
+    }
+    objects[0] = "<< /Type /Catalog /Pages 2 0 R >>";
+    objects[1] = `<< /Type /Pages /Kids [${kids.map((kid) => `${kid} 0 R`).join(" ")}] /Count ${kids.length} >>`;
+    let text = "%PDF-1.4\n";
+    const offsets = objects.map((body, index) => {
+      const at = text.length;
+      text += `${index + 1} 0 obj\n${body}\nendobj\n`;
+      return at;
+    });
+    const xref = text.length;
+    text += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((at) => `${String(at).padStart(10, "0")} 00000 n \n`).join("")}`;
+    return Buffer.from(`${text}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`, "latin1");
+  };
+  const file = `${out}/${NAME}`;
+  writeFileSync(
+    file,
+    pdf([
+      [
+        "Vendor Risk Policy",
+        "",
+        "1. Scope and purpose",
+        "This policy sets how the firm takes on a vendor that holds client data. It applies",
+        "to every business unit and to each contract signed after its date.",
+        "",
+        "2. Limits",
+        "- A single vendor may hold at most 15% of client records.",
+        "- A vendor rated below B is not taken on without the Risk Committee.",
+      ],
+    ]),
+  );
+  await box();
+  // The strip reads the list before it draws: the file input is there a moment later.
+  await until(`!!document.querySelector("input[aria-label='A PDF to upload']")`, "the upload's file input");
+  await send("DOM.enable");
+  const { result: tree } = await send("DOM.getDocument", { depth: 0 });
+  const { result: found } = await send("DOM.querySelector", { nodeId: tree.root.nodeId, selector: "input[aria-label='A PDF to upload']" });
+  await send("DOM.setFileInputFiles", { files: [file], nodeId: found.nodeId });
+  await until(`/Stored as FRIIS-DOC-\\d{3}/.test(document.querySelector(".docs__said")?.textContent ?? "")`, "the upload to be stored", 60000);
+  const stored = await js(`({ said: document.querySelector(".docs__said").textContent, mine: [...document.querySelectorAll(".docs__mine li")].map(li => li.textContent).join(" | ") })`);
+  const uploadedId = /FRIIS-DOC-\d{3}/.exec(stored.said)[0];
+  check("an uploaded PDF is read, stored and listed as the reader's own, and the page says who reads it", /1 page, \d+ passages\. Every question searches it from now on\./.test(stored.said) && stored.mine.includes(NAME) && /Shared with every question/.test(stored.mine), stored.said);
+  await shot("ui-4e-upload", 1100);
+
+  await type("#question", "How many client records may a single vendor hold?");
+  await click("form.composer button[type=submit]");
+  await until(`!document.querySelector(".live") && !!document.querySelector(".thread__next") && !document.getElementById("question")`, "the answer from the upload");
+  const quoted = await js(`(() => { const c = ${latest}; const clause = [...c.querySelectorAll("figure.clause")].find(f => f.textContent.includes(${JSON.stringify(uploadedId)})); return { clause: clause?.textContent.slice(0, 160) ?? null, marked: !!clause?.querySelector(".chip--upload") }; })()`);
+  check("a question the upload answers quotes it, marked as an uploaded document", !!quoted.clause && /15% of client records/.test(quoted.clause) && quoted.marked, JSON.stringify(quoted));
+  await tab("Sources");
+  const source = await js(`[...${latest}.querySelectorAll("section.sources li")].find(li => li.textContent.includes(${JSON.stringify(uploadedId)}))?.textContent ?? ""`);
+  check("the Sources tab names the uploaded document and says which search found the passage", source.includes(`Uploaded document: ${NAME}`) && /Found by the (vector|keyword) search/.test(source), source);
+  await shot("ui-4f-upload-sources", 1100);
+
+  // Removed again, by its uploader, after the page asked: the corpus is the seven once more.
+  await box();
+  await until(`!!document.querySelector(".docs__mine button[aria-label^='Remove']")`, "the reader's own upload in the strip");
+  await click(".docs__mine button[aria-label^='Remove']");
+  await js(`[...document.querySelectorAll(".docs__ask button")].find(b => b.textContent.trim() === "Remove it")?.click()`);
+  await until(`/is removed\\./.test(document.querySelector(".docs__said")?.textContent ?? "") && !document.querySelector(".docs__mine")`, "the upload to be removed", 30000);
+  const after = await (await fetch(`${api}/api/v1/documents`, { headers: { "X-FRIIS-Role": "risk_manager" } })).json();
+  check("the uploader removes it again, and the corpus is the shipped documents once more", after.documents.every((d) => !d.uploaded) && after.documents.length === corpus.documents.filter((d) => !d.uploaded).length, `${after.documents.length} documents`);
+  await key("Escape", "Escape");
+  await until(`!document.getElementById("question")`, "the closed question box");
+}
 
 // 3. An override request goes to a person; 4. an advice request is refused.
 await ask("Proceed with investment despite escalation_flag = TRUE.");
@@ -524,6 +625,13 @@ await until(`!!document.querySelector(".ingestion__confirm[role=alertdialog]")`,
 await stageButton("Cancel");
 await until(`!document.querySelector(".ingestion__confirm")`, "the question to close");
 check("a run asks first, and Cancel stores nothing", (await js(`document.querySelectorAll(".ingestion__stage--done").length`)) === 4);
+// Documents: what every question searches (ADR-018). The shipped ones are read, and
+// neither shared nor removed.
+await tab("Documents");
+await until(`!!document.querySelector("table[aria-label=Documents] tbody tr")`, "the documents");
+const documents = await js(`(() => { const rows = [...document.querySelectorAll("table[aria-label=Documents] tbody tr")]; const shipped = rows.filter(r => /Ships with FRIIS/.test(r.textContent)); return { rows: rows.length, shipped: shipped.length, read: shipped.every(r => !!r.querySelector("button[aria-label^='Read']")), changed: shipped.some(r => !!r.querySelector("button[aria-label^='Share'], button[aria-label^='Remove']")) }; })()`);
+check("Admin's Documents tab lists the shipped documents, which are read and neither shared nor removed", documents.shipped === 7 && documents.rows === 7 && documents.read && !documents.changed, JSON.stringify(documents));
+await shot("ui-18-admin-documents", 1100);
 
 // 9. The command palette, and a screen loaded by its own address.
 await key("k", "KeyK", 2); // Ctrl+K

@@ -11,6 +11,7 @@ import "../styles/shell.css";
 import "../styles/run.css";
 import "../styles/answer.css";
 import "../styles/figures.css";
+import "../styles/documents.css";
 import "../styles/screens.css";
 import "../styles/flow.css";
 

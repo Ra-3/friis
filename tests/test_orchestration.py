@@ -219,10 +219,12 @@ class Timed:
         timed, query = self, deps._query
 
         class Search:
-            async def search(self, question: str, k: int = 5) -> Any:
+            async def search(self, question: str, k: int = 5, reader: str | None = None) -> Any:
                 return await timed.held("search", timed.search_s, lambda: inner.search(question, k))
 
-            async def sections(self, citations: list[str], question: str = "") -> Any:
+            async def sections(
+                self, citations: list[str], question: str = "", reader: str | None = None
+            ) -> Any:
                 return await inner.sections(citations, question)
 
         deps.retriever = Search()
@@ -349,7 +351,7 @@ async def test_gaps_are_listed_in_the_plans_order_not_the_order_they_were_found(
     graph, deps = make(pool)
 
     class Down:
-        async def search(self, question: str, k: int = 5) -> Any:
+        async def search(self, question: str, k: int = 5, reader: str | None = None) -> Any:
             await asyncio.sleep(search_s)
             raise ValueError("the index refused the query")
 

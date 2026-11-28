@@ -28,6 +28,7 @@ from friis.api.routers import (
     access,
     admin,
     auth,
+    documents,
     escalations,
     health,
     ingestions,
@@ -280,7 +281,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.access = _access_desk(settings, pool)
     # Prototype 1 (Task 23): gpt-5-mini on Azure OpenAI or OpenAI, else the offline
     # stand-in. Half an Azure configuration stops startup here (llm.endpoint).
-    app.state.retriever = LazyRetriever(pool) if pool is not None else None
+    # With uploads on a vector search carries its reader as a filter (ADR-018); off, it is
+    # the request it always was.
+    scoped = settings.uploads == "on"
+    app.state.retriever = LazyRetriever(pool, scoped=scoped) if pool is not None else None
     graph_deps = GraphDeps(
         llm=client_from_environment(settings.writer_model),
         escalations=app.state.escalations,
@@ -312,10 +316,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_methods=["GET", "POST"],
+        # DELETE: removing an uploaded document (ADR-018), from a page at another address.
+        allow_methods=["GET", "POST", "DELETE"],
         # Authorization: without it a browser's preflight refuses every call that
         # carries a login token.
-        allow_headers=["Authorization", "Content-Type", "X-FRIIS-Role", REQUEST_ID_HEADER],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "X-FRIIS-Role",
+            REQUEST_ID_HEADER,
+            documents.NAME_HEADER,  # an uploaded file's name, which is never in an address
+        ],
         expose_headers=[REQUEST_ID_HEADER, RESPONSE_TIME_HEADER],
     )
     register_error_handlers(app)
@@ -333,6 +344,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ops.router,
         admin.router,
         ingestions.router,
+        documents.router,
         planned.router,
     ):
         app.include_router(router, prefix=settings.api_prefix)

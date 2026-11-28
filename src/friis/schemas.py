@@ -85,6 +85,19 @@ class Citation(BaseModel):
     doc: str
     section: str
     page: int | None = None
+    # Where the passage is from, and how it was found (ADR-018).
+    uploaded: bool = Field(
+        default=False,
+        description="The document was uploaded: it is not one of those that ship with FRIIS",
+    )
+    title: str | None = Field(default=None, description="An uploaded document's file name")
+    found_by: list[Literal["vector", "keyword", "cited"]] = Field(
+        default_factory=list,
+        description=(
+            "The searches that returned the passage. `cited`: it was not searched for,"
+            " a rule names its section. Empty for a clause a tool applied."
+        ),
+    )
 
 
 class DataProvenance(BaseModel):
@@ -257,6 +270,72 @@ class QueryResponse(BaseModel):
             "Set when the asker raised the model's reasoning effort for this question. None"
             " at the default, minimal, which is what every SLO was measured with."
         ),
+    )
+
+
+# ---- The documents a question searches, and uploads (ADR-018) --------------------
+
+
+class CorpusDocument(BaseModel):
+    """One document a question may search: one that ships with FRIIS, or an upload."""
+
+    doc_id: str = Field(examples=["FRIIS-DOC-101"])
+    name: str | None = Field(
+        default=None, description="An upload's file name; null for a shipped document"
+    )
+    uploaded: bool
+    shared: bool = Field(
+        description=(
+            "Every question searches it. False: only its uploader's questions do, until a"
+            " reviewer shares it"
+        )
+    )
+    yours: bool = Field(description="The caller uploaded it")
+    pages: int
+    sections: int
+    passages: int
+    uploaded_role: str | None = None
+    uploaded_at: datetime | None = None
+    shared_at: datetime | None = None
+
+
+class UploadLimits(BaseModel):
+    megabytes: int
+    pages: int
+    passages: int
+    each: int = Field(description="How many uploads one person may hold")
+
+
+class DocumentList(BaseModel):
+    uploads: Literal["off", "on"]
+    may_share: bool = Field(description="The caller is a reviewer who may share and remove any")
+    limits: UploadLimits
+    documents: list[CorpusDocument]
+
+
+class DocumentPassage(BaseModel):
+    """One passage as it is stored: what an answer quotes, and where it is from."""
+
+    chunk_id: str
+    section: str
+    section_title: str
+    page: int
+    kind: str
+    text: str
+
+
+class DocumentText(BaseModel):
+    document: CorpusDocument
+    passages: list[DocumentPassage]
+
+
+class SharedDocument(BaseModel):
+    document: CorpusDocument
+    vectors: bool = Field(
+        description=(
+            "False: the keyword search finds it for everybody already, and the vector"
+            " search will once the call is made again"
+        )
     )
 
 

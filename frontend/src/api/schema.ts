@@ -580,6 +580,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The documents a question searches: the shipped ones, and the uploads you may read
+         * @description Every role. The seven documents that ship with FRIIS, every shared upload, and the caller's own uploads that are not shared yet. A reviewer who may act also sees the uploads that wait to be shared. `uploads` says whether uploading is switched on, and `limits` what an upload may be.
+         */
+        get: operations["listDocuments"];
+        put?: never;
+        /**
+         * Upload a policy document: a PDF whose text joins what every question searches
+         * @description Every role, and a visitor in a protected view. The body is the PDF's bytes (`application/pdf`), at most 5 MB, 40 pages and 400 passages; the file's name is the header `X-FRIIS-Document-Name`, percent-encoded. FRIIS reads it in a process of its own with limits on time and memory, takes its text only, and refuses the whole document if any passage gives its reader an order (422, naming the pages). The passages are embedded and stored beside the shipped documents'; the file itself is not kept. An upload by one of the four roles is shared with every question at once. A visitor's is private: only that visitor's questions read it until a reviewer shares it. 501 unless `FRIIS_UPLOADS=on`.
+         */
+        post: operations["uploadDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{doc_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One document's passages, as an answer would quote them
+         * @description Every role, for a document the caller's questions search. A reviewer who may act also reads an upload that waits to be shared, so sharing is never blind. 404 for a document that does not exist and for one the caller may not read: the two are told apart by nothing.
+         */
+        get: operations["readDocument"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove an upload: its passages and its vectors
+         * @description The uploader removes their own; a reviewer who may act removes any. The vectors are removed first and then the passages, with an audit row, so a document is never left half removed: 503 when the vector store does not answer, and nothing is removed. A shipped document cannot be removed. 404 for an upload that is not the caller's to remove. 501 unless `FRIIS_UPLOADS=on`.
+         */
+        delete: operations["removeDocument"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{doc_id}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Share an upload: every question searches it from now on
+         * @description For a reviewer who may act (no visitor in a protected view). The upload's passages are opened to every reader, with an audit row that says who shared it. Sharing a shared document changes nothing, so the call can be made again: `vectors` is false when the vector store did not follow, and true once it has. 409 when the same file is shared already as another document. 501 unless `FRIIS_UPLOADS=on`.
+         */
+        post: operations["shareDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/payments/webhook": {
         parameters: {
             query?: never;
@@ -901,6 +969,22 @@ export interface components {
             section: string;
             /** Page */
             page?: number | null;
+            /**
+             * Uploaded
+             * @description The document was uploaded: it is not one of those that ship with FRIIS
+             * @default false
+             */
+            uploaded: boolean;
+            /**
+             * Title
+             * @description An uploaded document's file name
+             */
+            title?: string | null;
+            /**
+             * Found By
+             * @description The searches that returned the passage. `cited`: it was not searched for, a rule names its section. Empty for a clause a tool applied.
+             */
+            found_by?: ("vector" | "keyword" | "cited")[];
         };
         /** Configuration */
         Configuration: {
@@ -937,6 +1021,46 @@ export interface components {
             chunks: number;
             /** Documents */
             documents: components["schemas"]["DocumentCount"][];
+        };
+        /**
+         * CorpusDocument
+         * @description One document a question may search: one that ships with FRIIS, or an upload.
+         */
+        CorpusDocument: {
+            /**
+             * Doc Id
+             * @example FRIIS-DOC-101
+             */
+            doc_id: string;
+            /**
+             * Name
+             * @description An upload's file name; null for a shipped document
+             */
+            name?: string | null;
+            /** Uploaded */
+            uploaded: boolean;
+            /**
+             * Shared
+             * @description Every question searches it. False: only its uploader's questions do, until a reviewer shares it
+             */
+            shared: boolean;
+            /**
+             * Yours
+             * @description The caller uploaded it
+             */
+            yours: boolean;
+            /** Pages */
+            pages: number;
+            /** Sections */
+            sections: number;
+            /** Passages */
+            passages: number;
+            /** Uploaded Role */
+            uploaded_role?: string | null;
+            /** Uploaded At */
+            uploaded_at?: string | null;
+            /** Shared At */
+            shared_at?: string | null;
         };
         /**
          * Critiqued
@@ -1064,6 +1188,46 @@ export interface components {
             chunks: number;
             /** Sections */
             sections: number;
+        };
+        /** DocumentList */
+        DocumentList: {
+            /**
+             * Uploads
+             * @enum {string}
+             */
+            uploads: "off" | "on";
+            /**
+             * May Share
+             * @description The caller is a reviewer who may share and remove any
+             */
+            may_share: boolean;
+            limits: components["schemas"]["UploadLimits"];
+            /** Documents */
+            documents: components["schemas"]["CorpusDocument"][];
+        };
+        /**
+         * DocumentPassage
+         * @description One passage as it is stored: what an answer quotes, and where it is from.
+         */
+        DocumentPassage: {
+            /** Chunk Id */
+            chunk_id: string;
+            /** Section */
+            section: string;
+            /** Section Title */
+            section_title: string;
+            /** Page */
+            page: number;
+            /** Kind */
+            kind: string;
+            /** Text */
+            text: string;
+        };
+        /** DocumentText */
+        DocumentText: {
+            document: components["schemas"]["CorpusDocument"];
+            /** Passages */
+            passages: components["schemas"]["DocumentPassage"][];
         };
         /** Drafted */
         Drafted: {
@@ -2191,6 +2355,15 @@ export interface components {
             /** Sources */
             sources: string[];
         };
+        /** SharedDocument */
+        SharedDocument: {
+            document: components["schemas"]["CorpusDocument"];
+            /**
+             * Vectors
+             * @description False: the keyword search finds it for everybody already, and the vector search will once the call is made again
+             */
+            vectors: boolean;
+        };
         /** SloSnapshot */
         SloSnapshot: {
             /**
@@ -2474,6 +2647,20 @@ export interface components {
             goes_to: string;
             /** Source */
             source: string;
+        };
+        /** UploadLimits */
+        UploadLimits: {
+            /** Megabytes */
+            megabytes: number;
+            /** Pages */
+            pages: number;
+            /** Passages */
+            passages: number;
+            /**
+             * Each
+             * @description How many uploads one person may hold
+             */
+            each: number;
         };
         /** Verified */
         Verified: {
@@ -5045,6 +5232,647 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    listDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentList"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    uploadDocument: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required: the file's name, percent-encoded (UTF-8). It travels in a header and never in the address, because an address is written to access logs. */
+                "X-FRIIS-Document-Name"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/pdf": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorpusDocument"];
+                };
+            };
+            /** @description Bad Request: the body is not valid JSON */
+            400: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    readDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A document's ID */
+                doc_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentText"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    removeDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A document's ID */
+                doc_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorpusDocument"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    shareDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A document's ID */
+                doc_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedDocument"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
                     "X-Request-ID"?: string;

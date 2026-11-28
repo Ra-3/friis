@@ -24,6 +24,18 @@ def returns(status: int, **examples: Example) -> dict[int | str, dict[str, Any]]
     return {status: {"content": {"application/json": {"examples": examples}}}}
 
 
+def cited(doc: str, section: str, page: int | None = None, *found_by: str) -> Example:
+    """A citation as a response carries it: a shipped document's, found as named."""
+    return {
+        "doc": doc,
+        "section": section,
+        "page": page,
+        "uploaded": False,  # one of the documents that ship with FRIIS
+        "title": None,  # an uploaded document's file name
+        "found_by": list(found_by),
+    }
+
+
 TICKET_ID = "3f6c0d2e-8b1a-4c5e-9d2f-6a7b8c9d0e1f"
 QUESTION = "Is the Global Growth Fund within its concentration limits?"
 
@@ -52,9 +64,9 @@ FAIL_CLOSED_RESPONSE: Example = {
     "risk_level": None,
     "confidence": 0.75,
     "citations": [
-        {"doc": "FRIIS-DOC-001", "section": "2", "page": None},
-        {"doc": "FRIIS-DOC-002", "section": "4", "page": None},
-        {"doc": "FRIIS-DOC-007", "section": "2", "page": None},
+        cited("FRIIS-DOC-001", "2", None),
+        cited("FRIIS-DOC-002", "4", None),
+        cited("FRIIS-DOC-007", "2", None),
     ],
     "data_provenance": [],
     "figures": [],  # nothing was read, so nothing is drawn
@@ -109,9 +121,9 @@ CITED_ANSWER_TARGET: Example = {
     "risk_level": "high",
     "confidence": 0.92,
     "citations": [
-        {"doc": "FRIIS-DOC-001", "section": "§2", "page": None},
-        {"doc": "FRIIS-DOC-002", "section": "§4", "page": None},
-        {"doc": "FRIIS-DOC-001", "section": "§3", "page": None},
+        cited("FRIIS-DOC-001", "§2", None),
+        cited("FRIIS-DOC-002", "§4", None),
+        cited("FRIIS-DOC-001", "§3", None),
     ],
     "data_provenance": [
         {
@@ -154,8 +166,8 @@ SUMMARISED_ANSWER: Example = {
     "risk_level": None,
     "confidence": 1.0,
     "citations": [
-        {"doc": "FRIIS-DOC-002", "section": "4", "page": 3},
-        {"doc": "FRIIS-DOC-005", "section": "4", "page": 4},
+        cited("FRIIS-DOC-002", "4", 3),
+        cited("FRIIS-DOC-005", "4", 4),
     ],
     "data_provenance": [],
     "figures": [],  # an answer from the documents alone has no number that code computed

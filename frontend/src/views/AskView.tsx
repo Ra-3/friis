@@ -14,6 +14,7 @@ import type {
   TriggerRule,
 } from "../api/types";
 import { AnswerSheet, stateOf } from "../components/AnswerSheet";
+import { DocumentsBar } from "../components/DocumentsBar";
 import { Icon } from "../components/Icon";
 import { Pipeline } from "../components/Pipeline";
 import { PlanReview } from "../components/PlanReview";
@@ -352,6 +353,9 @@ export function AskView({
           {running ? "Asking…" : planning ? "Planning…" : reviewing ? "See the plan" : "Ask FRIIS"}
         </button>
       </div>
+      {/* What FRIIS searches, and the way to add a policy document to it (ADR-018). It
+          draws nothing unless uploads are switched on at the API. */}
+      <DocumentsBar api={api} role={role} />
     </form>
   );
 
@@ -361,7 +365,7 @@ export function AskView({
         <div>
           <h1>Ask about portfolio risk or investment policy</h1>
           <p className="lede">
-            FRIIS answers from the seven policy documents and the portfolio database, and cites both.
+            FRIIS answers from its policy documents and the portfolio database, and cites both.
             Anything high-risk or uncertain goes to a person.
           </p>
         </div>

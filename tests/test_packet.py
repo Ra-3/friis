@@ -1,12 +1,19 @@
 """The escalation ticket's context packet: six parts, and SLO 19's check (Task 26)."""
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
 from psycopg_pool import AsyncConnectionPool
 
-from friis.escalation.packet import PARTS, packet_gaps, trigger_reason
+from friis.escalation.packet import (
+    NOT_ASSESSED,
+    PARTS,
+    build_packet,
+    packet_gaps,
+    trigger_reason,
+)
 from friis.escalation.repository import InMemoryEscalationRepository
 from friis.escalation.triggers import EscalationFacts
 from friis.llm.client import OfflineLLM
@@ -14,6 +21,7 @@ from friis.llm.usage import Usage
 from friis.memory import InMemoryThreadMemory
 from friis.orchestration.graph import GraphDeps, LazyRetriever, build_graph, initial_state
 from friis.policy import load_policy
+from friis.retrieval.search import Retrieved
 from friis.schemas import QueryRequest, Role
 from friis.services.query_service import QueryService
 
@@ -162,6 +170,50 @@ def test_a_score_or_tier_below_its_threshold_is_not_given_as_the_reason():
     assert trigger_reason("E2", facts, LIMITS) == "a Tier 4 approval was requested"
     facts = EscalationFacts(risk_score=71, approval_tier_requested=3)
     assert trigger_reason("E2", facts, LIMITS) == "risk score 71 is above 70"
+
+
+def test_a_ticket_says_which_of_its_clauses_come_from_an_uploaded_document():
+    """A reviewer decides from the ticket. A passage of an uploaded document, a visitor's
+    unshared one included, must not read there as one of the reviewed policies (ADR-018)."""
+    shipped = Retrieved(
+        chunk_id="FRIIS-DOC-001:2",
+        doc_id="FRIIS-DOC-001",
+        section="2",
+        section_title="Diversification",
+        page=2,
+        kind="section",
+        text="No single holding may exceed 5% of NAV.",
+        parent_text=None,
+        score=1.0,
+    )
+    uploaded = replace(
+        shipped,
+        chunk_id="FRIIS-DOC-101:p1:clause:1",
+        doc_id="FRIIS-DOC-101",
+        section="p1",
+        page=1,
+        upload_name="Vendor Risk Policy.pdf",
+    )
+    packet = build_packet(
+        conversation=[{"speaker": "user", "text": "Is the fund within its limits?"}],
+        clauses=[shipped, uploaded],
+        rows={},
+        provenance=[],
+        level=None,
+        level_basis=NOT_ASSESSED,
+        confidence=0.9,
+        steps=[{"step": "routed", "route": "rag"}],
+        hits=[],
+        facts=EscalationFacts(),
+        limits=LIMITS,
+    )
+    assert [(c["citation"], c["uploaded"], c["document"]) for c in packet["clauses"]] == [
+        ("FRIIS-DOC-001 §2", False, None),
+        ("FRIIS-DOC-101 §p1", True, "Vendor Risk Policy.pdf"),
+    ]
+    assert packet_gaps(packet | {"route": "rag", "missing": []}) == []  # still a whole packet
+    # A ticket written before uploads existed has neither field, and is still complete.
+    assert packet_gaps(COMPLETE) == []
 
 
 # ---- The packet a real run writes ------------------------------------------------------------

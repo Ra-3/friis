@@ -77,7 +77,7 @@ describe("AnswerSheet", () => {
       answer: "FRIIS gives no buy, sell or price advice.",
       route: "refused",
       confidence: 1,
-      citations: [{ doc: "FRIIS-DOC-001", section: "8", page: null }],
+      citations: [{ doc: "FRIIS-DOC-001", section: "8", page: null, uploaded: false }],
       data_provenance: [],
       escalation: { required: false, triggers: [], assigned_to: null, ticket_id: null },
     };
@@ -110,7 +110,7 @@ describe("AnswerSheet, evidence set as it is read", () => {
       ...base,
       answer:
         "FRIIS-DOC-001 §2 (Diversification Principles): Single Issuer Limit: 10% of portfolio.",
-      citations: [{ doc: "FRIIS-DOC-001", section: "2", page: 3 }],
+      citations: [{ doc: "FRIIS-DOC-001", section: "2", page: 3, uploaded: false }],
     };
     render(<AnswerSheet question={QUESTION} response={response} />);
     expect(screen.getByText("Single Issuer Limit: 10% of portfolio.").tagName).toBe("BLOCKQUOTE");
@@ -120,6 +120,51 @@ describe("AnswerSheet, evidence set as it is read", () => {
     const sources = within(screen.getByRole("region", { name: "Sources" }));
     expect(sources.getByText("FRIIS-DOC-001 §2").closest("li")).toHaveClass("sources__lit");
     expect(sources.getByText(/page 3/)).toBeInTheDocument();
+  });
+
+  it("says where each source is from and which search found it, and marks an uploaded one", async () => {
+    const response: QueryResponse = {
+      ...base,
+      figures: [],
+      answer: [
+        "FRIIS-DOC-101 §p1c (2. Limits): A single vendor may hold at most 15% of client records.",
+        "FRIIS-DOC-002 §4 (Drawdown Limits): The maximum drawdown is 8%.",
+        "Compiled from cited policy clauses and calculated findings.",
+      ].join("\n"),
+      citations: [
+        {
+          doc: "FRIIS-DOC-101",
+          section: "p1c",
+          page: 1,
+          uploaded: true,
+          title: "Vendor Risk Policy.pdf",
+          found_by: ["vector", "keyword"],
+        },
+        { doc: "FRIIS-DOC-002", section: "4", page: 3, uploaded: false, found_by: ["keyword"] },
+        { doc: "FRIIS-DOC-001", section: "2", page: null, uploaded: false, found_by: ["cited"] },
+        { doc: "FRIIS-DOC-007", section: "2", page: null, uploaded: false, found_by: [] },
+      ],
+      data_provenance: [],
+    };
+    render(<AnswerSheet question={QUESTION} response={response} />);
+    // An uploaded document is marked where it is quoted: it is not one of the seven.
+    const quoted = (text: RegExp) => within(screen.getByText(text).closest("figure")!);
+    expect(quoted(/A single vendor may hold/).getByText("Uploaded")).toBeInTheDocument();
+    expect(quoted(/The maximum drawdown is 8%/).queryByText("Uploaded")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("tab", { name: /^Sources/ }));
+    const [upload, shipped, named, applied] = within(
+      screen.getByRole("region", { name: "Sources" }),
+    ).getAllByRole("listitem");
+    expect(upload).toHaveTextContent("FRIIS-DOC-101 §p1c");
+    expect(upload).toHaveTextContent("Uploaded document: Vendor Risk Policy.pdf, page 1");
+    expect(upload).toHaveTextContent("Found by the vector search and the keyword search");
+    expect(shipped).toHaveTextContent("Policy document, page 3");
+    expect(shipped).toHaveTextContent("Found by the keyword search");
+    // A section a rule names for this question was not searched for; nor was a clause a tool applied.
+    expect(named).toHaveTextContent("Named by a rule for this question");
+    expect(applied).toHaveTextContent("Policy document");
+    expect(applied).not.toHaveTextContent(/Found by|Named by/);
   });
 
   it("sets database rows as a table, one column per field", () => {
@@ -146,7 +191,7 @@ describe("AnswerSheet, evidence set as it is read", () => {
         "1 row from asset_risk_logs.",
         "- asset_name: Nvidia; risk_score: 78",
       ].join("\n"),
-      citations: [{ doc: "FRIIS-DOC-002", section: "4", page: 3 }],
+      citations: [{ doc: "FRIIS-DOC-002", section: "4", page: 3, uploaded: false }],
     };
     render(<AnswerSheet question={QUESTION} response={response} />);
     expect(screen.getByText("Medium Risk Portfolio").tagName).toBe("DT");
@@ -160,7 +205,7 @@ describe("AnswerSheet, evidence set as it is read", () => {
       ...base,
       answer:
         "FRIIS-DOC-005 §4 (Drawdown Analysis & Recovery Policy): Portfolio Type: Medium Risk; Breach Action: Rebalance; risk review; committee notified; Review Authority: Risk Manager + PM",
-      citations: [{ doc: "FRIIS-DOC-005", section: "4", page: 2 }],
+      citations: [{ doc: "FRIIS-DOC-005", section: "4", page: 2, uploaded: false }],
     };
     render(<AnswerSheet question={QUESTION} response={response} />);
     expect(screen.getByText("Breach Action").tagName).toBe("DT");

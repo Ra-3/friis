@@ -93,6 +93,11 @@ def _approval_off(response: httpx.Response, _: Context) -> str | None:
     return None if "Approval by email is off" in detail else f"unexpected detail: {detail!r}"
 
 
+def _uploads_off(response: httpx.Response, _: Context) -> str | None:
+    detail = response.json().get("detail", "")
+    return None if "Uploads are off" in detail else f"unexpected detail: {detail!r}"
+
+
 def _login_mode(response: httpx.Response, _: Context) -> str | None:
     """The smoke test runs against header mode, where there is no login to describe."""
     body = response.json()
@@ -327,6 +332,50 @@ CHECKS = [
         verify=_approval_off,
     ),
     Check("getCaller", "GET", f"{V1}/auth/me", 200, role=ANALYST, verify=_is_caller),
+    # The documents a question searches (ADR-018). Listing and reading always answer;
+    # uploading, sharing and removing are off unless they are switched on, so a 501 that
+    # says so. Switched on: tests/test_documents_api.py, and the browser check.
+    Check(
+        "listDocuments",
+        "GET",
+        f"{V1}/documents",
+        200,
+        role=ANALYST,
+        verify=_json_has("uploads", "may_share", "limits", "documents"),
+    ),
+    # A number no document has: the same answer with a database and without one.
+    Check(
+        "readDocument",
+        "GET",
+        f"{V1}/documents/FRIIS-DOC-999",
+        404,
+        role=ANALYST,
+        verify=_text("No document you may read"),
+    ),
+    Check(
+        "uploadDocument",
+        "POST",
+        f"{V1}/documents",
+        501,
+        role=ANALYST,
+        verify=_uploads_off,
+    ),
+    Check(
+        "shareDocument",
+        "POST",
+        f"{V1}/documents/FRIIS-DOC-101/share",
+        501,
+        role=REVIEWER,
+        verify=_uploads_off,
+    ),
+    Check(
+        "removeDocument",
+        "DELETE",
+        f"{V1}/documents/FRIIS-DOC-101",
+        501,
+        role=ANALYST,
+        verify=_uploads_off,
+    ),
     # To be completed: each must say so with a 501 until its step lands.
     # A preview reads the seven PDFs and writes nothing; the run is never smoke-tested.
     Check(

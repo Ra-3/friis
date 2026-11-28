@@ -86,10 +86,29 @@ A reviewer can start the same pipeline from the web client: Admin, Ingestion (`P
 | Connects to the vector store | No | Yes |
 | Time, on the laptop, vectors in memory | 1.2 s | 16.6 s |
 
-- **Nothing is uploaded.** The corpus is the seven documents in `data/documents`. The golden set's ground truth is written from them, so a different corpus would make every measured score meaningless.
+- **This pipeline reads the seven documents in `data/documents`, and nothing else.** The golden set's ground truth is written from them. An uploaded document comes in another way (next section), and a run of this pipeline leaves uploads alone.
 - **A run asks first** in the page, and only a reviewer may start one (403 otherwise).
 - **If the vector store does not answer**, the text stays stored, the report says the vectors were not written, and a second run repairs it.
 - The figures are from Nov 27, on a throwaway database ([report](../eval/reports/sprint9-2026-11-27/reasoning-effort-and-plan-preview-2026-11-27.md)). A run against Astra DB has not been made from the page (open item A14).
+
+### An uploaded document (Nov 28, ADR-018)
+
+Off unless `FRIIS_UPLOADS=on`. A person adds a PDF from the Ask screen (`POST /api/v1/documents`, `retrieval/uploads.py`), and it joins the corpus: the same table, the same vector collection, the same search.
+
+| Stage | What happens | Where |
+| --- | --- | --- |
+| Read | A child process opens the PDF, with a limit on its processor time and its memory, no file it may write and no key in its environment. Text only: nothing in a PDF is run. At most 5 MB, 40 pages, 400 passages, and the service checks what the child sends back against those limits again | `retrieval/upload_reader.py`, `read_in_child` |
+| Chunk | A paragraph, a bullet and a table row are each a passage, of 1,200 characters at most (a heading's first paragraph too: what is left of a longer one follows as passages of its own). A passage is cited by its page: `§p3`, and `§p3b` after the next heading on that page. A heading titles what follows it | `read_pdf` |
+| Guard | Characters a screen does not draw are removed: the controls and every code point Unicode lets a display leave out, the tag letters among them, which a model reads and a reviewer does not see. Then every passage is held to the evidence guard, as written and with look-alike letters folded to plain ones. One passage that gives its reader an order refuses the whole document, and the refusal names the pages | `clean`, `pages_that_give_orders` |
+| Embed | text-embedding-3-small, the section title, a colon and the passage, as for the seven | `store_upload` |
+| Store | One statement: the document's row, its passages and an audit row. Then the vectors. If the vectors cannot all be written, those that were are taken out and the rows are removed again | `_ADD`, `VectorStore.upsert` |
+
+- **Its ID is the next from `FRIIS-DOC-101`, and a number is never given twice**, so a citation in an old answer never comes to mean another document.
+- **Who reads it.** One of the four roles' upload is searched by every question at once. A visitor's carries its uploader (`document_chunks.only_for`), and both searches refuse it to anybody else until a reviewer shares it from Admin.
+- **PostgreSQL has the last word.** The statement that fetches a hit's text returns no row for a private passage of somebody else's, whatever a search returned. The vector store's filter only keeps a stranger's private text out of the candidates.
+- **An evaluation leaves uploads out** of both searches, so its figures describe the seven documents.
+- **An upload cannot change a limit.** Limits and tiers come from `config/policy_limits.yaml`. An uploaded policy is quoted, cited and marked as uploaded, on the answer and on a ticket that quotes it.
+- **The limits on how many hold exactly.** Three for a person and 50 for the service: two uploads that end at the same moment cannot pass one together; the second is told to try again.
 
 ## 4. Embeddings and Astra DB
 

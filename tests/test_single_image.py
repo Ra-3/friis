@@ -80,3 +80,43 @@ def test_start_fills_in_both_numbers_and_takes_only_a_whole_number():
     assert "s/__PORT__/${PORT}/g" in START and "s/__ASKS_PER_MINUTE__/${asks}/g" in START
     assert 'asks="${FRIIS_ASKS_PER_MINUTE:-120}"' in START
     assert "*[!0-9]*" in START  # anything that is not a number stops the start
+
+
+def test_an_upload_may_be_as_large_as_the_api_reads_and_only_uploads_are_counted():
+    """ADR-018. A question's body is small, and nginx refuses a larger one before the API
+    sees it. An uploaded PDF is the one call that may be larger: as large as the API
+    itself reads, and no larger. Uploading is limited for each address, and listing the
+    documents at the same path is not."""
+    from friis.retrieval.upload_reader import MAX_BYTES  # noqa: PLC0415
+
+    assert "client_max_body_size 64k;" in TEMPLATE  # every other call, as before
+    upload = re.search(r"location = /api/v1/documents \{(.*?)\n        \}", TEMPLATE, re.DOTALL)
+    assert upload is not None, "the upload has no location of its own"
+    megabytes = re.search(r"client_max_body_size (\d+)m;", upload.group(1))
+    assert megabytes is not None and int(megabytes.group(1)) * 1024 * 1024 == MAX_BYTES
+    assert "limit_req zone=uploads" in upload.group(1)
+    # The zone counts a POST by its caller, and nothing else: its key is empty for a GET,
+    # and nginx does not count a request whose key is empty.
+    counted = re.search(r"map \$request_method \$uploader \{(.*?)\}", TEMPLATE, re.DOTALL)
+    assert counted is not None
+    assert re.findall(r"(\S+)\s+(\S+);", counted.group(1)) == [
+        ("default", '""'),
+        ("POST", "$binary_remote_addr"),
+    ]
+    assert "limit_req_zone $uploader zone=uploads:" in TEMPLATE
+    # It stands before the API's general location, and the path is the API's own.
+    assert TEMPLATE.index("location = /api/v1/documents") < TEMPLATE.index(
+        r"location ~ ^/(api/|health$"
+    )
+    assert "/api/v1/documents" in api_paths()
+    assert not limited_location().search("/api/v1/documents")
+
+
+def test_a_file_over_the_limit_is_refused_in_the_apis_own_error_shape():
+    """nginx refuses a body larger than it allows before the API sees it, with a page of
+    its own. A caller of the API is told in the API's shape instead (RFC 9457), as for 429."""
+    assert "error_page 413 = @too_large;" in TEMPLATE
+    refusal = TEMPLATE[TEMPLATE.index("location @too_large") :].split("}")[0]
+    assert "application/problem+json" in refusal
+    assert '"status":413' in refusal and '"title":"Content Too Large"' in refusal
+    assert "5 MB" in refusal  # what the limit is, for the one call that can be this large

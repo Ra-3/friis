@@ -43,6 +43,12 @@ class PacketClause(BaseModel):
     title: str
     page: int | None = None
     text: str
+    # A passage of an uploaded document (ADR-018), and the file's name. A reviewer decides
+    # from the ticket: an upload, a visitor's unshared one included, must not read there
+    # as one of the policies that ship with FRIIS. A ticket written before uploads existed
+    # has neither field.
+    uploaded: bool = False
+    document: str | None = None
 
 
 class PacketSqlResult(BaseModel):
@@ -170,6 +176,8 @@ def build_packet(
                 "title": clause.section_title,
                 "page": clause.page,
                 "text": clause.text[:MAX_CLAUSE_CHARS],
+                "uploaded": clause.doc_id >= "FRIIS-DOC-100",
+                "document": clause.upload_name,
             }
             for clause in clauses
         ],

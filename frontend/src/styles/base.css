@@ -342,6 +342,14 @@ label {
   color: var(--code);
 }
 
+/* From an uploaded document, not one that ships with FRIIS: a caution, said in words. */
+.chip--upload {
+  margin-left: 8px;
+  border-color: color-mix(in oklab, var(--warn) 35%, transparent);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
 .chip--model {
   background: var(--model-soft);
   color: var(--model);

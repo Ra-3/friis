@@ -4,7 +4,7 @@ import Link from "next/link";
 import { type CSSProperties, useState } from "react";
 
 import { readAnswer, type Block } from "../answer";
-import type { QueryEvent, QueryResponse, Summary, TriggerRule } from "../api/types";
+import type { Citation, QueryEvent, QueryResponse, Summary, TriggerRule } from "../api/types";
 import { ROUTE_LABELS } from "../roles";
 import { useToast } from "../ui/Toasts";
 import { Figures } from "./Figures";
@@ -61,10 +61,26 @@ interface Props {
 function sourceNumbers(response: QueryResponse): Map<string, number> {
   const numbers = new Map<string, number>();
   for (const citation of response.citations ?? []) {
-    const key = `${citation.doc} §${citation.section.replace(/^§/, "")}`;
+    const key = keyOf(citation);
     if (!numbers.has(key)) numbers.set(key, numbers.size + 1);
   }
   return numbers;
+}
+
+/** A citation as a clause is quoted under it: "FRIIS-DOC-001 §2". */
+function keyOf(citation: Citation): string {
+  return `${citation.doc} §${citation.section.replace(/^§/, "")}`;
+}
+
+const SEARCHES: Record<string, string> = { vector: "the vector search", keyword: "the keyword search" };
+
+/** How a passage was found, in a sentence (ADR-018); null for a clause a tool applied,
+    which was not searched for. */
+function foundBy(citation: Citation | undefined): string | null {
+  const how = citation?.found_by ?? [];
+  if (how.includes("cited")) return "Named by a rule for this question";
+  const searches = how.map((name) => SEARCHES[name]).filter(Boolean);
+  return searches.length > 0 ? `Found by ${searches.join(" and ")}` : null;
 }
 
 /** A table row quoted from a document reads "Column: value; Column: value": its pairs.
@@ -184,10 +200,13 @@ function BlockView({
   block,
   numbers,
   pointing,
+  uploaded,
 }: {
   block: Block;
   numbers: Map<string, number>;
   pointing: Pointing;
+  /** The citations of uploaded documents: a clause from one is marked where it is quoted. */
+  uploaded: Set<string>;
 }) {
   switch (block.kind) {
     case "clause": {
@@ -215,6 +234,11 @@ function BlockView({
           )}
           <figcaption>
             {block.citation}, {block.title}
+            {uploaded.has(block.citation) && (
+              <span className="chip chip--upload" title="From an uploaded document, not one that ships with FRIIS">
+                Uploaded
+              </span>
+            )}
             {number != null && <Ref number={number} pointing={pointing} />}
           </figcaption>
         </figure>
@@ -358,6 +382,10 @@ export function AnswerSheet({
   const figures = response.figures ?? [];
   const meaning = new Map(triggers.map((rule) => [rule.id, rule.when]));
   const numbers = sourceNumbers(response);
+  // Each source by its citation: where it is from, and how it was found (ADR-018).
+  const cited = new Map<string, Citation>();
+  for (const citation of citations) if (!cited.has(keyOf(citation))) cited.set(keyOf(citation), citation);
+  const uploaded = new Set([...cited].filter(([, source]) => source.uploaded).map(([key]) => key));
   const [tab, setTab] = useState<TabId>("answer");
   const [lit, setLit] = useState<number | null>(null); // the source last opened
   const [hot, setHot] = useState<number | null>(null); // the source under the pointer
@@ -472,7 +500,7 @@ export function AnswerSheet({
             )}
             {readAnswer(response.answer).map((block, index) => (
               <div key={index} className="evidence__block rise" style={{ "--i": Math.min(index, 8) } as CSSProperties}>
-                <BlockView block={block} numbers={numbers} pointing={pointing} />
+                <BlockView block={block} numbers={numbers} pointing={pointing} uploaded={uploaded} />
               </div>
             ))}
             {state === "person" && (escalation.triggers ?? []).length > 0 && (
@@ -498,9 +526,13 @@ export function AnswerSheet({
             ) : (
               <ol>
                 {[...numbers.entries()].map(([citation, number]) => {
-                  const page = citations.find(
-                    (c) => `${c.doc} §${c.section.replace(/^§/, "")}` === citation,
-                  )?.page;
+                  const source = cited.get(citation);
+                  const page = source?.page;
+                  const found = foundBy(source);
+                  // An uploaded document is named: it is not one of those that ship with FRIIS.
+                  const kind = source?.uploaded
+                    ? `Uploaded document${source.title ? `: ${source.title}` : ""}`
+                    : "Policy document";
                   return (
                     <li key={citation} className={lit === number ? "sources__lit" : undefined}>
                       <span className="sources__number" aria-hidden="true">
@@ -508,7 +540,12 @@ export function AnswerSheet({
                       </span>
                       <Icon name="doc" size={16} />
                       <strong>{citation}</strong>
-                      <span className="quiet"> Policy document{page != null && `, page ${page}`}</span>
+                      <span className="quiet">
+                        {" "}
+                        {kind}
+                        {page != null && `, page ${page}`}
+                      </span>
+                      {found && <span className="sources__found">{found}</span>}
                     </li>
                   );
                 })}

@@ -1,0 +1,184 @@
+/*
+ * The documents a question searches, and uploads (ADR-018): the strip under the
+ * question box on Ask, and the Documents tab of Admin.
+ *
+ * An uploaded document is marked in amber wherever it is named (.chip--upload, base.css):
+ * it is not one of the documents that ship with FRIIS. Amber is a caution, never a fault,
+ * and it always stands beside the words that say why.
+ */
+
+/* ---- The strip under the question box ------------------------------------------------ */
+
+.docs {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.docs__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.docs__what {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.docs__what .icon {
+  color: var(--ink-3);
+}
+
+.docs__limits {
+  max-width: 78ch;
+  font-size: 12.5px;
+}
+
+/* What became of an upload, a share or a removal: in words, with its icon. */
+.docs__said {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: var(--ok);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.docs__said .icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.docs__said--problem {
+  color: var(--bad);
+}
+
+.docs__mine {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docs__mine li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  font-size: 13px;
+}
+
+.docs__name {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.docs__mine li > .icon-button,
+.docs__mine li > .docs__ask {
+  margin-left: auto;
+}
+
+/* The question before something is shared or removed, where the button was. */
+.docs__ask {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+  white-space: normal;
+}
+
+/* ---- Admin, the Documents tab ---------------------------------------------------------- */
+
+.documents {
+  display: grid;
+  gap: var(--gap);
+}
+
+.documents__head {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.documents__head p {
+  max-width: 86ch;
+}
+
+.documents__table th[scope="row"] {
+  text-align: left;
+  font-weight: 400;
+}
+
+.documents__name {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.documents__by {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+}
+
+/* A chip inside the table stands at the cell's start, not after a name. */
+.documents__table .chip--upload {
+  margin-left: 0;
+}
+
+.documents__actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.documents__actions .icon-button + .icon-button {
+  margin-left: 6px;
+}
+
+.documents__actions .docs__ask {
+  justify-content: flex-end;
+  max-width: 46ch;
+  text-align: left;
+}
+
+.documents__passages {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.documents__passages li {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+}
+
+.documents__where {
+  font-size: 12.5px;
+}
+
+/* A passage is a quoted policy text: in the serif face, like a clause in an answer. */
+.documents__text {
+  max-width: 84ch;
+  font-family: var(--font-serif);
+  line-height: 1.55;
+}

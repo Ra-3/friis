@@ -46,6 +46,17 @@ function fakeApi(mode: LoginConfig["mode"] = "header"): Api {
     ask: vi.fn(async () => ({ response: failClosed(), requestId: "req-9" })),
     plan: vi.fn(),
     ingest: vi.fn(),
+    // Uploads are off here, as they are unless FRIIS_UPLOADS=on (ADR-018).
+    documents: vi.fn(async () => ({
+      uploads: "off" as const,
+      may_share: false,
+      limits: { megabytes: 5, pages: 40, passages: 400, each: 3 },
+      documents: [],
+    })),
+    uploadDocument: vi.fn(),
+    readDocument: vi.fn(),
+    shareDocument: vi.fn(),
+    removeDocument: vi.fn(),
     listTickets: vi.fn(async () => []),
     decide: vi.fn(),
     triggers: vi.fn(async () => []),

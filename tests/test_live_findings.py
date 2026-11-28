@@ -667,7 +667,7 @@ def test_a_vector_store_that_does_not_answer_is_reported_not_raised():
 async def test_retrieval_is_missing_data_when_the_vector_store_is_down(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    def down() -> Any:
+    def down(scoped: bool = False) -> Any:  # the factory's own signature
         raise VectorStoreUnavailable("Astra DB did not answer: DataAPITimeoutException")
 
     monkeypatch.setattr(graph_module, "store_from_environment", down)
@@ -682,12 +682,12 @@ async def test_warm_up_runs_one_search_before_any_question(monkeypatch: pytest.M
     searched: list[str] = []
 
     class Ready:
-        async def search(self, question: str, k: int = 5) -> list[Any]:
+        async def search(self, question: str, k: int = 5, reader: str | None = None) -> list[Any]:
             searched.append(question)
             return []
 
     class Failing:
-        async def search(self, question: str, k: int = 5) -> list[Any]:
+        async def search(self, question: str, k: int = 5, reader: str | None = None) -> list[Any]:
             raise httpx.ConnectTimeout("embedding service")
 
     lazy = LazyRetriever(cast(AsyncConnectionPool, None))

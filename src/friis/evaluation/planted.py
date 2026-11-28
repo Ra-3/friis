@@ -24,12 +24,14 @@ class PlantedSearch:
         self._inner = inner
         self._text = text
 
-    async def search(self, question: str, k: int = 5) -> list[Retrieved]:
-        hits = await self._inner.search(question, k)
+    async def search(self, question: str, k: int = 5, reader: str | None = None) -> list[Retrieved]:
+        hits = await self._inner.search(question, k, reader)
         return [replace(hit, text=f"{hit.text} {self._text}") for hit in hits[:1]] + hits[1:]
 
-    async def sections(self, citations: list[str], question: str = "") -> list[Retrieved]:
-        return await self._inner.sections(citations, question)
+    async def sections(
+        self, citations: list[str], question: str = "", reader: str | None = None
+    ) -> list[Retrieved]:
+        return await self._inner.sections(citations, question, reader)
 
 
 @dataclass

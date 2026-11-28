@@ -61,7 +61,9 @@ def _will(
     if specialist == "document_retrieval":
         query = understand_query(state["question"], state.get("intent"))
         return [
-            f'Search the seven policy documents for "{query.search_text}"',
+            # "the policy documents": the seven that ship with FRIIS, and what has been
+            # uploaded and shared since (ADR-018).
+            f'Search the policy documents for "{query.search_text}"',
             *([f"Look first in {', '.join(query.doc_filter)}"] if query.doc_filter else []),
             "Quote the best clause of each section, with its page",
         ]

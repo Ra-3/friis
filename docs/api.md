@@ -1,6 +1,6 @@
 # FRIIS API Reference
 
-API version `v1` · Tracker Task 14 · updated Nov 28, 2026 · 31 operations
+API version `v1` · Tracker Task 14 · updated Nov 28, 2026 · 36 operations
 
 The FRIIS API is a FastAPI service. It answers questions with citations, exposes the deterministic tools, runs the human sign-off queue and serves the operations dashboard. The machine-readable contract is [`docs/openapi.json`](openapi.json): a test fails when the app drifts from it, so every API change is a reviewable diff. The design decisions are in [ADR-003](adr/ADR-003-api-design.md) and [ADR-005](adr/ADR-005-protocols-and-cloud.md).
 
@@ -52,10 +52,17 @@ Business endpoints sit under `/api/v1`. Probes sit at the root so a host can cal
 | Admin | `GET /api/v1/admin/configuration` | What the process runs on: agents and budgets, pinned prompts, tools, the graph's switches and plan, the targets, and who may call each operation | Reviewers |
 | | `GET /api/v1/admin/data` | What the database holds, as counts: migrations, the corpus by document, the reference tables, tickets, conversations | Reviewers |
 | | `POST /api/v1/ingestions` | Read the seven policy PDFs again. `mode: preview` runs the reading stages and says what each did; `mode: run` also replaces the stored chunks and their vectors, with an audit row. Nothing is uploaded | Reviewers |
+| Documents | `GET /api/v1/documents` | The documents a question searches: the seven that ship with FRIIS, every shared upload, and the caller's own uploads that are not shared yet. Says whether uploading is switched on, and what an upload may be | Any role |
+| | `GET /api/v1/documents/{doc_id}` | One document's passages, as an answer would quote them. 404 for one the caller may not read, as for one that does not exist | Any role |
+| | `POST /api/v1/documents` | Upload a PDF: its bytes as the body (`application/pdf`), at most 5 MB, 40 pages and 400 passages. The file's name is the header `X-FRIIS-Document-Name`, percent-encoded, and never part of the address, which a server's access log writes. One of the four roles' is shared with every question at once; a visitor's is read by that visitor's questions only, until a reviewer shares it. 501 unless `FRIIS_UPLOADS=on` | Any role, a visitor in a protected view too |
+| | `POST /api/v1/documents/{doc_id}/share` | Share an upload with every question. 501 unless uploads are on | Reviewers who may act |
+| | `DELETE /api/v1/documents/{doc_id}` | Remove an upload: its vectors, then its passages. 501 unless uploads are on | The uploader; a reviewer who may act, any |
 | Probes | `GET /health`, `GET /ready`, `GET /api/v1/version`, `GET /metrics` | Liveness, readiness, version, Prometheus metrics | Anyone |
 | To be completed | `POST /api/v1/payments/webhook` | Answers 501 and names what builds it | |
 
 Reviewers are `risk_manager`, `compliance_officer` and `cio`. The tool endpoints call the same functions the agents call, so a reviewer can re-check any number in an answer.
+
+**Uploaded documents** (Nov 28, [ADR-018](adr/ADR-018-uploaded-policy-documents.md)). Off unless `FRIIS_UPLOADS=on`, which needs `FRIIS_TICKET_STORE=postgres`. An upload is read by a child process with limits on its time and memory, and only its text is taken. The whole document is refused, with 422 and the pages named, if any passage gives its reader an order. Its passages are embedded and stored beside the shipped documents' (`document_chunks`, and the vector store's one collection), under the next free ID from `FRIIS-DOC-101`; the file itself is not kept. What the API answers: 201 with the document; 409 for a file the caller already uploaded, one that is already shared, or a caller or a service that holds its limit; 413 over 5 MB; 415 for a body that is not sent as a PDF; 422 for a file FRIIS will not read; 503 when the vector store does not answer, in which case nothing is kept, and when another upload is being read or was stored at the same moment, in which case the caller tries again.
 
 **The plan before a run** (`previewPlan`, Nov 27). The request is a `QueryRequest`; the reply is a `PlanPreview`. It runs the guard, A2 and A1's plan on the same graph a question runs on, and stops there (`build_graph(deps, plan_only=True)`), so the plan shown is made by the code that would make it in a run. It costs one model call, the planner's, and it is logged and counted but never sent to Langfuse. The model is asked again when the question runs, because nothing is cached ([ADR-012](adr/ADR-012-model-on-every-question-nothing-cached.md)): the web client therefore sends the confirmed plan's specialists back in `also`, and a run does at least what was shown.
 
@@ -137,7 +144,7 @@ A raised effort gets more output tokens (1,024 more at `low`, 4,096 at `medium`,
 | `route` | `rag` · `sql` · `hybrid` · `multi_agent` · `escalation` · `refused` | The name of the plan that ran |
 | `risk_level` | `low` · `moderate` · `medium` · `high` · `critical` · null | DOC-007 §2 levels |
 | `confidence` | 0.0–1.0 | Below 0.70 fires E9 |
-| `citations` | `{doc, section, page}[]` | Policy sources |
+| `citations` | `{doc, section, page, uploaded, title, found_by}[]` | Policy sources. `uploaded` and `title` say when a document was uploaded and under what name; `found_by` names the searches that returned the passage (`vector`, `keyword`), or `cited` for a section a rule names; empty for a clause a tool applied ([ADR-018](adr/ADR-018-uploaded-policy-documents.md)) |
 | `data_provenance` | `{tool, table, params}[]` | Data sources |
 | `figures` | `bars` · `lines` · `share` · `ladder`, at most 4 | The answer's numbers, drawn: built by code from the rows the question read and the values the tools returned, never by the model ([ADR-017](adr/ADR-017-figures-on-an-answer.md)). Told apart by `kind`. Empty for an answer from the documents alone, a refusal, and an answer that was withheld |
 | `escalation` | `{required, triggers, assigned_to, ticket_id}` | `ticket_id` links to the ticket |

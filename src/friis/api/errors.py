@@ -1,6 +1,7 @@
 """RFC 9457 problem responses: every error, expected or not, has the same shape."""
 
 import logging
+import re
 from collections.abc import Mapping
 from http import HTTPStatus
 from typing import Any
@@ -71,15 +72,34 @@ def server_error(request: Request) -> JSONResponse:
     return problem(request, 500, "Nothing was answered. Quote the request ID when reporting this.")
 
 
+_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+
+
+def _methods_of(request: Request) -> set[str]:
+    """Every method the contract has at this request's path. Read from the contract and
+    not from the router: the two must agree, and the contract is what a caller holds."""
+    found: set[str] = set()
+    for template, item in request.app.openapi().get("paths", {}).items():
+        pattern = re.sub(r"\\\{[^/]+?\\\}", "[^/]+", re.escape(template))
+        if re.fullmatch(pattern, request.url.path):
+            found |= {method.upper() for method in item if method in _METHODS}
+    return found
+
+
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         # Keep the exception's headers: a 405 must list the allowed methods (RFC 9110).
+        headers = dict(exc.headers or {})
+        if exc.status_code == 405 and (allowed := _methods_of(request)):
+            # The router answers for the first route of a path, and names that route's
+            # methods only. A path with two routes (list and upload) has both.
+            headers["Allow"] = ", ".join(sorted(allowed))
         return problem(
             request,
             exc.status_code,
             str(exc.detail),
-            headers=exc.headers,
+            headers=headers or None,
             problem_type=getattr(exc, "problem_type", "about:blank"),
         )
 

@@ -101,6 +101,12 @@ def test_role_is_one_security_scheme_not_a_header_on_each_route():
         f"GET {V1}/escalations",
         f"GET {V1}/escalations/{{ticket_id}}",
         f"POST {V1}/escalations/{{ticket_id}}/decision",
+        # The documents a question searches, and uploads (ADR-018).
+        f"GET {V1}/documents",
+        f"POST {V1}/documents",
+        f"GET {V1}/documents/{{doc_id}}",
+        f"DELETE {V1}/documents/{{doc_id}}",
+        f"POST {V1}/documents/{{doc_id}}/share",
     }
 
 

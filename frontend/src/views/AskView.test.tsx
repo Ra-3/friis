@@ -429,3 +429,29 @@ describe("AskView", () => {
     expect(screen.getByLabelText("Your question")).toHaveValue("What is the drawdown limit?");
   });
 });
+
+describe("AskView, the documents FRIIS searches", () => {
+  const on = {
+    uploads: "on" as const,
+    may_share: false,
+    limits: { megabytes: 5, pages: 40, passages: 400, each: 3 },
+    documents: [],
+  };
+
+  it("offers an upload under the question box where uploads are switched on", async () => {
+    render(<AskView api={fakeApi({ documents: vi.fn(async () => on) })} role="portfolio_manager" />);
+    const strip = within(await screen.findByRole("region", { name: "Documents" }));
+    expect(strip.getByRole("button", { name: "Upload a policy document" })).toBeInTheDocument();
+    // It is part of the question box, and no button of it sends the question.
+    expect(strip.getByRole("button", { name: "Upload a policy document" })).toHaveAttribute("type", "button");
+    expect(screen.getByRole("region", { name: "Documents" }).closest("form")).toHaveClass("composer");
+  });
+
+  it("is the question box it always was where uploads are off", async () => {
+    const api = fakeApi({ documents: vi.fn(async () => ({ ...on, uploads: "off" as const })) });
+    render(<AskView api={api} role="portfolio_manager" />);
+    await waitFor(() => expect(api.documents).toHaveBeenCalled());
+    expect(screen.queryByRole("region", { name: "Documents" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Your question")).toBeInTheDocument();
+  });
+});

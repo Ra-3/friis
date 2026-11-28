@@ -59,10 +59,10 @@ import logging
 import operator
 import re
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from typing import Annotated, Any, Protocol, TypedDict
+from typing import Annotated, Any, Literal, Protocol, TypedDict
 
 import httpx
 import psycopg
@@ -253,6 +253,9 @@ class GraphState(TypedDict, total=False):
     # `own`, ID to name. Both None: no limit (a reviewer, or login is off).
     limit: OwnPortfolios | None
     own: dict[int, str] | None
+    # The caller's ID once they have logged in; None with login off. A search also reads
+    # the documents this reader uploaded that are not shared yet (ADR-018).
+    reader: str | None
     summary_by: float  # the event loop's time by which a summary must be done
     started: float  # time.perf_counter() when the run began
     answer_ms: float  # when the checked answer went out, from `started` (SLO 4)
@@ -306,9 +309,13 @@ class GraphState(TypedDict, total=False):
 class Searcher(Protocol):
     """What the graph needs from retrieval: hybrid search, and a section's best chunk."""
 
-    async def search(self, question: str, k: int = 5) -> list[Retrieved]: ...
+    async def search(
+        self, question: str, k: int = 5, reader: str | None = None
+    ) -> list[Retrieved]: ...
 
-    async def sections(self, citations: list[str], question: str = "") -> list[Retrieved]: ...
+    async def sections(
+        self, citations: list[str], question: str = "", reader: str | None = None
+    ) -> list[Retrieved]: ...
 
 
 class LazyRetriever:
@@ -320,8 +327,14 @@ class LazyRetriever:
     and tries again on the next question, so a later ingest needs no restart.
     """
 
-    def __init__(self, pool: AsyncConnectionPool) -> None:
+    def __init__(
+        self, pool: AsyncConnectionPool, scoped: bool = False, uploads: bool = True
+    ) -> None:
         self._pool = pool
+        # `scoped`: uploads are on, so a vector search carries its reader as a filter.
+        # `uploads` False keeps every search to the shipped documents (an evaluation).
+        self._scoped = scoped
+        self._uploads = uploads
         self._retriever: HybridRetriever | None = None
         self._lock = asyncio.Lock()
         self._store = ""  # the vector store's name, once it has answered
@@ -345,7 +358,7 @@ class LazyRetriever:
             if self._retriever is None:
                 try:
                     # The vector store's first request is made here, off the event loop.
-                    store = await asyncio.to_thread(store_from_environment)
+                    store = await asyncio.to_thread(store_from_environment, self._scoped)
                     embedder = embedder_from_environment()
                     if isinstance(store, InMemoryVectorStore):
                         if not await build_index(self._pool, store, embedder):
@@ -361,7 +374,7 @@ class LazyRetriever:
                     self._problem = f"{type(exc).__name__} (it may be waking; FRIIS retries)"
                     return None
                 self._store = store.name
-                self._retriever = HybridRetriever(self._pool, store, embedder)
+                self._retriever = HybridRetriever(self._pool, store, embedder, self._uploads)
         return self._retriever
 
     def forget(self) -> None:
@@ -526,11 +539,30 @@ def _kind(error: str | None) -> str:
     return (error or "unknown error").split(":", 1)[0]
 
 
-def _citation(text: str, pages: dict[str, int]) -> Citation | None:
+# How a passage was found, in the words a reader is shown (schemas.Citation).
+_FOUND_BY: dict[str, Literal["vector", "keyword", "cited"]] = {
+    "dense": "vector",
+    "keyword": "keyword",
+    "cited": "cited",
+}
+
+
+def _citation(text: str, quoted_from: Mapping[str, Retrieved]) -> Citation | None:
+    """A source as the response names it. `quoted_from` is each quoted clause by its
+    citation: it gives the page, how the passage was found, and for an uploaded document
+    its name (ADR-018). A clause a tool applied was not searched for and has none."""
     match = _CITATION.match(text)
     if match is None:
         return None
-    return Citation(doc=match.group(1), section=match.group(2), page=pages.get(text))
+    hit = quoted_from.get(text)
+    return Citation(
+        doc=match.group(1),
+        section=match.group(2),
+        page=hit.page if hit else None,
+        uploaded=match.group(1) >= "FRIIS-DOC-100",
+        title=hit.upload_name if hit else None,
+        found_by=[_FOUND_BY[name] for name in (hit.found_by if hit else ()) if name in _FOUND_BY],
+    )
 
 
 def _known(source: str, allowed: set[str]) -> bool:
@@ -961,6 +993,7 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
 
     async def retrieve(state: GraphState) -> dict[str, Any]:
         question, route = state["question"], state["route"]
+        reader = state.get("reader")  # whose search it is: their private uploads too
         missing: list[str] = []
         # using(): the embedding requests these searches make are costed to this question.
         with step("retrieve") as span, using(state["usage"]):
@@ -978,7 +1011,7 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
             plan = understand_query(question, state["intent"])
             found = await call_tool(
                 "hybrid_search",
-                lambda: retriever.search(plan.search_text, 5),
+                lambda: retriever.search(plan.search_text, 5, reader),
                 timeout_s=deps.tool_timeout_s,
                 metrics=deps.metrics,
                 inputs={"query": plan.search_text, "k": 5},
@@ -994,7 +1027,7 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
                 if rewritten:
                     again = await call_tool(
                         "hybrid_search",
-                        lambda: retriever.search(rewritten, 5),
+                        lambda: retriever.search(rewritten, 5, reader),
                         timeout_s=deps.tool_timeout_s,
                         metrics=deps.metrics,
                         inputs={"query": rewritten, "k": 5, "rewrite": True},
@@ -1009,7 +1042,9 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
             if cited:
                 pinned = await call_tool(
                     "hybrid_search",
-                    lambda: retriever.sections(list(dict.fromkeys(cited)), plan.search_text),
+                    lambda: retriever.sections(
+                        list(dict.fromkeys(cited)), plan.search_text, reader
+                    ),
                     timeout_s=deps.tool_timeout_s,
                     metrics=deps.metrics,
                     inputs={"sections": list(dict.fromkeys(cited)), "query": plan.search_text},
@@ -1199,7 +1234,9 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
             if retriever is not None and state["case"] in REGULATORY_CASES:
                 search = await call_tool(
                     "hybrid_search",
-                    lambda: retriever.search(f"{state['question']} {_REGULATORY_TERMS}", 3),
+                    lambda: retriever.search(
+                        f"{state['question']} {_REGULATORY_TERMS}", 3, state.get("reader")
+                    ),
                     timeout_s=deps.tool_timeout_s,
                     metrics=deps.metrics,
                     inputs={"query": f"{state['question']} {_REGULATORY_TERMS}", "k": 3},
@@ -1700,12 +1737,16 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
         route, written = state["route"], state["draft"]
         findings = state.get("findings") or Findings()
         evidence = quoted(route, state.get("evidence", []))
-        pages = {r.citation: r.page for r in evidence}
+        quoted_from: dict[str, Retrieved] = {}
+        for r in evidence:
+            quoted_from.setdefault(r.citation, r)  # the best-ranked passage of a section
         names = [r.citation for r in evidence] + findings.citations
         names += [s for c in state.get("conflicts", []) for s in c["sources"]]
         if state.get("refusal"):
             names += [s for _, cited in REFUSAL for s in cited]
-        citations = [c for n in dict.fromkeys(names) if (c := _citation(n, pages)) is not None]
+        citations = [
+            c for n in dict.fromkeys(names) if (c := _citation(n, quoted_from)) is not None
+        ]
         answer, provenance = written.answer, state.get("provenance", [])
         drawn = released(findings.figures)  # the same findings, drawn by code (ADR-017)
         if (
@@ -1855,10 +1896,13 @@ def initial_state(
     deadline: float | None = None,
     limit: OwnPortfolios | None = None,
     also: Sequence[str] = (),
+    reader: str | None = None,
 ) -> GraphState:
     """`deadline` is the event loop's time at the run's hard stop: a step that is not
     needed for the answer (the summary) gives way to it. `limit` is set for a portfolio
-    manager who has logged in: their questions read their own portfolios only."""
+    manager who has logged in: their questions read their own portfolios only. `reader`
+    is the caller's ID once they have logged in: their searches also read the documents
+    they uploaded that are not shared yet (ADR-018)."""
     return GraphState(
         question=question,
         role=role,
@@ -1869,6 +1913,7 @@ def initial_state(
         started=time.perf_counter(),
         limit=limit,
         also=list(also),
+        reader=reader,
         gaps={},
         missing=[],
         empty_because={},

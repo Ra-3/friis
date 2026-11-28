@@ -55,7 +55,7 @@ def test_a_policy_question_sends_out_one_specialist_and_says_what_it_will_do(api
     assert (shown["outcome"], shown["route"]) == ("answer", "rag")
     assert running(shown) == ["A3"] and "1 of 4 specialists" in shown["says"]
     a3, a4, a5, a6 = shown["specialists"]
-    assert a3["stage"] == 1 and "Search the seven policy documents" in a3["will"][0]
+    assert a3["stage"] == 1 and "Search the policy documents" in a3["will"][0]
     assert POLICY in a3["will"][0]  # the search text is the question, with its expansions
     # The orchestrator leaves the others out, and says so.
     assert [s["why"] for s in (a4, a5, a6)] == ["Left out: this question does not need it"] * 3

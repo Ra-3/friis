@@ -210,6 +210,7 @@ Paths in this section are under `src/friis/`. Every module with code in it is li
 | `routers/ops.py` | What the Operations screen reads, and its live feed |
 | `routers/admin.py` | What the Admin screen reads: the configuration and what the database holds |
 | `routers/ingestions.py` | `start_ingestion`: read the PDFs again, as a preview or as a run |
+| `routers/documents.py` | The documents a question searches, and uploads (ADR-018): `list_documents`, `read_document`, `upload_document`, `share_document`, `remove_document`. The three that change something answer 501 unless `FRIIS_UPLOADS=on` |
 | `routers/health.py` | `health`, `ready`, `metrics`, `version` |
 | `routers/planned.py` | The payments webhook, which answers 501: designed and not built |
 
@@ -257,6 +258,8 @@ Paths in this section are under `src/friis/`. Every module with code in it is li
 | --- | --- |
 | `ingest.py` | `parse_document` reads one PDF with pdfplumber into `Chunk` objects, tables first. `read_signs` gives a character drawn in a font of signs the sign it draws (≤, →). `corpus_version` is a hash of the PDFs |
 | `ingestion.py` | `ingest`: the same pipeline as a reviewer starts it from the Admin screen, with a report of each stage |
+| `upload_reader.py` | Reads an uploaded PDF into passages (ADR-018), in a process of its own. `read_pdf` takes text only and cites a passage by its page; `clean` removes the characters a screen does not draw; `Unreadable` says why a file is refused, with one of the codes in `CODES`; `main` is the child's entry point, which limits its own time and memory and may write no file |
+| `uploads.py` | An upload from its bytes to passages every search reads. `read_in_child` runs the reader as a child with no key in its environment, and `_held_to_the_limits` checks what the child sends back before anything is stored; `store_upload` reads, guards, embeds and stores in one statement; `share_upload` and `remove_upload` change who reads it; `documents_for` and `passages_of` list and read |
 | `embeddings.py` | `OpenAIEmbedder` for the real model; `HashingEmbedder`, an offline stand-in of the same size |
 | `vector_store.py` | `AstraVectorStore` and `InMemoryVectorStore` behind one interface, `VectorStore` |
 | `search.py` | `HybridRetriever`: `keyword`, `dense` and `search`. `write_chunks` stores a corpus in one transaction; `build_index` embeds the stored chunks |
@@ -620,7 +623,7 @@ What a step decided goes into the span's attributes. The question, the prompt an
 
 ## 7. API reference
 
-All 31 operations, read from `docs/openapi.json`. The probes are at the root; the rest are under `/api/v1`. Access is the matrix `tests/test_access_matrix.py` declares. The [API reference](api.md) has the schemas.
+All 36 operations, read from `docs/openapi.json`. The probes are at the root; the rest are under `/api/v1`. Access is the matrix `tests/test_access_matrix.py` declares. The [API reference](api.md) has the schemas.
 
 | Method and path | Operation | Input | Output | Who may call |
 | --- | --- | --- | --- | --- |
@@ -650,6 +653,11 @@ All 31 operations, read from `docs/openapi.json`. The probes are at the root; th
 | `GET /admin/configuration` | `getConfiguration` | | Agents, budgets, prompts, tools, the access table | Reviewers |
 | `GET /admin/data` | `getDataOverview` | | What the database holds, as counts | Reviewers |
 | `POST /ingestions` | `startIngestion` | `IngestionRequest`: `preview` or `run` | `IngestionReport` | Reviewers |
+| `GET /documents` | `listDocuments` | | `DocumentList`: the shipped documents and the uploads the caller may read, and whether uploading is on | Every role |
+| `GET /documents/{doc_id}` | `readDocument` | | `DocumentText`: one document's passages | Every role, for a document its questions search |
+| `POST /documents` | `uploadDocument` | A PDF's bytes; its name in a header | `CorpusDocument`; 501 while uploads are off | Every role, a visitor in a protected view too |
+| `POST /documents/{doc_id}/share` | `shareDocument` | | `SharedDocument`; 501 while uploads are off | Reviewers who may act |
+| `DELETE /documents/{doc_id}` | `removeDocument` | | `CorpusDocument`; 501 while uploads are off | The uploader; a reviewer who may act, any |
 | `GET /version` | `getVersion` | | Name, version, environment | Anyone |
 | `GET /health` (root) | `getHealth` | | Liveness | Anyone |
 | `GET /ready` (root) | `getReadiness` | | Readiness, with each check; 503 when not ready | Anyone |
@@ -849,7 +857,7 @@ uv sync --extra observability        # the backend
 | Flow diagrams match the code | The graph in 6.2 is the list of `add_edge` and `add_conditional_edges` calls at the end of `build_graph` |
 | Decisions carry their reasons | Section 10, from the ADRs |
 | Running instructions are verified | Section 12, against `README.md`, `Makefile`, `start.sh` and `frontend/package.json` |
-| No name is invented | `uv run python scripts/check_project_explained.py` takes every file, function, class, route and variable this document names in code type and looks for it in the code. It also holds section 5 to the modules that exist and section 7 to the 28 operations of the contract. It checks names and not meaning: after a change to the code, read the section that describes it again |
+| No name is invented | `uv run python scripts/check_project_explained.py` takes every file, function, class, route and variable this document names in code type and looks for it in the code. It also holds section 5 to the modules that exist and section 7 to the 36 operations of the contract. It checks names and not meaning: after a change to the code, read the section that describes it again |
 
 ### 13.3 What the reading found
 
@@ -870,7 +878,7 @@ Six things that are true of the code and are easy to say wrongly:
 | [Backend walkthrough](backend-walkthrough.md) | One question, written to be presented |
 | [Architecture](architecture.md) | The design: layers, agents, budgets, prompts, memory, patterns |
 | [RAG pipeline](rag-pipeline.md) | Ingestion, storage, retrieval, in depth |
-| [API reference](api.md) | The 31 operations with their schemas |
+| [API reference](api.md) | The 36 operations with their schemas |
 | [Observability](observability.md) | Tracing, Langfuse, the dashboard |
 | [Evaluation plan](evaluation.md) | How quality is measured: the SLOs and the datasets |
 | [Testing framework](testing.md) | How defects are caught |

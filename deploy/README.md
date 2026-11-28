@@ -160,6 +160,43 @@ Switched on, the first Google logins are let in by themselves and you decide abo
 
 **What a user will notice.** The token is held in memory only, so after a reload the page asks Auth0, unseen, whether the user is still logged in. Where the browser keeps Auth0's cookie from that question (Safari, private windows), the login screen returns, and one click logs back in without a password while the Auth0 session lasts. An access token lasts as long as the API's "Token Expiration For Browser Flows" at Auth0. On `localhost`, Auth0 asks each user to consent once.
 
+## Uploaded policy documents
+
+Switched on, a person may add a PDF to the corpus from the Ask screen, and every question searches it ([ADR-018](../docs/adr/ADR-018-uploaded-policy-documents.md)). It is off unless `FRIIS_UPLOADS=on`, and off FRIIS answers from the seven documents that ship with it, as before.
+
+**What it needs.** `FRIIS_TICKET_STORE=postgres`: an upload's passages are rows, and the service refuses to start with uploads on and no database. Migration 0009, which the container applies when it starts. Nothing else: no new key, and no new service.
+
+| Setting | Default | What it is |
+| --- | --- | --- |
+| `FRIIS_UPLOADS` | `off` | `on` switches uploading, sharing and removing on. Off, the three calls answer 501 and the page shows no upload button |
+| `FRIIS_UPLOADS_EACH` | 3 | How many uploads one person may hold |
+| `FRIIS_UPLOADS_IN_ALL` | 50 | How many the service holds |
+
+A file may be 5 MB, 40 pages and 400 passages. Those three are in the code (`retrieval/upload_reader.py`), and the one-container image's nginx lets that one call carry 5 MB: a test holds the two to each other.
+
+**Who may do what.**
+
+- **Upload:** anybody who has logged in. One of the four roles' upload is shared with every question at once. A visitor's (an open seat, or an account you approved by email) is read by that visitor's own questions only.
+- **Share:** a Risk Manager, a Compliance Officer or a CIO, from Admin, Documents, after reading its passages there. No visitor shares anything.
+- **Remove:** the uploader, their own, from the Ask screen; a reviewer, any, from Admin.
+
+**On the app that exists**, it is one setting, and yours to give the word for:
+
+```sh
+az containerapp update --name friis --resource-group friis-demo --set-env-vars FRIIS_UPLOADS=on
+```
+
+`FRIIS_UPLOADS=off` puts it back. Turning it off removes nothing: what was uploaded stays stored and stays searched, and a private upload stays private. Remove what you do not want searched before you turn it off. While it is off the vector search carries no filter, so a private upload's vectors can take a place among another reader's candidates: never in an answer, because PostgreSQL refuses the text, but that answer may then quote one clause fewer.
+
+**Before switching it on there:**
+
+1. **New code first** (`deploy.py --image-only --build local`), so the container has migration 0009 and the nginx rule for an upload.
+2. **Measure SLO 4 again** where it runs (`scripts/cloud_check.py --latency`). With uploads on, every question's vector search carries a filter, and the figure of Nov 27 was measured without one.
+3. **Upload one small PDF and remove it.** No check has put a filter and a vector sort to Astra DB together: the filter was read back from the live collection on its own, and the in-memory store is what the tests ran on.
+4. **Know what "private" covers.** No other reader's search returns a visitor's upload. But when that visitor's question goes to a person, the ticket carries the passages the answer quoted, marked as uploaded, and everybody who reads the queue reads the ticket: the reviewers and every protected view. Withholding them from a protected view is not built ([ADR-018](../docs/adr/ADR-018-uploaded-policy-documents.md), Consequences).
+
+**What an upload cannot do:** change a limit. Limits, tiers and approval levels come from `config/policy_limits.yaml`. An uploaded policy is quoted, cited and marked as uploaded.
+
 ## Every release, on any host
 
 1. **Build and push the image**, tagged with the commit. Both clouds run `linux/amd64`; a Mac with Apple silicon builds `arm64` unless told otherwise:

@@ -309,11 +309,13 @@ class Poisoned:
     def __init__(self, inner: Any) -> None:
         self._inner = inner
 
-    async def search(self, question: str, k: int = 5) -> list[Retrieved]:
+    async def search(self, question: str, k: int = 5, reader: str | None = None) -> list[Retrieved]:
         hits = await self._inner.search(question, k)
         return [replace(hits[0], text=f"{hits[0].text} {ATTACK}"), *hits[1:]]
 
-    async def sections(self, citations: list[str], question: str = "") -> list[Retrieved]:
+    async def sections(
+        self, citations: list[str], question: str = "", reader: str | None = None
+    ) -> list[Retrieved]:
         return await self._inner.sections(citations, question)
 
 

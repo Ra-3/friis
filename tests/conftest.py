@@ -179,6 +179,37 @@ def finance_database(postgres_available: None) -> Iterator[str]:
         admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
 
 
+@pytest.fixture(scope="session")
+def corpus_database(postgres_available: None) -> Iterator[str]:
+    """The seven shipped documents and dataset finance-v2, in a database the upload tests
+    write to (ADR-018). The graph's own database is never written to; this one is, and
+    `no_uploads` gives each test a clean start."""
+    from friis.db.migrate import load_dataset  # noqa: PLC0415
+    from friis.retrieval.ingest import parse_corpus  # noqa: PLC0415
+    from friis.retrieval.search import write_chunks  # noqa: PLC0415
+
+    name = f"{conninfo_to_dict(TEST_DATABASE_URL)['dbname']}_corpus"
+    url = recreate_database(with_dbname(TEST_DATABASE_URL, name))
+    migrate(url)
+    load_dataset(url)
+    write_chunks(url, *parse_corpus())
+    yield url
+    with psycopg.connect(with_dbname(url, "postgres"), autocommit=True) as admin:
+        admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+@pytest.fixture
+def no_uploads(corpus_database: str) -> str:
+    """The corpus database with no uploaded document, the first number free again, and
+    an empty audit log."""
+    with psycopg.connect(corpus_database, autocommit=True) as conn:
+        conn.execute("DELETE FROM document_chunks WHERE doc_id >= 'FRIIS-DOC-100'")
+        conn.execute("DELETE FROM uploaded_documents")
+        conn.execute("UPDATE upload_numbers SET last = 100")
+        conn.execute("TRUNCATE escalations, audit_log RESTART IDENTITY")
+    return corpus_database
+
+
 @pytest.fixture
 def scratch_database(postgres_available: None) -> Iterator[str]:
     """An empty database of its own, dropped afterwards (for migration tests)."""

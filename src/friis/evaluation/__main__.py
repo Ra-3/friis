@@ -150,13 +150,16 @@ async def _graph_run(
         async with pool.connection() as conn:
             cur = await conn.execute(
                 "SELECT (SELECT version FROM dataset_versions ORDER BY loaded_at DESC LIMIT 1),"
-                " (SELECT min(corpus_version) FROM document_chunks)"
+                " (SELECT min(corpus_version) FROM document_chunks"
+                " WHERE doc_id < 'FRIIS-DOC-100')"
             )
             data, corpus = await cur.fetchone() or (None, None)
         llm = llm_from_env(get_settings().writer_model)
         tickets = InMemoryEscalationRepository()  # an evaluation never writes a real ticket
         tracer = Tracer(sinks=[], observers=[observer] if observer else None)
-        lazy = LazyRetriever(pool)
+        # An evaluation reads the shipped documents only, whatever has been uploaded
+        # since: its figures describe the reviewed corpus (ADR-018).
+        lazy = LazyRetriever(pool, scoped=get_settings().uploads == "on", uploads=False)
         deps = GraphDeps(llm=llm, escalations=tickets, pool=pool, retriever=lazy, tracer=tracer)
         system = GraphSystem(
             build_graph(deps),

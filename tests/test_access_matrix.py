@@ -55,13 +55,21 @@ ACCESS: dict[str, Any] = {
     "listRecentRequests": REVIEWERS,
     "getRequestTrace": REVIEWERS,
     "listRecentLogs": REVIEWERS,
+    # The documents a question searches, and uploads (ADR-018). Every role lists and reads
+    # what its questions search, uploads, and removes its own; a reviewer who may act
+    # shares. The three that change something answer 501 while uploads are off.
+    "listDocuments": EVERY_ROLE,
+    "readDocument": EVERY_ROLE,
+    "uploadDocument": EVERY_ROLE,
+    "removeDocument": EVERY_ROLE,
+    "shareDocument": REVIEWERS,
     "getConfiguration": REVIEWERS,  # the Admin page: how FRIIS is configured (no secret in it)
     "getDataOverview": REVIEWERS,  # the Admin page: counts of what the database holds
 }
 # Reviewers who may act: every reviewer but a visitor in a protected view (ADR-016). The
 # header these tests call with cannot say "protected" (only an Auth0 token can), so by
 # role the rule is the reviewers' one; tests/test_access.py holds the visitor's side.
-ACTING = {"decideEscalation": "acting_reviewers"}
+ACTING = {"decideEscalation": "acting_reviewers", "shareDocument": "acting_reviewers"}
 TICKET = "00000000-0000-0000-0000-000000000000"
 BODIES = {
     "askQuestion": {"question": "What is the maximum drawdown for a Medium-risk portfolio?"},
@@ -81,6 +89,7 @@ def operations() -> Iterator[tuple[str, str, str]]:
         for method, op in ops.items():
             url = path.replace("{ticket_id}", TICKET).replace("{thread_id}", "access-matrix")
             url = url.replace("{request_id}", "access-matrix")
+            url = url.replace("{doc_id}", "FRIIS-DOC-101")
             yield op["operationId"], method.upper(), url
 
 

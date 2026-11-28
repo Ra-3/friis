@@ -187,6 +187,55 @@ describe("QueueView", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("marks a quoted clause that comes from an uploaded document, and names the document", async () => {
+    // A reviewer decides from the ticket: an upload must not read as a reviewed policy.
+    const base = pendingTicket();
+    const ticket = {
+      ...base,
+      context: {
+        ...(base.context as object),
+        clauses: [
+          { citation: "FRIIS-DOC-001 §2", title: "Diversification", page: 2, text: "No single holding may exceed 5% of NAV." },
+          {
+            citation: "FRIIS-DOC-101 §p1",
+            title: "Vendor Risk Policy",
+            page: 1,
+            text: "A single vendor may hold at most 15% of client records.",
+            uploaded: true,
+            document: "Vendor Risk Policy.pdf",
+          },
+        ],
+      },
+    } as EscalationTicket;
+    const user = userEvent.setup();
+    render(<QueueView api={fakeApi([ticket])} role="risk_manager" />);
+    const question = (ticket.context as { question: string }).question;
+    await user.click(await screen.findByRole("button", { name: new RegExp(question.slice(0, 30)) }));
+
+    const packet = within(screen.getByRole("article", { name: `Ticket ${ticket.ticket_id}` }));
+    const part = packet.getByRole("heading", { name: "Policy clauses quoted" }).closest("section")!;
+    const [shipped, uploaded] = within(part).getAllByRole("listitem");
+    expect(within(shipped!).queryByText("Uploaded")).not.toBeInTheDocument();
+    expect(within(uploaded!).getByText("Uploaded")).toBeInTheDocument();
+    expect(within(uploaded!).getByText(/Vendor Risk Policy\.pdf/)).toBeInTheDocument();
+    // The part says what the mark means, once, and only when a clause carries it.
+    expect(within(part).getByRole("note")).toHaveTextContent(
+      "A clause marked Uploaded is from a document somebody added, not from the policies that ship with FRIIS",
+    );
+  });
+
+  it("says nothing about uploads on a ticket that quotes none", async () => {
+    const ticket = pendingTicket();
+    const user = userEvent.setup();
+    render(<QueueView api={fakeApi([ticket])} role="risk_manager" />);
+    const question = (ticket.context as { question: string }).question;
+    await user.click(await screen.findByRole("button", { name: new RegExp(question.slice(0, 30)) }));
+    const packet = within(screen.getByRole("article", { name: `Ticket ${ticket.ticket_id}` }));
+    const part = packet.getByRole("heading", { name: "Policy clauses quoted" }).closest("section")!;
+    expect(within(part).queryByText("Uploaded")).not.toBeInTheDocument();
+    expect(within(part).queryByRole("note")).not.toBeInTheDocument();
+  });
+
   it("tells a reviewer when nothing is waiting", async () => {
     render(<QueueView api={fakeApi([])} role="compliance_officer" />);
     expect(await screen.findByText("No tickets. Nothing is waiting for a decision.")).toBeInTheDocument();

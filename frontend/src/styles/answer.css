@@ -436,6 +436,14 @@
 }
 
 /* The source a reference opened. */
+/* Which search returned the passage: after the source, in its own quiet words. */
+.sources__found {
+  flex-basis: 100%;
+  margin-left: 58px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
 .sources__lit {
   border-color: var(--code) !important;
   animation: lit 1.4s var(--ease) backwards !important;

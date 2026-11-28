@@ -31,6 +31,9 @@ schema = (
     # Approval by email is off here too, and its three calls answer 501 by design.
     # tests/test_access.py fuzzes them with it switched on.
     .exclude(path_regex="/access-requests")
+    # Uploads are off here as well (ADR-018): the three calls that change a document
+    # answer 501 by design. tests/test_documents_api.py fuzzes them switched on.
+    .exclude(operation_id_regex="^(upload|share|remove)Document$")
 )
 
 

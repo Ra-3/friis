@@ -18,13 +18,22 @@ import { BarList } from "../charts/BarList";
 import { AgentMap } from "../components/AgentMap";
 import { ArchitectureDiagram } from "../components/ArchitectureDiagram";
 import { Icon, type IconName } from "../components/Icon";
+import { DocumentsPanel } from "../components/DocumentsPanel";
 import { IngestionPanel } from "../components/IngestionPanel";
 import { PolicyBoard } from "../components/PolicyBoard";
 import { Tabs, type Tab } from "../components/Tabs";
 import { REVIEWERS, ROLES } from "../roles";
 import { CountUp, Overlay, useNow } from "../ui/motion";
 
-type TabId = "overview" | "agents" | "prompts" | "policy" | "access" | "data" | "ingestion";
+type TabId =
+  | "overview"
+  | "agents"
+  | "prompts"
+  | "policy"
+  | "access"
+  | "data"
+  | "ingestion"
+  | "documents";
 
 const SIGN_IN: Record<ServiceFacts["auth_mode"], string> = {
   header: "None: the role is chosen in the page (development)",
@@ -664,6 +673,7 @@ export function AdminView({
     { id: "access", label: "Access", count: configuration?.operations.length },
     { id: "data", label: "Data" },
     { id: "ingestion", label: "Ingestion" },
+    { id: "documents", label: "Documents" },
   ];
 
   return (
@@ -673,13 +683,18 @@ export function AdminView({
           <h1>Admin</h1>
           <p className="lede">
             How FRIIS is configured, read from what this process runs on. The configuration is
-            files, changed by a commit and a restart. One thing can be done from this page: reading
-            the policy documents again, under Ingestion.
+            files, changed by a commit and a restart. Two things can be done from this page: reading
+            the policy documents again, under Ingestion, and sharing or removing an uploaded
+            document, under Documents.
           </p>
         </div>
         <span className="chip chip--quiet">
           <Icon name="lock" size={13} />
-          {tab === "ingestion" ? "A run writes; a preview does not" : "Read-only"}
+          {tab === "ingestion"
+            ? "A run writes; a preview does not"
+            : tab === "documents"
+              ? "Sharing and removing write; reading does not"
+              : "Read-only"}
         </span>
       </header>
 
@@ -718,6 +733,8 @@ export function AdminView({
           {tab === "access" && <Access configuration={configuration} />}
           {tab === "data" && <Data data={data} onRefresh={() => setAgain((n) => n + 1)} />}
           {tab === "ingestion" && <IngestionPanel api={api} role={role} protectedView={protectedView} />}
+          {/* What every question searches, and the uploads that wait for a reviewer (ADR-018). */}
+          {tab === "documents" && <DocumentsPanel api={api} role={role} />}
         </Tabs>
       )}
 

@@ -29,6 +29,15 @@ FRIIS is at a public address since Nov 27 (tracker Task 56, open item A7), check
 - **Auth0's post-login Action is a file** with its own tests, `deploy/auth0/post-login.js` (`make action`).
 - `deploy/azure/deploy.py --approval` puts the new keys and settings on the app that exists and touches nothing else.
 
+**Built on Nov 28, not deployed and not switched on** (ADR-018; review log F125):
+
+- **Uploaded policy documents**, behind `FRIIS_UPLOADS=on`: a PDF added from the Ask screen joins the corpus, in the same table and the same vector collection as the seven, and every question searches it. Five operations (`listDocuments`, `readDocument`, `uploadDocument`, `shareDocument`, `removeDocument`); the contract has 36.
+- **A visitor's upload is their own** until a reviewer who may act shares it from Admin's new Documents tab; one of the four roles' is shared at once.
+- **Guardrails on a file:** read by a child process with limits on time and memory, no file it may write and no key in its environment, and its reply checked against the limits again; text only; 5 MB, 40 pages, 400 passages; characters a screen does not draw removed, and look-alike letters folded for the guard; the whole document refused if any passage gives its reader an order; the file itself not kept; three uploads a person, which holds when two end at the same moment.
+- **An answer says where each source is from**: a citation carries `uploaded`, `title` and `found_by` (the vector search, the keyword search, or both), and the Sources tab shows it for every source. A ticket marks each quoted clause that comes from an uploaded document and names the document.
+- **A 405 names every method its path has** (found by fuzzing: FastAPI answers for the first route of a path only).
+- An evaluation reads the shipped documents only, and ingesting the seven again leaves uploads alone.
+
 **Built on Nov 28, not deployed** (ADR-017; review log F124):
 
 - **Figures on an answer** (`QueryResponse.figures`): the answer's numbers, drawn. Code builds each figure beside the finding it illustrates, from the rows the question read; no model call and no query is added. Bars and lines are drawn by Recharts, which the page fetches when an answer has a chart; two pictographs (so many of so many, and a marked step) are FRIIS's own.

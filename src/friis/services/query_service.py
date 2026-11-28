@@ -153,7 +153,10 @@ class QueryService:
 
         response: QueryResponse | None = None
         if self._graph is not None:
-            async for item in self._run(self._graph, request, role, request_id, seq, limit):
+            # The caller's ID, once logged in: their searches also read their own uploads
+            # that are not shared yet (ADR-018).
+            run = self._run(self._graph, request, role, request_id, seq, limit, owner_id)
+            async for item in run:
                 if isinstance(item, QueryResponse):
                     response = item  # the graph's answer: sent last, after memory
                 else:
@@ -196,6 +199,7 @@ class QueryService:
         request_id: str,
         seq: "count[int]",
         limit: OwnPortfolios | None = None,
+        reader: str | None = None,
     ) -> AsyncIterator[QueryEvent | QueryResponse]:
         """The graph's events in order, then its answer; no answer if the run stopped."""
         budget = load_budgets().graph
@@ -218,6 +222,7 @@ class QueryService:
             deadline,
             limit,
             request.also,
+            reader,
         )
         stream = graph.astream(
             state, config={"recursion_limit": budget.recursion_limit}, stream_mode="updates"

@@ -116,7 +116,7 @@ def check(doc: str) -> list[str]:
         token = token.strip()
         if "<" in token or "*" in token:  # a placeholder or a pattern, not a name
             continue
-        route = re.fullmatch(r"(GET|POST) (/\S+)", token)
+        route = re.fullmatch(r"(GET|POST|DELETE) (/\S+)", token)
         if route:
             if not a_route(route.group(2)):
                 problems.append(f"no such route: {token}")
@@ -171,7 +171,9 @@ def check(doc: str) -> list[str]:
 
     # Section 7: each row is an operation of the contract, and no operation is left out.
     table = doc.split("## 7. API reference")[1].split("## 8.")[0]
-    rows = re.findall(r"^\| `(GET|POST) ([^`]+)`(?: \(root\))? \| `(\w+)` ", table, re.MULTILINE)
+    rows = re.findall(
+        r"^\| `(GET|POST|DELETE) ([^`]+)`(?: \(root\))? \| `(\w+)` ", table, re.MULTILINE
+    )
     for method, path, operation in rows:
         full = path if path in contract else "/api/v1" + path
         if operations.get(operation) != (method, full):

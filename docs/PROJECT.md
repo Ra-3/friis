@@ -117,7 +117,7 @@ flowchart TB
 | Request context | `api/middleware.py` | A request ID on every request and response, the root span, `Cache-Control: no-store`, and the mark that decides whether a request becomes a Langfuse trace |
 | Caller | `api/deps.py`, `auth/` | Who is asking: an Auth0 token (`auth/auth0.py`), FRIIS's own JWT (`auth/__init__.py`, `auth/users.py`), or a header in development |
 | Errors | `api/errors.py` | Every error is an RFC 9457 problem response with the request ID |
-| Routers | `api/routers/*.py` | 31 operations: questions and the plan before a run, threads, tickets, tools, policy, login and how a new account gets in, operations, admin and ingestion, probes |
+| Routers | `api/routers/*.py` | 36 operations: questions and the plan before a run, threads, tickets, tools, policy, login and how a new account gets in, operations, admin and ingestion, probes |
 | Query service | `services/query_service.py`, `services/events.py` | `answer` and `events`: the same run as one JSON response or as a stream of steps |
 | The graph | `orchestration/graph.py` | The nodes and edges of the run, and what each node does |
 | The plan | `orchestration/plan.py` | Which specialists a question needs, in which stage; the tables that tie a route to its specialists |
@@ -209,6 +209,8 @@ The wiring is in `build_graph` at the end of `orchestration/graph.py`: every spe
 4. Write the 374 chunks to PostgreSQL (`document_chunks`) with a corpus version, a hash of the PDFs.
 5. Embed each chunk with `text-embedding-3-small` and store the vector in Astra DB. Without Astra DB keys the vectors are built in memory when the API starts.
 
+**Uploaded documents** (Nov 28, ADR-018; off unless `FRIIS_UPLOADS=on`). A person may add a PDF to the corpus from the Ask screen. It is read by a child process with limits (`retrieval/upload_reader.py`), refused whole if any passage gives its reader an order, embedded, and stored in the same table and the same vector collection as the seven, under an ID from `FRIIS-DOC-101`. One of the four roles' upload is searched by every question at once; a visitor's is searched by that visitor's questions only, until a reviewer shares it from Admin. An evaluation leaves uploads out, so its figures describe the seven documents.
+
 Since Nov 27 a reviewer can start the same pipeline from the Admin screen (`POST /api/v1/ingestions`, `retrieval/ingestion.py`). A **preview** runs steps 1 to 3 on the real documents, reports what each did and shows a clause and a table row as they would be stored; it writes nothing and does not connect to the vector store. A **run** also does steps 4 and 5, with an `audit_log` row that says who started it, and rebuilds the service's search index. Nothing is uploaded: the evaluation's ground truth is tied to these seven documents.
 
 ### 6.3 Retrieval
@@ -245,7 +247,7 @@ Every step opens a span on FRIIS's own tracer (`observability/tracing.py`). A fi
 
 ## 7. API reference
 
-All 31 operations, from `docs/openapi.json`. Details and schemas are in the [API reference](api.md).
+All 36 operations, from `docs/openapi.json`. Details and schemas are in the [API reference](api.md).
 
 | Endpoint | Method | Input | Output | Who may call |
 | --- | --- | --- | --- | --- |
@@ -275,6 +277,11 @@ All 31 operations, from `docs/openapi.json`. Details and schemas are in the [API
 | `/api/v1/admin/configuration` | GET | | Agents, budgets, prompts, tools, access table | Reviewers |
 | `/api/v1/admin/data` | GET | | What the database holds, as counts | Reviewers |
 | `/api/v1/ingestions` | POST | `{mode}`: `preview` or `run` | `IngestionReport`: each stage and what it did | Reviewers |
+| `/api/v1/documents` | GET | | The documents a question searches, and whether uploading is on (ADR-018) | Any role |
+| `/api/v1/documents/{doc_id}` | GET | | One document's passages | Any role, for a document its questions search |
+| `/api/v1/documents` | POST | A PDF's bytes; its name in the header `X-FRIIS-Document-Name` | The stored document; 501 while uploads are off | Any role, a protected visitor too |
+| `/api/v1/documents/{doc_id}/share` | POST | | The document, shared with every question; 501 while uploads are off | Reviewers who may act |
+| `/api/v1/documents/{doc_id}` | DELETE | | The removed document; 501 while uploads are off | The uploader; a reviewer who may act |
 | `/health`, `/ready`, `/metrics`, `/api/v1/version` | GET | | Liveness, readiness, Prometheus metrics, version | Anyone |
 | `/api/v1/payments/webhook` | POST | | 501: in the contract, not built | |
 
@@ -396,7 +403,7 @@ Always name the database on a `friis.db` or `friis.retrieval ingest` command: wi
 | [Architecture](architecture.md) | How it is designed |
 | [RAG pipeline](rag-pipeline.md) | Ingestion, storage, retrieval |
 | [Backend walkthrough](backend-walkthrough.md) | One question, written to be presented |
-| [API reference](api.md) | The 31 operations |
+| [API reference](api.md) | The 36 operations |
 | [Testing framework](testing.md) | How defects are caught |
 | [Evaluation plan](evaluation.md) | How quality is measured: the 20 SLOs |
 | [Observability](observability.md) | Tracing, Langfuse, the dashboard |

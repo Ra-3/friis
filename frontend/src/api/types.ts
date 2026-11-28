@@ -15,6 +15,15 @@ export type FollowUp = Schemas["FollowUp"];
 /** One of the four specialists, by the name the plan gives it. */
 export type SpecialistName = PlannedSpecialist["specialist"];
 export type Summary = Schemas["Summary"];
+/** A source of an answer: its document, section and page, and how it was found. */
+export type Citation = Schemas["Citation"];
+/** A document a question searches: one that ships with FRIIS, or an upload (ADR-018). */
+export type CorpusDocument = Schemas["CorpusDocument"];
+/** Every document the caller's questions search, and whether uploading is switched on. */
+export type DocumentList = Schemas["DocumentList"];
+/** One document's passages, as an answer would quote them. */
+export type DocumentText = Schemas["DocumentText"];
+export type SharedDocument = Schemas["SharedDocument"];
 /** An answer's numbers, drawn by code (ADR-017): one of four kinds, told apart by `kind`. */
 export type Figure = NonNullable<QueryResponse["figures"]>[number];
 export type BarsFigure = Schemas["BarsFigure"];
