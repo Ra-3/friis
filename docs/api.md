@@ -1,6 +1,6 @@
 # FRIIS API Reference
 
-API version `v1` · Tracker Task 14 · updated Nov 27, 2026 · 28 operations
+API version `v1` · Tracker Task 14 · updated Nov 28, 2026 · 31 operations
 
 The FRIIS API is a FastAPI service. It answers questions with citations, exposes the deterministic tools, runs the human sign-off queue and serves the operations dashboard. The machine-readable contract is [`docs/openapi.json`](openapi.json): a test fails when the app drifts from it, so every API change is a reviewable diff. The design decisions are in [ADR-003](adr/ADR-003-api-design.md) and [ADR-005](adr/ADR-005-protocols-and-cloud.md).
 
@@ -39,8 +39,11 @@ Business endpoints sit under `/api/v1`. Probes sit at the root so a host can cal
 | Policy | `GET /api/v1/policy/limits` | The limits, each with its source clause | Any role |
 | | `GET /api/v1/policy/escalation-triggers` | Triggers E1–E9 and who they go to | Any role |
 | Login | `GET /api/v1/auth/config` | How to log in: `auth0`, `jwt` or `header` | Anyone |
-| | `GET /api/v1/auth/me` | Who the service takes the caller to be: the role, the user, and `manages`, the portfolio manager a login is | Any role |
+| | `GET /api/v1/auth/me` | Who the service takes the caller to be: the role, the user, `manages`, the portfolio manager a login is, and `protected`, a visitor's login | Any role |
 | | `POST /api/v1/auth/token` | FRIIS's own login, in `jwt` mode only (501 otherwise) | Anyone |
+| | `POST /api/v1/access-requests` | Auth0's Action asks about a login that has no role: an open seat, or waiting for the owner ([ADR-016](adr/ADR-016-open-seats-approval-by-email-protected-view.md)). 501 while approval by email is off | The Action's key |
+| | `POST /api/v1/access-requests/read` | The account a link from one of FRIIS's emails is about | The link's token |
+| | `POST /api/v1/access-requests/decision` | Approve or deny that one account | The link's token |
 | Operations | `GET /api/v1/ops/summary` | The dashboard's figures against their targets. `server_errors` counts requests that failed; `not_ready` counts the times `/ready` answered 503 | Reviewers |
 | | `GET /api/v1/ops/requests` | Recent requests, each with its Langfuse link | Reviewers |
 | | `GET /api/v1/ops/requests/{request_id}` | One request's steps as a timeline | Reviewers |
@@ -104,7 +107,7 @@ Browsers' `EventSource` can only `GET` without custom headers, so the web client
 | --- | --- |
 | Versioning | URI prefix `/api/v1`. Breaking changes go to `/api/v2`; additive fields do not bump the version |
 | Bodies | JSON, snake_case, validated by Pydantic v2. Unknown roles or enum values get 422 |
-| Caller | Set by `FRIIS_AUTH_MODE`. `auth0`: a bearer token checked on every request (signature, issuer, audience, expiry, exactly one FRIIS role). `jwt`: the token from `POST /api/v1/auth/token`. `header` (development and tests only): the `X-FRIIS-Role` header |
+| Caller | Set by `FRIIS_AUTH_MODE`. `auth0`: a bearer token checked on every request (signature, issuer, audience, expiry, exactly one FRIIS role). `jwt`: the token from `POST /api/v1/auth/token`. `header` (development and tests only): the `X-FRIIS-Role` header. A token may carry `cio_protected` in place of a role: a Chief Investment Officer in a protected view, who is refused the decision on a ticket and the ingestion run (403, problem type `urn:friis:problem:protected-view`) |
 | Request ID | Send `X-Request-ID` to correlate logs and traces, or the API makes one. Every response returns it, with `X-Response-Time-ms` |
 | Errors | RFC 9457 `application/problem+json`: `type`, `title`, `status`, `detail`, `instance`, `request_id`, and `errors` for validation failures. `type` is `about:blank` except where a client must tell one refusal from another by more than its words: `urn:friis:problem:awaiting-approval` on the 403 for a login whose account has no FRIIS role yet (Auth0 mode), which the web client shows as an account waiting for approval |
 | Caching | Every response carries `Cache-Control: no-store` |
@@ -225,7 +228,8 @@ A new endpoint changes the reviewed contract. In order:
 | `friis/api/deps.py` | Dependencies: settings, the caller and their role, the reviewer check, the services |
 | `friis/api/middleware.py` | The request ID, timing, the root span, probes |
 | `friis/api/errors.py` | Problem JSON for every error path |
-| `friis/api/routers/` | `health`, `auth`, `queries`, `threads`, `escalations`, `policy`, `tools`, `ops`, `admin`, `ingestions`, `planned` |
+| `friis/api/routers/` | `health`, `auth`, `access`, `queries`, `threads`, `escalations`, `policy`, `tools`, `ops`, `admin`, `ingestions`, `planned` |
+| `friis/access/` | Open seats and approval by email: the signed links, the seats and requests, the two emails, and the desk the three access calls work at |
 | `friis/admin_view.py` | The Admin page's two views: the configuration, and what the database holds |
 | `friis/orchestration/preview.py` | The plan of a question as a reader checks it: who named each specialist, what each will do, the follow-up questions |
 | `friis/retrieval/ingestion.py` | Ingestion as the Admin screen starts it: the preview, the run, and the report of each stage |

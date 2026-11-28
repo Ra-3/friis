@@ -400,3 +400,17 @@ describe("AdminView", () => {
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
   });
 });
+
+describe("AdminView, for a visitor in the protected view", () => {
+  it("offers the preview of the ingestion and no run", async () => {
+    const api = fakeApi({ ingest: vi.fn(async (_role, mode) => ingestion(mode)) });
+    const user = userEvent.setup();
+    render(<AdminView api={api} role="cio" protectedView />);
+    await user.click(await screen.findByRole("tab", { name: /Ingestion/ }));
+    const pipeline = screen.getByRole("region", { name: "Ingestion pipeline" });
+    expect(within(pipeline).queryByRole("button", { name: "Run it" })).not.toBeInTheDocument();
+    expect(within(pipeline).getByRole("note")).toHaveTextContent("Protected view");
+    await user.click(within(pipeline).getByRole("button", { name: "Preview the pipeline" }));
+    expect(api.ingest).toHaveBeenCalledExactlyOnceWith("cio", "preview");
+  });
+});

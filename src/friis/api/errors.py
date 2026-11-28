@@ -27,6 +27,13 @@ log = logging.getLogger("friis.api")
 # one is "about:blank" and is read by its status and detail.
 # Awaiting approval: the caller has an account and no FRIIS role yet (auth/auth0.py).
 AWAITING_APPROVAL = "urn:friis:problem:awaiting-approval"
+# Protected view: the caller is a visitor, who reads and asks and changes nothing
+# (ADR-016). A page hides what such a login may not do, and says so if it is tried.
+PROTECTED_VIEW = "urn:friis:problem:protected-view"
+READS_ONLY = (
+    "This login is a protected view: it reads and asks, and changes nothing. "
+    "Deciding a ticket and running the ingestion are for a reviewer with a full role."
+)
 
 
 class NamedProblem(StarletteHTTPException):

@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 
 class Role(StrEnum):
@@ -44,6 +44,9 @@ class RiskLevel(StrEnum):
 # 500. A pattern, so the contract says it too; Pydantic already refuses unpaired
 # surrogates (string_unicode).
 PlainText = Annotated[str, Field(pattern=r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f]*$")]
+# One line of text: a name, an address, an ID. No control character at all, so no NUL
+# reaches PostgreSQL and no line break reaches the subject of an email.
+OneLine = Annotated[str, Field(pattern=r"^[^\x00-\x1f\x7f]*$")]
 
 
 # The four specialists the supervisor can send out (orchestration/plan.py, SPECIALISTS).
@@ -140,14 +143,14 @@ class QueryResponse(BaseModel):
     data_provenance: list[DataProvenance] = Field(default_factory=list)
     escalation: Escalation
     summary: Summary | None = Field(
-        None,
+        default=None,
         description=(
             "Written only for an answer from the documents that is released as it stands:"
             " never for a lookup, a refusal or a question passed to a person."
         ),
     )
     scope: str | None = Field(
-        None,
+        default=None,
         description=(
             "Set when the rows behind the answer were limited to the portfolios the caller"
             " manages (a portfolio manager who has logged in): it names them. None when"
@@ -155,7 +158,7 @@ class QueryResponse(BaseModel):
         ),
     )
     reasoning: Reasoning | None = Field(
-        None,
+        default=None,
         description=(
             "Set when the asker raised the model's reasoning effort for this question. None"
             " at the default, minimal, which is what every SLO was measured with."
@@ -347,19 +350,97 @@ class LoginConfig(BaseModel):
     """How this service expects a caller to prove who they are."""
 
     mode: Literal["header", "jwt", "auth0"]
-    auth0: Auth0Config | None = Field(None, description="Set only when mode is auth0")
+    auth0: Auth0Config | None = Field(default=None, description="Set only when mode is auth0")
+    approval: Literal["dashboard", "email"] = Field(
+        default="dashboard",
+        description=(
+            "How a new account gets in. `dashboard`: the owner gives it a role in the Auth0"
+            " dashboard. `email`: the first Google logins are let in to a protected view, and"
+            " for every later account the owner gets an email with Approve and Deny"
+        ),
+    )
+
+
+class AccessQuestion(BaseModel):
+    """What Auth0's Action tells FRIIS about a login that has no role at Auth0 (ADR-016)."""
+
+    subject: OneLine = Field(
+        min_length=1, max_length=255, description="Auth0's ID for the account: the token's `sub`"
+    )
+    email: OneLine = Field(min_length=3, max_length=254)
+    # Strict: only JSON's true is true. A 1 or a "true" is refused, because this flag
+    # decides whether an account may take a seat (found by fuzzing the contract).
+    email_verified: StrictBool = Field(
+        default=False,
+        description="Whether the address is confirmed; an unconfirmed one gets nothing",
+    )
+    name: OneLine = Field(default="", max_length=300)
+    connection: OneLine = Field(
+        min_length=1,
+        max_length=60,
+        description="How the account logged in, as Auth0 names it: `google-oauth2`, `auth0`",
+    )
+
+
+class AccessAnswer(BaseModel):
+    """What the Action is told: where the account stands, and the role to write."""
+
+    state: Literal["seated", "asked", "approved", "denied", "unconfirmed"] = Field(
+        description=(
+            "`seated`: one of the first Google logins, in at once. `asked`: waiting for the"
+            " owner. `approved` and `denied`: what the owner decided. `unconfirmed`: the"
+            " address is not confirmed yet, and nothing was written"
+        )
+    )
+    role: Literal["cio_protected"] | None = Field(
+        description="The one role these calls give, for an account that is in; otherwise null"
+    )
+
+
+class AccessLink(BaseModel):
+    """The token of a link from one of FRIIS's emails: what follows `#t=` in its address."""
+
+    # Two runs of base64url and the dot between them: nothing else is a link's token.
+    token: str = Field(min_length=1, max_length=1024, pattern=r"^[A-Za-z0-9_.-]+$")
+
+
+class AccessDecision(AccessLink):
+    decision: Literal["approve", "deny"]
+
+
+class AccessRequestView(BaseModel):
+    """One account that asked to get in, as the page behind an email's button shows it."""
+
+    email: str
+    name: str
+    logged_in_with: str = Field(description="In a reader's words: Google, an email and a password")
+    state: Literal["seated", "asked", "approved", "denied"]
+    seat: int | None = Field(description="The open seat it took, kept when it is removed")
+    seats: int = Field(description="How many seats are open in all")
+    asked_at: datetime
+    decided_at: datetime | None
+    choices: list[Literal["approve", "deny"]] = Field(
+        description="What the holder of the link may still do about this account"
+    )
 
 
 class CallerInfo(BaseModel):
     """Who the service takes the caller to be, from the token (or, in header mode, the header)."""
 
     role: Role
-    user_id: str | None = Field(None, description="None in header mode: there are no users")
+    user_id: str | None = Field(default=None, description="None in header mode: there are no users")
     email: str | None = None
     manages: str | None = Field(
-        None,
+        default=None,
         description=(
             "The portfolio manager this login is, as the data names them. A portfolio"
             " manager who has logged in reads those portfolios' rows only; None manages none"
+        ),
+    )
+    protected: bool = Field(
+        default=False,
+        description=(
+            "A visitor's login (an open seat, or the owner's approval by email): it reads and"
+            " asks as its role does, and may not decide a ticket or run the ingestion"
         ),
     )

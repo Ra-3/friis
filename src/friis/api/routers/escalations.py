@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Body, HTTPException, Query
 
 from friis.api import examples
-from friis.api.deps import CallerDep, Escalations, ReviewerRole
+from friis.api.deps import ActingReviewer, CallerDep, Escalations, ReviewerRole
 from friis.api.errors import PROBLEM_RESPONSE
 from friis.escalation.decide import decision_refused
 from friis.observability.tracing import trace_content, trace_labels
@@ -56,7 +56,9 @@ async def get_escalation(ticket_id: str, repo: Escalations, _: ReviewerRole) -> 
     description=(
         "A person approves or rejects; the decision is final and recorded once. Four eyes "
         "(FRIIS-DOC-003 §4): the role that raised the ticket may not decide it, and only "
-        "the reviewer it is assigned to, or the CIO, may decide it. Otherwise 403."
+        "the reviewer it is assigned to, or the CIO, may decide it. Otherwise 403. A "
+        "visitor in a protected view reads the ticket and may not decide it: 403, with "
+        "the problem type `urn:friis:problem:protected-view`."
     ),
     responses={**examples.DECISION_RESPONSES, 404: PROBLEM_RESPONSE, 409: PROBLEM_RESPONSE},
 )
@@ -64,7 +66,7 @@ async def decide_escalation(
     ticket_id: str,
     body: Annotated[DecisionRequest, Body(openapi_examples=examples.DECISION_REQUEST)],
     repo: Escalations,
-    role: ReviewerRole,
+    role: ActingReviewer,
     caller: CallerDep,
 ) -> EscalationTicket:
     # A decision is one of the two kinds of request the trace store keeps (the other is

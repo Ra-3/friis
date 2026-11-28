@@ -30,11 +30,14 @@ function when(at: string): string {
 export function QueueView({
   api,
   role,
+  protectedView = false,
   openTicket = null,
   onDecided,
 }: {
   api: Api;
   role: Role;
+  /** A visitor's login: the tickets are read, and none is decided. */
+  protectedView?: boolean;
   /** A ticket to open at once (/queue/?ticket=<id>). */
   openTicket?: string | null;
   /** A decision was recorded: one ticket fewer is waiting. */
@@ -116,7 +119,7 @@ export function QueueView({
   }
 
   return (
-    <div className={`view view--wide${open?.status === "pending" ? " view--deciding" : ""}`}>
+    <div className={`view view--wide${open?.status === "pending" && !protectedView ? " view--deciding" : ""}`}>
       <header className="view__head">
         <div>
           <h1>Sign-off queue</h1>
@@ -220,7 +223,11 @@ export function QueueView({
           </div>
           <div className="queue__detail">
             {open ? (
-              <TicketDetail key={open.ticket_id} ticket={open} onDecide={(decision) => decide(open, decision)} />
+              <TicketDetail
+                key={open.ticket_id}
+                ticket={open}
+                onDecide={protectedView ? null : (decision) => decide(open, decision)}
+              />
             ) : (
               <div className="empty">
                 <Icon name="queue" size={28} />

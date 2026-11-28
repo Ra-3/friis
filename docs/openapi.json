@@ -380,7 +380,7 @@
           "login"
         ],
         "summary": "How this service expects a caller to log in",
-        "description": "Public: a web client reads it before anyone has logged in. `mode` is `auth0` (log in at Auth0; `auth0` holds the tenant's domain, the web client's application ID and this API's audience, none of them secret), `jwt` (FRIIS's own `POST /api/v1/auth/token`) or `header` (development: no login, the caller writes its role).",
+        "description": "Public: a web client reads it before anyone has logged in. `mode` is `auth0` (log in at Auth0; `auth0` holds the tenant's domain, the web client's application ID and this API's audience, none of them secret), `jwt` (FRIIS's own `POST /api/v1/auth/token`) or `header` (development: no login, the caller writes its role). `approval` says how a new account gets in, so the page can tell somebody who is waiting what happens next.",
         "operationId": "getLoginConfig",
         "responses": {
           "200": {
@@ -465,7 +465,7 @@
           "login"
         ],
         "summary": "Who the service takes the caller to be",
-        "description": "The role and user the service read from the caller's token: what every other operation will act on. A web client calls it after login to show the right views. In header mode (development) it is the role the caller wrote, and there is no user. `manages` is the portfolio manager a login is, by the name the data gives their portfolios: a portfolio manager who has logged in reads the rows of those portfolios and no others.",
+        "description": "The role and user the service read from the caller's token: what every other operation will act on. A web client calls it after login to show the right views. In header mode (development) it is the role the caller wrote, and there is no user. `manages` is the portfolio manager a login is, by the name the data gives their portfolios: a portfolio manager who has logged in reads the rows of those portfolios and no others. `protected` marks a visitor's login: it reads and asks as its role does, and may not decide a ticket or run the ingestion.",
         "operationId": "getCaller",
         "responses": {
           "200": {
@@ -737,6 +737,794 @@
           },
           "501": {
             "description": "Not Implemented",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: the body is not valid JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access-requests": {
+      "post": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Auth0's Action asks about a login that has no role at Auth0",
+        "description": "Called by Auth0's post-login Action, with the key the two share, for a login that has no role at Auth0. One of the first Google logins with a confirmed address takes an open seat and is `seated`; any later account is `asked`, and the owner is sent an email with Approve and Deny. The answer's `role` is `cio_protected` for an account that is in and null otherwise: the Action writes it into the token. No field of the request can name a role. An unconfirmed address is answered `unconfirmed`, and nothing is written.",
+        "operationId": "askAccess",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessQuestion"
+              },
+              "examples": {
+                "googleLogin": {
+                  "summary": "A first login with Google",
+                  "value": {
+                    "subject": "google-oauth2|108234567890123456789",
+                    "email": "priya.nair@example.com",
+                    "email_verified": true,
+                    "name": "Priya Nair",
+                    "connection": "google-oauth2"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessAnswer"
+                },
+                "examples": {
+                  "seated": {
+                    "summary": "One of the open seats: in at once",
+                    "value": {
+                      "state": "seated",
+                      "role": "cio_protected"
+                    }
+                  },
+                  "asked": {
+                    "summary": "The seats are taken: the owner is sent an email",
+                    "value": {
+                      "state": "asked"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: the body is not valid JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ActionKey": []
+          }
+        ]
+      }
+    },
+    "/api/v1/access-requests/read": {
+      "post": {
+        "tags": [
+          "login"
+        ],
+        "summary": "The account a link from one of FRIIS's emails is about",
+        "description": "For the page an email's button opens. The token is what follows `#t=` in the link: it names one account and is signed by FRIIS. It is sent in the body, so it is in no log. A changed link answers 404, one older than seven days 410.",
+        "operationId": "readAccessRequest",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessLink"
+              },
+              "examples": {
+                "fromAnEmail": {
+                  "summary": "What follows #t= in a link",
+                  "value": {
+                    "token": "example-link-from-an-email.example-signature"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestView"
+                },
+                "examples": {
+                  "waiting": {
+                    "summary": "An account that is waiting",
+                    "value": {
+                      "email": "priya.nair@example.com",
+                      "name": "Priya Nair",
+                      "logged_in_with": "Google",
+                      "state": "asked",
+                      "seats": 5,
+                      "asked_at": "2026-11-28T12:00:00Z",
+                      "choices": [
+                        "approve",
+                        "deny"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Gone",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request: the body is not valid JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access-requests/decision": {
+      "post": {
+        "tags": [
+          "login"
+        ],
+        "summary": "Approve or deny the one account a link names",
+        "description": "Approve lets the account in, at its next login, as a Chief Investment Officer in a protected view; no other role can be given here. Deny refuses it, or removes an account that was in. Pressing the same button twice changes nothing the second time, and within the link's seven days the decision may be changed.",
+        "operationId": "decideAccessRequest",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessDecision"
+              },
+              "examples": {
+                "approve": {
+                  "summary": "Let the account in",
+                  "value": {
+                    "token": "example-link-from-an-email.example-signature",
+                    "decision": "approve"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequestView"
+                },
+                "examples": {
+                  "approved": {
+                    "summary": "The account after Approve",
+                    "value": {
+                      "email": "priya.nair@example.com",
+                      "name": "Priya Nair",
+                      "logged_in_with": "Google",
+                      "state": "approved",
+                      "seats": 5,
+                      "asked_at": "2026-11-28T12:00:00Z",
+                      "decided_at": "2026-11-28T12:04:00Z",
+                      "choices": [
+                        "deny"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Gone",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2672,7 +3460,7 @@
           "escalations"
         ],
         "summary": "Record a reviewer's decision",
-        "description": "A person approves or rejects; the decision is final and recorded once. Four eyes (FRIIS-DOC-003 §4): the role that raised the ticket may not decide it, and only the reviewer it is assigned to, or the CIO, may decide it. Otherwise 403.",
+        "description": "A person approves or rejects; the decision is final and recorded once. Four eyes (FRIIS-DOC-003 §4): the role that raised the ticket may not decide it, and only the reviewer it is assigned to, or the CIO, may decide it. Otherwise 403. A visitor in a protected view reads the ticket and may not decide it: 403, with the problem type `urn:friis:problem:protected-view`.",
         "operationId": "decideEscalation",
         "security": [
           {
@@ -5975,7 +6763,7 @@
           "admin"
         ],
         "summary": "Read the policy PDFs again: a preview of each stage, or the run that stores them",
-        "description": "For reviewers. `mode: preview` parses the seven PDFs as the ingest command does and returns each stage with what it did: the documents read, the table rows found, the chunks made, the signs read, and a clause and a table row as they would be stored. It writes nothing. `mode: run` also replaces the stored chunks in one transaction with an audit row, embeds them again and rebuilds the search index. Nothing is uploaded: the corpus is the seven documents shipped with the service.",
+        "description": "For reviewers. `mode: preview` parses the seven PDFs as the ingest command does and returns each stage with what it did: the documents read, the table rows found, the chunks made, the signs read, and a clause and a table row as they would be stored. It writes nothing. `mode: run` also replaces the stored chunks in one transaction with an audit row, embeds them again and rebuilds the search index. Nothing is uploaded: the corpus is the seven documents shipped with the service. A visitor in a protected view may preview and may not run: 403, with the problem type `urn:friis:problem:protected-view`.",
         "operationId": "startIngestion",
         "requestBody": {
           "content": {
@@ -6313,6 +7101,219 @@
   },
   "components": {
     "schemas": {
+      "AccessAnswer": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "seated",
+              "asked",
+              "approved",
+              "denied",
+              "unconfirmed"
+            ],
+            "title": "State",
+            "description": "`seated`: one of the first Google logins, in at once. `asked`: waiting for the owner. `approved` and `denied`: what the owner decided. `unconfirmed`: the address is not confirmed yet, and nothing was written"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "cio_protected"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role",
+            "description": "The one role these calls give, for an account that is in; otherwise null"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "role"
+        ],
+        "title": "AccessAnswer",
+        "description": "What the Action is told: where the account stands, and the role to write."
+      },
+      "AccessDecision": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "title": "Token"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "deny"
+            ],
+            "title": "Decision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "decision"
+        ],
+        "title": "AccessDecision"
+      },
+      "AccessLink": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "AccessLink",
+        "description": "The token of a link from one of FRIIS's emails: what follows `#t=` in its address."
+      },
+      "AccessQuestion": {
+        "properties": {
+          "subject": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Subject",
+            "description": "Auth0's ID for the account: the token's `sub`"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "minLength": 3,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Email"
+          },
+          "email_verified": {
+            "type": "boolean",
+            "title": "Email Verified",
+            "description": "Whether the address is confirmed; an unconfirmed one gets nothing",
+            "default": false
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 300,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Name",
+            "default": ""
+          },
+          "connection": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Connection",
+            "description": "How the account logged in, as Auth0 names it: `google-oauth2`, `auth0`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subject",
+          "email",
+          "connection"
+        ],
+        "title": "AccessQuestion",
+        "description": "What Auth0's Action tells FRIIS about a login that has no role at Auth0 (ADR-016)."
+      },
+      "AccessRequestView": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "logged_in_with": {
+            "type": "string",
+            "title": "Logged In With",
+            "description": "In a reader's words: Google, an email and a password"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "seated",
+              "asked",
+              "approved",
+              "denied"
+            ],
+            "title": "State"
+          },
+          "seat": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seat",
+            "description": "The open seat it took, kept when it is removed"
+          },
+          "seats": {
+            "type": "integer",
+            "title": "Seats",
+            "description": "How many seats are open in all"
+          },
+          "asked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asked At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "choices": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "approve",
+                "deny"
+              ]
+            },
+            "type": "array",
+            "title": "Choices",
+            "description": "What the holder of the link may still do about this account"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "name",
+          "logged_in_with",
+          "state",
+          "seat",
+          "seats",
+          "asked_at",
+          "decided_at",
+          "choices"
+        ],
+        "title": "AccessRequestView",
+        "description": "One account that asked to get in, as the page behind an email's button shows it."
+      },
       "AgentCard": {
         "properties": {
           "id": {
@@ -6557,6 +7558,12 @@
             ],
             "title": "Manages",
             "description": "The portfolio manager this login is, as the data names them. A portfolio manager who has logged in reads those portfolios' rows only; None manages none"
+          },
+          "protected": {
+            "type": "boolean",
+            "title": "Protected",
+            "description": "A visitor's login (an open seat, or the owner's approval by email): it reads and asks as its role does, and may not decide a ticket or run the ingestion",
+            "default": false
           }
         },
         "type": "object",
@@ -7814,6 +8821,16 @@
               }
             ],
             "description": "Set only when mode is auth0"
+          },
+          "approval": {
+            "type": "string",
+            "enum": [
+              "dashboard",
+              "email"
+            ],
+            "title": "Approval",
+            "description": "How a new account gets in. `dashboard`: the owner gives it a role in the Auth0 dashboard. `email`: the first Google logins are let in to a protected view, and for every later account the owner gets an email with Approve and Deny",
+            "default": "dashboard"
           }
         },
         "type": "object",
@@ -7890,10 +8907,11 @@
             "enum": [
               "anyone",
               "every_role",
-              "reviewers"
+              "reviewers",
+              "acting_reviewers"
             ],
             "title": "Access",
-            "description": "Read from the route's own dependencies: no role, any role, or a reviewer"
+            "description": "Read from the route's own dependencies: no role, any role, a reviewer, or a reviewer who may act (not a visitor in a protected view)"
           }
         },
         "type": "object",
@@ -9965,6 +10983,11 @@
       "Login": {
         "type": "http",
         "description": "With login on: the access token from Auth0 (FRIIS_AUTH_MODE=auth0), or the access_token from POST /api/v1/auth/token (FRIIS_AUTH_MODE=jwt).",
+        "scheme": "bearer"
+      },
+      "ActionKey": {
+        "type": "http",
+        "description": "The key FRIIS shares with Auth0's post-login Action (FRIIS_ACCESS_ACTION_KEY). It can ask about a login and nothing else.",
         "scheme": "bearer"
       }
     }

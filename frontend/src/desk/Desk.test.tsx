@@ -4,7 +4,7 @@ import { type ReactNode, StrictMode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ApiProblem, LIST_LIMIT, type Api } from "../api/client";
-import type { LoginConfig } from "../api/types";
+import type { LoginConfig, Role } from "../api/types";
 import type { Auth0 } from "../auth";
 import { loadConfig } from "../config";
 import { screenOf, SCREENS } from "../screens";
@@ -17,9 +17,11 @@ import {
   opsSummary,
   opsTrace,
   pendingTicket,
+  waitingAccess,
 } from "../test/contract";
 import { goTo, router } from "../test/navigation";
 import { Desk } from "./Desk";
+import { AccessScreen } from "./screens/AccessScreen";
 import { AdminScreen } from "./screens/AdminScreen";
 import { AskScreen } from "./screens/AskScreen";
 import { OperationsScreen } from "./screens/OperationsScreen";
@@ -30,8 +32,17 @@ const AUTH0 = { domain: "friis.eu.auth0.com", client_id: "spa-1", audience: "htt
 
 function fakeApi(mode: LoginConfig["mode"] = "header"): Api {
   return {
-    loginConfig: vi.fn(async () => ({ mode, auth0: mode === "auth0" ? AUTH0 : null })),
-    me: vi.fn(async () => ({ role: "risk_manager" as const, user_id: "auth0|7", email: null })),
+    loginConfig: vi.fn(async () => ({
+      mode,
+      auth0: mode === "auth0" ? AUTH0 : null,
+      approval: "dashboard" as "dashboard" | "email",
+    })),
+    me: vi.fn(async () => ({
+      role: "risk_manager" as Role,
+      user_id: "auth0|7",
+      email: null,
+      protected: false,
+    })),
     ask: vi.fn(async () => ({ response: failClosed(), requestId: "req-9" })),
     plan: vi.fn(),
     ingest: vi.fn(),
@@ -63,6 +74,8 @@ function fakeApi(mode: LoginConfig["mode"] = "header"): Api {
     adminConfiguration: vi.fn(async () => adminConfiguration()),
     adminData: vi.fn(async () => adminData()),
     policyLimits: vi.fn(async () => ({})),
+    readAccess: vi.fn(),
+    decideAccess: vi.fn(),
   } as Api;
 }
 
@@ -517,11 +530,84 @@ describe("Sign-in with Auth0 (FRIIS_AUTH_MODE=auth0)", () => {
     const api = fakeApi();
     vi.mocked(api.loginConfig)
       .mockRejectedValueOnce(new ApiProblem("FRIIS is not reachable", null, "No answer."))
-      .mockResolvedValue({ mode: "header", auth0: null });
+      .mockResolvedValue({ mode: "header", auth0: null, approval: "dashboard" });
     const user = userEvent.setup();
     show(<AskScreen />, api);
     expect(await screen.findByRole("alert")).toHaveTextContent("No answer.");
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByLabelText("Your role")).toBeInTheDocument();
+  });
+});
+
+describe("Open seats and approval by email (ADR-016)", () => {
+  function fakeAuth0(loggedIn: boolean): Auth0 {
+    return {
+      resume: vi.fn(async () => loggedIn),
+      login: vi.fn(async () => undefined),
+      signup: vi.fn(async () => undefined),
+      token: vi.fn(async () => "auth0-access-token"),
+      name: vi.fn(async () => "visitor@example.com"),
+      logout: vi.fn(),
+    };
+  }
+
+  it("draws the page behind an email's button without a login, and asks nothing about one", async () => {
+    goTo("/access/");
+    window.history.replaceState(null, "", "/access/#t=tok.sig&do=deny");
+    const api = fakeApi("auth0");
+    api.readAccess = vi.fn(async () => waitingAccess());
+    const connect = vi.fn(async () => fakeAuth0(false));
+    show(<AccessScreen />, api, connect);
+    expect(await screen.findByRole("heading", { name: /asks to get in/ })).toBeInTheDocument();
+    expect(api.readAccess).toHaveBeenCalledWith("tok.sig");
+    // The owner is not sent to Auth0, and nothing of the desk is drawn around the page.
+    expect(api.loginConfig).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+    // The link's token does not stay in the address bar or in the history.
+    expect(window.location.hash).toBe("");
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("says where the page opens from when its address carries no link", async () => {
+    goTo("/access/");
+    const api = fakeApi("auth0");
+    api.readAccess = vi.fn();
+    show(<AccessScreen />, api);
+    expect(await screen.findByRole("heading", { name: "This page opens from an email" })).toBeInTheDocument();
+    expect(api.readAccess).not.toHaveBeenCalled();
+  });
+
+  it("shows a visitor that their login is a protected view", async () => {
+    const api = fakeApi("auth0");
+    vi.mocked(api.me).mockResolvedValue({ role: "cio", user_id: "google-oauth2|1", email: null, protected: true });
+    show(<AskScreen />, api, async () => fakeAuth0(true));
+    expect(await screen.findByText("visitor@example.com")).toBeInTheDocument();
+    expect(screen.getByText("Chief investment officer")).toBeInTheDocument();
+    expect(screen.getByText("Protected view")).toHaveAttribute(
+      "title",
+      "You read and ask as a Chief Investment Officer. Deciding a ticket and running the ingestion are for a reviewer with a full role.",
+    );
+  });
+
+  it("shows no such mark on a role the owner gave at Auth0", async () => {
+    show(<AskScreen />, fakeApi("auth0"), async () => fakeAuth0(true));
+    expect(await screen.findByText("Risk manager")).toBeInTheDocument();
+    expect(screen.queryByText("Protected view")).not.toBeInTheDocument();
+  });
+
+  it("tells somebody who waits that the owner has an email, where approval is by email", async () => {
+    const api = fakeApi("auth0");
+    vi.mocked(api.loginConfig).mockResolvedValue({ mode: "auth0", auth0: AUTH0, approval: "email" });
+    vi.mocked(api.me).mockRejectedValue(
+      new ApiProblem("Forbidden", 403, "The role claim is empty.", "r-1", "urn:friis:problem:awaiting-approval"),
+    );
+    show(<AskScreen />, api, async () => fakeAuth0(true));
+    expect(await screen.findByRole("heading", { name: "Your account is waiting for approval" })).toBeInTheDocument();
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveTextContent("visitor@example.com");
+    expect(notice).toHaveTextContent("The owner has been sent an email");
+    expect(notice).toHaveTextContent("confirm your address");
+    expect(notice).not.toHaveTextContent("Tell them which account it is");
   });
 });

@@ -70,7 +70,7 @@ An investment firm has seven policy documents and a portfolio database. Its peop
 ├── config/                    agents.yaml, policy_limits.yaml, glossary.yaml, slos.yaml
 ├── db/migrations/             seven versioned SQL migrations
 ├── data/documents/            the seven policy PDFs; data/generator builds dataset finance-v2
-├── frontend/                  the web client (React on Next.js): 65 source files
+├── frontend/                  the web client (React on Next.js): 68 source files
 ├── tests/                     62 test files, 15,129 lines
 ├── eval/                      golden, adversarial and reworded sets, their builders, reports
 ├── scripts/                   smoke test, browser check, load test, observability check, PDF builder
@@ -117,7 +117,7 @@ flowchart TB
 | Request context | `api/middleware.py` | A request ID on every request and response, the root span, `Cache-Control: no-store`, and the mark that decides whether a request becomes a Langfuse trace |
 | Caller | `api/deps.py`, `auth/` | Who is asking: an Auth0 token (`auth/auth0.py`), FRIIS's own JWT (`auth/__init__.py`, `auth/users.py`), or a header in development |
 | Errors | `api/errors.py` | Every error is an RFC 9457 problem response with the request ID |
-| Routers | `api/routers/*.py` | 28 operations: questions and the plan before a run, threads, tickets, tools, policy, login, operations, admin and ingestion, probes |
+| Routers | `api/routers/*.py` | 31 operations: questions and the plan before a run, threads, tickets, tools, policy, login and how a new account gets in, operations, admin and ingestion, probes |
 | Query service | `services/query_service.py`, `services/events.py` | `answer` and `events`: the same run as one JSON response or as a stream of steps |
 | The graph | `orchestration/graph.py` | The nodes and edges of the run, and what each node does |
 | The plan | `orchestration/plan.py` | Which specialists a question needs, in which stage; the tables that tie a route to its specialists |
@@ -245,7 +245,7 @@ Every step opens a span on FRIIS's own tracer (`observability/tracing.py`). A fi
 
 ## 7. API reference
 
-All 28 operations, from `docs/openapi.json`. Details and schemas are in the [API reference](api.md).
+All 31 operations, from `docs/openapi.json`. Details and schemas are in the [API reference](api.md).
 
 | Endpoint | Method | Input | Output | Who may call |
 | --- | --- | --- | --- | --- |
@@ -264,6 +264,9 @@ All 28 operations, from `docs/openapi.json`. Details and schemas are in the [API
 | `/api/v1/auth/config` | GET | | The login mode | Anyone |
 | `/api/v1/auth/me` | GET | | The caller's role, user and portfolios | Any role |
 | `/api/v1/auth/token` | POST | `{email, password}` | A token, in `jwt` mode; 501 otherwise | Anyone |
+| `/api/v1/access-requests` | POST | An account that logged in at Auth0 with no role | Where it stands, and `cio_protected` or no role (ADR-016); 501 while approval by email is off | Auth0's Action, by its key |
+| `/api/v1/access-requests/read` | POST | `{token}`: the link of one of FRIIS's emails | Who asked, and what may be done | The holder of the link |
+| `/api/v1/access-requests/decision` | POST | `{token, decision}` | The request as it now stands | The holder of the link |
 | `/api/v1/ops/summary` | GET | | Dashboard figures against their targets | Reviewers |
 | `/api/v1/ops/requests` | GET | | Recent requests with their Langfuse links | Reviewers |
 | `/api/v1/ops/requests/{request_id}` | GET | | One request's steps | Reviewers |
@@ -393,7 +396,7 @@ Always name the database on a `friis.db` or `friis.retrieval ingest` command: wi
 | [Architecture](architecture.md) | How it is designed |
 | [RAG pipeline](rag-pipeline.md) | Ingestion, storage, retrieval |
 | [Backend walkthrough](backend-walkthrough.md) | One question, written to be presented |
-| [API reference](api.md) | The 28 operations |
+| [API reference](api.md) | The 31 operations |
 | [Testing framework](testing.md) | How defects are caught |
 | [Evaluation plan](evaluation.md) | How quality is measured: the 20 SLOs |
 | [Observability](observability.md) | Tracing, Langfuse, the dashboard |

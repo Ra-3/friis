@@ -12,6 +12,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from friis import __version__
+from friis.access.desk import AccessDesk
+from friis.access.mail import ResendMailer
+from friis.access.store import PostgresAccessStore
 from friis.agents.budgets import load_budgets
 from friis.api import examples
 from friis.api.errors import PROBLEM_JSON, PROBLEM_RESPONSE, register_error_handlers
@@ -22,6 +25,7 @@ from friis.api.middleware import (
     RequestContextMiddleware,
 )
 from friis.api.routers import (
+    access,
     admin,
     auth,
     escalations,
@@ -270,9 +274,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if settings.auth_mode == "auth0"
         else None
     )
+    pool = app.state.db_pool
+    # Approval by email (ADR-016): the seats, the requests and the owner's emails. Off,
+    # there is no desk and the three calls answer 501.
+    app.state.access = _access_desk(settings, pool)
     # Prototype 1 (Task 23): gpt-5-mini on Azure OpenAI or OpenAI, else the offline
     # stand-in. Half an Azure configuration stops startup here (llm.endpoint).
-    pool = app.state.db_pool
     app.state.retriever = LazyRetriever(pool) if pool is not None else None
     graph_deps = GraphDeps(
         llm=client_from_environment(settings.writer_model),
@@ -317,6 +324,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for router in (
         health.version_router,
         auth.router,
+        access.router,
         queries.router,
         threads.router,
         escalations.router,
@@ -330,6 +338,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(router, prefix=settings.api_prefix)
     finish_openapi(app)
     return app
+
+
+def _access_desk(settings: Settings, pool: Any) -> AccessDesk | None:
+    """The desk the access calls work at, or None when approval by email is off. The
+    settings have already refused to start without every value read here."""
+    if settings.access_approval != "email" or pool is None:
+        return None
+
+    def secret(value: Any) -> str:
+        return value.get_secret_value() if value is not None else ""
+
+    return AccessDesk(
+        PostgresAccessStore(pool),
+        ResendMailer(secret(settings.mail_api_key), settings.mail_from),
+        action_key=secret(settings.access_action_key),
+        link_key=secret(settings.access_link_key),
+        public_url=settings.public_url or "",
+        owner_email=settings.owner_email or "",
+        seats=settings.open_seats,
+    )
 
 
 def finish_openapi(app: FastAPI) -> None:

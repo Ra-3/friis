@@ -211,3 +211,116 @@ def test_the_web_client_is_built_on_the_machine_that_builds():
     text = (REPO_ROOT / "deploy" / "single" / "Dockerfile").read_text()
     assert "FROM --platform=$BUILDPLATFORM node:" in text
     assert text.count("--platform=$BUILDPLATFORM") == 1  # what runs is built for its target
+
+
+# ---- Approval by email (ADR-016): three more keys, and a way onto the app that exists ----
+
+BY_EMAIL = ENV | {
+    "FRIIS_ACCESS_APPROVAL": "email",
+    "FRIIS_ACCESS_ACTION_KEY": "action-key-value-of-thirty-two-chars",
+    "FRIIS_ACCESS_LINK_KEY": "link-key-value-of-thirty-two-chars!",
+    "FRIIS_MAIL_API_KEY": "re_mail_key_value",
+    "FRIIS_PUBLIC_URL": "https://friis.example",
+    "FRIIS_OWNER_EMAIL": "owner@example.com",
+    "FRIIS_OPEN_SEATS": "5",
+}
+ACCESS_KEYS = ("action-key-value", "link-key-value", "re_mail_key_value")
+ACCESS_SECRETS = {"access-action-key", "access-link-key", "mail-key"}
+
+
+def test_approval_by_email_sends_its_three_keys_as_secrets_and_the_rest_as_settings():
+    secrets, plain = deploy.settings(BY_EMAIL, "auth0")
+    assert ACCESS_SECRETS <= set(secrets)
+    assert (plain["FRIIS_ACCESS_APPROVAL"], plain["FRIIS_OPEN_SEATS"]) == ("email", "5")
+    assert plain["FRIIS_PUBLIC_URL"] == "https://friis.example"
+    assert plain["FRIIS_OWNER_EMAIL"] == "owner@example.com"
+    command = deploy.app_command(deploy.Names(), "abc", secrets, plain, "registry-pw")
+    settings = command[command.index("--env-vars") + 1 : command.index("--query")]
+    assert "FRIIS_ACCESS_ACTION_KEY=secretref:access-action-key" in settings
+    assert "FRIIS_ACCESS_LINK_KEY=secretref:access-link-key" in settings
+    assert "FRIIS_MAIL_API_KEY=secretref:mail-key" in settings
+    assert not [s for s in settings if any(key in s for key in ACCESS_KEYS)]
+    printed = deploy.shown(command, {**secrets, "registry-password": "registry-pw"})
+    assert not [key for key in ACCESS_KEYS if key in printed]
+
+
+def test_switched_off_none_of_it_is_sent_though_the_keys_are_in_the_file():
+    for off in ({"FRIIS_ACCESS_APPROVAL": "dashboard"}, {"FRIIS_ACCESS_APPROVAL": None}):
+        secrets, plain = deploy.settings(BY_EMAIL | off, "auth0")
+        assert not ACCESS_SECRETS & set(secrets)
+        assert not [name for name in plain if name in deploy.ACCESS_PLAIN]
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "FRIIS_ACCESS_ACTION_KEY",
+        "FRIIS_ACCESS_LINK_KEY",
+        "FRIIS_MAIL_API_KEY",
+        "FRIIS_PUBLIC_URL",
+        "FRIIS_OWNER_EMAIL",
+    ],
+)
+def test_switched_on_without_one_of_its_values_nothing_is_created(missing):
+    with pytest.raises(deploy.NotReady, match=missing):
+        deploy.settings(BY_EMAIL | {missing: ""}, "auth0")
+    with pytest.raises(deploy.NotReady, match=missing):
+        deploy.access_settings(BY_EMAIL | {missing: None})
+
+
+def test_approval_by_email_is_refused_with_friis_own_login():
+    with pytest.raises(deploy.NotReady, match="Auth0"):
+        deploy.settings(BY_EMAIL, "jwt")
+
+
+def test_its_settings_reach_an_app_that_exists_and_no_other_setting_does():
+    """`--approval`: the app that is live keeps its login mode, its database and every
+    other key. Two commands: the three secrets, then the settings that point at them."""
+    names = deploy.Names()
+    secrets, plain = deploy.access_settings(BY_EMAIL)
+    assert set(secrets) == ACCESS_SECRETS
+    keep, update = deploy.approval_commands(names, secrets, plain)
+    assert keep[:4] == ["az", "containerapp", "secret", "set"]
+    assert keep[keep.index("--name") + 1] == names.app
+    assert set(keep[keep.index("--secrets") + 1 :]) == {
+        f"{name}={value}" for name, value in secrets.items()
+    }
+    assert update[:3] == ["az", "containerapp", "update"]
+    written = update[update.index("--set-env-vars") + 1 : update.index("--query")]
+    assert set(written) == {
+        "FRIIS_ACCESS_APPROVAL=email",
+        "FRIIS_OPEN_SEATS=5",
+        "FRIIS_PUBLIC_URL=https://friis.example",
+        "FRIIS_OWNER_EMAIL=owner@example.com",
+        "FRIIS_ACCESS_ACTION_KEY=secretref:access-action-key",
+        "FRIIS_ACCESS_LINK_KEY=secretref:access-link-key",
+        "FRIIS_MAIL_API_KEY=secretref:mail-key",
+    }
+    said = " ".join(keep + update)
+    for untouched in (
+        "FRIIS_AUTH_MODE",
+        "FRIIS_DATABASE_URL",
+        "database-url",
+        "--image",
+        "db-password",
+    ):
+        assert untouched not in said
+    printed = deploy.shown(keep, secrets) + deploy.shown(update, secrets)
+    assert not [key for key in ACCESS_KEYS if key in printed]
+    assert "access-action-key=***" in printed
+
+
+def test_the_plan_for_approval_prints_without_azure_and_shows_no_key(capsys, monkeypatch, tmp_path):
+    (tmp_path / ".env").write_text("".join(f"{k}={v}\n" for k, v in BY_EMAIL.items() if v))
+    monkeypatch.setattr(deploy, "ROOT", tmp_path)
+    for name in BY_EMAIL:
+        monkeypatch.delenv(name, raising=False)
+    assert deploy.main(["--plan", "--approval"]) == 0
+    printed = capsys.readouterr().out
+    assert "az containerapp secret set" in printed and "--set-env-vars" in printed
+    assert "containerapp create" not in printed and "docker" not in printed
+    assert not [key for key in (*KEYS, *ACCESS_KEYS) if key in printed]
+    # Not switched on in the file: there is nothing to put on the app.
+    (tmp_path / ".env").write_text("FRIIS_ACCESS_APPROVAL=dashboard\n")
+    assert deploy.main(["--plan", "--approval"]) == 2
+    assert "FRIIS_ACCESS_APPROVAL=email" in capsys.readouterr().err

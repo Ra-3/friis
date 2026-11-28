@@ -33,6 +33,12 @@ ACCESS: dict[str, Any] = {
     "issueToken": ANYONE,  # the login itself; 501 unless FRIIS_AUTH_MODE=jwt
     "getLoginConfig": ANYONE,  # read before anyone has logged in; nothing in it is secret
     "getCaller": EVERY_ROLE,  # who the service takes the caller to be
+    # How a new account gets in (ADR-016). No role is checked on any of the three: the
+    # first is proven by the key FRIIS shares with Auth0's Action, the other two by the
+    # signed link of one account. Switched off, each answers 501 (tests/test_access.py).
+    "askAccess": ANYONE,
+    "readAccessRequest": ANYONE,
+    "decideAccessRequest": ANYONE,
     "startIngestion": REVIEWERS,  # the Admin page's one action; a preview writes nothing
     "receivePaymentWebhook": ANYONE,  # answers 501: payments omitted (D5)
     "askQuestion": EVERY_ROLE,
@@ -52,6 +58,10 @@ ACCESS: dict[str, Any] = {
     "getConfiguration": REVIEWERS,  # the Admin page: how FRIIS is configured (no secret in it)
     "getDataOverview": REVIEWERS,  # the Admin page: counts of what the database holds
 }
+# Reviewers who may act: every reviewer but a visitor in a protected view (ADR-016). The
+# header these tests call with cannot say "protected" (only an Auth0 token can), so by
+# role the rule is the reviewers' one; tests/test_access.py holds the visitor's side.
+ACTING = {"decideEscalation": "acting_reviewers"}
 TICKET = "00000000-0000-0000-0000-000000000000"
 BODIES = {
     "askQuestion": {"question": "What is the maximum drawdown for a Medium-risk portfolio?"},
@@ -129,5 +139,5 @@ def test_the_admin_page_shows_this_same_table(client: TestClient) -> None:
     ]
     words = {ANYONE: "anyone", EVERY_ROLE: "every_role", REVIEWERS: "reviewers"}
     assert {op["operation_id"]: op["access"] for op in shown} == {
-        operation: words[rule] for operation, rule in ACCESS.items()
+        operation: ACTING.get(operation) or words[rule] for operation, rule in ACCESS.items()
     }

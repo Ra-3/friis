@@ -23,7 +23,8 @@ WRONG = "Wrong email or password."  # the same answer whichever of the two was w
         "(log in at Auth0; `auth0` holds the tenant's domain, the web client's application "
         "ID and this API's audience, none of them secret), `jwt` (FRIIS's own "
         "`POST /api/v1/auth/token`) or `header` (development: no login, the caller writes "
-        "its role)."
+        "its role). `approval` says how a new account gets in, so the page can tell "
+        "somebody who is waiting what happens next."
     ),
 )
 def login_config(settings: AppSettings) -> LoginConfig:
@@ -31,6 +32,7 @@ def login_config(settings: AppSettings) -> LoginConfig:
         return LoginConfig(mode=settings.auth_mode)
     return LoginConfig(
         mode="auth0",
+        approval=settings.access_approval,
         auth0=Auth0Config(
             domain=settings.auth0_domain or "",
             client_id=settings.auth0_client_id or "",
@@ -49,12 +51,17 @@ def login_config(settings: AppSettings) -> LoginConfig:
         "views. In header mode (development) it is the role the caller wrote, and there "
         "is no user. `manages` is the portfolio manager a login is, by the name the data "
         "gives their portfolios: a portfolio manager who has logged in reads the rows of "
-        "those portfolios and no others."
+        "those portfolios and no others. `protected` marks a visitor's login: it reads and "
+        "asks as its role does, and may not decide a ticket or run the ingestion."
     ),
 )
 def who_am_i(caller: CallerDep) -> CallerInfo:
     return CallerInfo(
-        role=caller.role, user_id=caller.user_id, email=caller.email, manages=caller.manages
+        role=caller.role,
+        user_id=caller.user_id,
+        email=caller.email,
+        manages=caller.manages,
+        protected=caller.protected,
     )
 
 

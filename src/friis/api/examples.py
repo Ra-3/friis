@@ -286,6 +286,54 @@ TICKET_LIST_RESPONSES = returns(200, pending=named("One pending ticket", [PENDIN
 TICKET_RESPONSES = returns(200, pending=named("A pending E9 ticket", PENDING_TICKET))
 DECISION_RESPONSES = returns(200, rejected=named("The ticket after a rejection", DECIDED_TICKET))
 
+# ---- /api/v1/access-requests (ADR-016) ------------------------------------------
+
+ACCESS_QUESTION = {
+    "googleLogin": named(
+        "A first login with Google",
+        {
+            "subject": "google-oauth2|108234567890123456789",
+            "email": "priya.nair@example.com",
+            "email_verified": True,
+            "name": "Priya Nair",
+            "connection": "google-oauth2",
+        },
+    )
+}
+ACCESS_SEATED: Example = {"state": "seated", "role": "cio_protected"}
+ACCESS_ASKED: Example = {"state": "asked", "role": None}
+ACCESS_ANSWERS = returns(
+    200,
+    seated=named("One of the open seats: in at once", ACCESS_SEATED),
+    asked=named("The seats are taken: the owner is sent an email", ACCESS_ASKED),
+)
+# What follows "#t=" in a link, made up and plainly so: a real one is two runs of
+# base64url, and nothing here should look like a key to a scanner of this repository.
+LINK_AFTER_HASH = "example-link-from-an-email.example-signature"
+ACCESS_LINK = {"fromAnEmail": named("What follows #t= in a link", {"token": LINK_AFTER_HASH})}
+ACCESS_DECISION = {
+    "approve": named("Let the account in", {"token": LINK_AFTER_HASH, "decision": "approve"})
+}
+ACCESS_WAITING: Example = {
+    "email": "priya.nair@example.com",
+    "name": "Priya Nair",
+    "logged_in_with": "Google",
+    "state": "asked",
+    "seat": None,
+    "seats": 5,
+    "asked_at": "2026-11-28T12:00:00Z",
+    "decided_at": None,
+    "choices": ["approve", "deny"],
+}
+ACCESS_APPROVED: Example = {
+    **ACCESS_WAITING,
+    "state": "approved",
+    "decided_at": "2026-11-28T12:04:00Z",
+    "choices": ["deny"],
+}
+ACCESS_VIEWS = returns(200, waiting=named("An account that is waiting", ACCESS_WAITING))
+ACCESS_DECIDED = returns(200, approved=named("The account after Approve", ACCESS_APPROVED))
+
 # ---- /api/v1/tools ------------------------------------------------------------
 
 RISK_TIER_REQUEST = {"score78": named("The Emerging Market ETF's latest score", {"score": 78})}

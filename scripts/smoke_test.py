@@ -88,6 +88,11 @@ def _login_off(response: httpx.Response, _: Context) -> str | None:
     return None if "Login is off" in detail else f"unexpected detail: {detail}"
 
 
+def _approval_off(response: httpx.Response, _: Context) -> str | None:
+    detail = response.json().get("detail", "")
+    return None if "Approval by email is off" in detail else f"unexpected detail: {detail!r}"
+
+
 def _login_mode(response: httpx.Response, _: Context) -> str | None:
     """The smoke test runs against header mode, where there is no login to describe."""
     body = response.json()
@@ -291,6 +296,36 @@ CHECKS = [
         verify=_login_off,
     ),
     Check("getLoginConfig", "GET", f"{V1}/auth/config", 200, verify=_login_mode),
+    # Approval by email (ADR-016): off unless it is switched on, so a 501 that says so.
+    # Switched on it needs Auth0's Action and a signed link: tests/test_access.py.
+    Check(
+        "askAccess",
+        "POST",
+        f"{V1}/access-requests",
+        501,
+        body={
+            "subject": "google-oauth2|smoke",
+            "email": "smoke@example.com",
+            "connection": "auth0",
+        },
+        verify=_approval_off,
+    ),
+    Check(
+        "readAccessRequest",
+        "POST",
+        f"{V1}/access-requests/read",
+        501,
+        body={"token": "smoke.test"},
+        verify=_approval_off,
+    ),
+    Check(
+        "decideAccessRequest",
+        "POST",
+        f"{V1}/access-requests/decision",
+        501,
+        body={"token": "smoke.test", "decision": "deny"},
+        verify=_approval_off,
+    ),
     Check("getCaller", "GET", f"{V1}/auth/me", 200, role=ANALYST, verify=_is_caller),
     # To be completed: each must say so with a 501 until its step lands.
     # A preview reads the seven PDFs and writes nothing; the run is never smoke-tested.

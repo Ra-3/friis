@@ -87,7 +87,7 @@ export interface paths {
         };
         /**
          * How this service expects a caller to log in
-         * @description Public: a web client reads it before anyone has logged in. `mode` is `auth0` (log in at Auth0; `auth0` holds the tenant's domain, the web client's application ID and this API's audience, none of them secret), `jwt` (FRIIS's own `POST /api/v1/auth/token`) or `header` (development: no login, the caller writes its role).
+         * @description Public: a web client reads it before anyone has logged in. `mode` is `auth0` (log in at Auth0; `auth0` holds the tenant's domain, the web client's application ID and this API's audience, none of them secret), `jwt` (FRIIS's own `POST /api/v1/auth/token`) or `header` (development: no login, the caller writes its role). `approval` says how a new account gets in, so the page can tell somebody who is waiting what happens next.
          */
         get: operations["getLoginConfig"];
         put?: never;
@@ -107,7 +107,7 @@ export interface paths {
         };
         /**
          * Who the service takes the caller to be
-         * @description The role and user the service read from the caller's token: what every other operation will act on. A web client calls it after login to show the right views. In header mode (development) it is the role the caller wrote, and there is no user. `manages` is the portfolio manager a login is, by the name the data gives their portfolios: a portfolio manager who has logged in reads the rows of those portfolios and no others.
+         * @description The role and user the service read from the caller's token: what every other operation will act on. A web client calls it after login to show the right views. In header mode (development) it is the role the caller wrote, and there is no user. `manages` is the portfolio manager a login is, by the name the data gives their portfolios: a portfolio manager who has logged in reads the rows of those portfolios and no others. `protected` marks a visitor's login: it reads and asks as its role does, and may not decide a ticket or run the ingestion.
          */
         get: operations["getCaller"];
         put?: never;
@@ -132,6 +132,66 @@ export interface paths {
          * @description Returns a bearer token naming the user and their role, valid for `expires_in` seconds (FRIIS_TOKEN_MINUTES, 30 by default). Send it as `Authorization: Bearer <token>`; in JWT mode every other operation needs it, and the role comes from the token, never from a header the caller writes (closes CR-06). There is no sign-up: an administrator creates each account with `python -m friis.auth create-user`. With Auth0 login the user logs in at Auth0 instead, and in header mode (development) login is off: both answer 501.
          */
         post: operations["issueToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Auth0's Action asks about a login that has no role at Auth0
+         * @description Called by Auth0's post-login Action, with the key the two share, for a login that has no role at Auth0. One of the first Google logins with a confirmed address takes an open seat and is `seated`; any later account is `asked`, and the owner is sent an email with Approve and Deny. The answer's `role` is `cio_protected` for an account that is in and null otherwise: the Action writes it into the token. No field of the request can name a role. An unconfirmed address is answered `unconfirmed`, and nothing is written.
+         */
+        post: operations["askAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-requests/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The account a link from one of FRIIS's emails is about
+         * @description For the page an email's button opens. The token is what follows `#t=` in the link: it names one account and is signed by FRIIS. It is sent in the body, so it is in no log. A changed link answers 404, one older than seven days 410.
+         */
+        post: operations["readAccessRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-requests/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or deny the one account a link names
+         * @description Approve lets the account in, at its next login, as a Chief Investment Officer in a protected view; no other role can be given here. Deny refuses it, or removes an account that was in. Pressing the same button twice changes nothing the second time, and within the link's seven days the decision may be changed.
+         */
+        post: operations["decideAccessRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -266,7 +326,7 @@ export interface paths {
         put?: never;
         /**
          * Record a reviewer's decision
-         * @description A person approves or rejects; the decision is final and recorded once. Four eyes (FRIIS-DOC-003 §4): the role that raised the ticket may not decide it, and only the reviewer it is assigned to, or the CIO, may decide it. Otherwise 403.
+         * @description A person approves or rejects; the decision is final and recorded once. Four eyes (FRIIS-DOC-003 §4): the role that raised the ticket may not decide it, and only the reviewer it is assigned to, or the CIO, may decide it. Otherwise 403. A visitor in a protected view reads the ticket and may not decide it: 403, with the problem type `urn:friis:problem:protected-view`.
          */
         post: operations["decideEscalation"];
         delete?: never;
@@ -511,7 +571,7 @@ export interface paths {
         put?: never;
         /**
          * Read the policy PDFs again: a preview of each stage, or the run that stores them
-         * @description For reviewers. `mode: preview` parses the seven PDFs as the ingest command does and returns each stage with what it did: the documents read, the table rows found, the chunks made, the signs read, and a clause and a table row as they would be stored. It writes nothing. `mode: run` also replaces the stored chunks in one transaction with an audit row, embeds them again and rebuilds the search index. Nothing is uploaded: the corpus is the seven documents shipped with the service.
+         * @description For reviewers. `mode: preview` parses the seven PDFs as the ingest command does and returns each stage with what it did: the documents read, the table rows found, the chunks made, the signs read, and a clause and a table row as they would be stored. It writes nothing. `mode: run` also replaces the stored chunks in one transaction with an audit row, embeds them again and rebuilds the search index. Nothing is uploaded: the corpus is the seven documents shipped with the service. A visitor in a protected view may preview and may not run: 403, with the problem type `urn:friis:problem:protected-view`.
          */
         post: operations["startIngestion"];
         delete?: never;
@@ -544,6 +604,112 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AccessAnswer
+         * @description What the Action is told: where the account stands, and the role to write.
+         */
+        AccessAnswer: {
+            /**
+             * State
+             * @description `seated`: one of the first Google logins, in at once. `asked`: waiting for the owner. `approved` and `denied`: what the owner decided. `unconfirmed`: the address is not confirmed yet, and nothing was written
+             * @enum {string}
+             */
+            state: "seated" | "asked" | "approved" | "denied" | "unconfirmed";
+            /**
+             * Role
+             * @description The one role these calls give, for an account that is in; otherwise null
+             */
+            role: "cio_protected" | null;
+        };
+        /** AccessDecision */
+        AccessDecision: {
+            /** Token */
+            token: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "deny";
+        };
+        /**
+         * AccessLink
+         * @description The token of a link from one of FRIIS's emails: what follows `#t=` in its address.
+         */
+        AccessLink: {
+            /** Token */
+            token: string;
+        };
+        /**
+         * AccessQuestion
+         * @description What Auth0's Action tells FRIIS about a login that has no role at Auth0 (ADR-016).
+         */
+        AccessQuestion: {
+            /**
+             * Subject
+             * @description Auth0's ID for the account: the token's `sub`
+             */
+            subject: string;
+            /** Email */
+            email: string;
+            /**
+             * Email Verified
+             * @description Whether the address is confirmed; an unconfirmed one gets nothing
+             * @default false
+             */
+            email_verified: boolean;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Connection
+             * @description How the account logged in, as Auth0 names it: `google-oauth2`, `auth0`
+             */
+            connection: string;
+        };
+        /**
+         * AccessRequestView
+         * @description One account that asked to get in, as the page behind an email's button shows it.
+         */
+        AccessRequestView: {
+            /** Email */
+            email: string;
+            /** Name */
+            name: string;
+            /**
+             * Logged In With
+             * @description In a reader's words: Google, an email and a password
+             */
+            logged_in_with: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "seated" | "asked" | "approved" | "denied";
+            /**
+             * Seat
+             * @description The open seat it took, kept when it is removed
+             */
+            seat: number | null;
+            /**
+             * Seats
+             * @description How many seats are open in all
+             */
+            seats: number;
+            /**
+             * Asked At
+             * Format: date-time
+             */
+            asked_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            /**
+             * Choices
+             * @description What the holder of the link may still do about this account
+             */
+            choices: ("approve" | "deny")[];
+        };
         /** AgentCard */
         AgentCard: {
             /**
@@ -662,6 +828,12 @@ export interface components {
              * @description The portfolio manager this login is, as the data names them. A portfolio manager who has logged in reads those portfolios' rows only; None manages none
              */
             manages?: string | null;
+            /**
+             * Protected
+             * @description A visitor's login (an open seat, or the owner's approval by email): it reads and asks as its role does, and may not decide a ticket or run the ingestion
+             * @default false
+             */
+            protected: boolean;
         };
         /**
          * ChunkSample
@@ -1199,6 +1371,13 @@ export interface components {
             mode: "header" | "jwt" | "auth0";
             /** @description Set only when mode is auth0 */
             auth0?: components["schemas"]["Auth0Config"] | null;
+            /**
+             * Approval
+             * @description How a new account gets in. `dashboard`: the owner gives it a role in the Auth0 dashboard. `email`: the first Google logins are let in to a protected view, and for every later account the owner gets an email with Approve and Deny
+             * @default dashboard
+             * @enum {string}
+             */
+            approval: "dashboard" | "email";
         };
         /**
          * LoginRequest
@@ -1232,10 +1411,10 @@ export interface components {
             summary: string;
             /**
              * Access
-             * @description Read from the route's own dependencies: no role, any role, or a reviewer
+             * @description Read from the route's own dependencies: no role, any role, a reviewer, or a reviewer who may act (not a visitor in a protected view)
              * @enum {string}
              */
-            access: "anyone" | "every_role" | "reviewers";
+            access: "anyone" | "every_role" | "reviewers" | "acting_reviewers";
         };
         /** OpsSummary */
         OpsSummary: {
@@ -2488,6 +2667,351 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    askAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessQuestion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessAnswer"];
+                };
+            };
+            /** @description Bad Request: the body is not valid JSON */
+            400: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    readAccessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessLink"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestView"];
+                };
+            };
+            /** @description Bad Request: the body is not valid JSON */
+            400: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    decideAccessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessRequestView"];
+                };
+            };
+            /** @description Bad Request: the body is not valid JSON */
+            400: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Gone */
+            410: {
                 headers: {
                     /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
                     "X-Request-ID"?: string;

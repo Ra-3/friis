@@ -10,7 +10,7 @@ from fastapi import Depends, HTTPException, Request, Security
 from fastapi.exceptions import RequestValidationError
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 
-from friis.api.errors import AWAITING_APPROVAL, NamedProblem
+from friis.api.errors import AWAITING_APPROVAL, PROTECTED_VIEW, READS_ONLY, NamedProblem
 from friis.auth import Caller, InvalidToken, read_token
 from friis.auth.auth0 import Auth0Verifier, AuthUnavailable, NoRole
 from friis.auth.users import UserRepository
@@ -164,6 +164,20 @@ def require_reviewer(role: Annotated[Role, Depends(get_role)]) -> Role:
     return role
 
 
+def require_actor(caller: Annotated[Caller, Depends(get_caller)]) -> Role:
+    """A reviewer who may act: decide a ticket. A visitor in a protected view is a
+    reviewer who reads (ADR-016), and is told so by name."""
+    role = require_reviewer(caller.role)
+    refuse_protected(caller)
+    return role
+
+
+def refuse_protected(caller: Caller) -> None:
+    """Stop a protected view before anything is changed."""
+    if caller.protected:
+        raise NamedProblem(403, READS_ONLY, PROTECTED_VIEW)
+
+
 AppSettings = Annotated[Settings, Depends(get_app_settings)]
 Escalations = Annotated[EscalationRepository, Depends(get_escalations)]
 QueryServiceDep = Annotated[QueryService, Depends(get_query_service)]
@@ -175,6 +189,7 @@ RequestId = Annotated[str, Depends(get_request_id)]
 CallerRole = Annotated[Role, Depends(get_role)]
 CallerDep = Annotated[Caller, Depends(get_caller)]
 ReviewerRole = Annotated[Role, Depends(require_reviewer)]
+ActingReviewer = Annotated[Role, Depends(require_actor)]
 
 
 def get_users(request: Request) -> UserRepository | None:

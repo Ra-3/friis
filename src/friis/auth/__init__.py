@@ -83,6 +83,9 @@ class Caller:
     # The portfolio manager this login is, by the name the data gives their portfolios
     # (portfolios.portfolio_manager). None: the login names none.
     manages: str | None = None
+    # A protected view (ADR-016): a visitor let in through an open seat or the owner's
+    # email. They read and ask as their role does, and change nothing.
+    protected: bool = False
 
 
 def manager_name(value: object) -> str | None:

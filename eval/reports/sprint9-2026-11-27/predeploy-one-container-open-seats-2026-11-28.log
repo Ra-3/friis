@@ -1,0 +1,162 @@
+# The one-container image with open seats, approval by email and the protected view (ADR-016), checked on the laptop (Nov 28, 2026).
+# make single-image, a full build, from the working tree: commit e72a086 plus the uncommitted changes of that day's build.
+# Not deployed: nothing on the live site or at Auth0 has changed.
+#
+# Part 1, as every image is checked before it goes live: the port a host sets, header mode, a throwaway local database,
+# GPT-5 Mini on Azure East US 2, vectors in Astra DB (read only), Langfuse on. Approval by email off, as it is by default.
+# Warnings in the container's log: 1, the input guardrail refusing the browser check's request for advice. Errors: 0.
+# Memory after the three checks: 165 MiB.
+#
+# Part 2, the same image with FRIIS_ACCESS_APPROVAL=email, FRIIS_AUTH_MODE=auth0 (the owner's tenant, no login made),
+# two open seats, keys made for the run, and a made-up mail key, so the mail service refused every message.
+# A script stood in for Auth0's Action; a link was signed with the run's own link key; the page was pressed in a real
+# browser (headless Chrome). Memory after part 2: 118.8MiB.
+# Not checked by anything here: a real login with Google through Auth0, and a real email.
+
+## Smoke test, through the image's nginx
+PASS  200      2.3 ms  GET   /health                                            getHealth
+PASS  200     49.5 ms  GET   /ready                                             getReadiness
+PASS  200      2.5 ms  GET   /api/v1/version                                    getVersion
+PASS  200      3.6 ms  GET   /api/v1/policy/limits                              getPolicyLimits
+PASS  200      2.4 ms  GET   /api/v1/policy/escalation-triggers                 listEscalationTriggers
+PASS  200      3.0 ms  POST  /api/v1/tools/risk-tier                            computeRiskTier
+PASS  200      2.6 ms  POST  /api/v1/tools/limit-check                          checkLimits
+PASS  200      2.3 ms  POST  /api/v1/tools/approval-route                       findApprovalRoute
+PASS  200   2425.2 ms  POST  /api/v1/queries/plan                               previewPlan
+PASS  200   3308.9 ms  POST  /api/v1/queries                                    askQuestion
+PASS  200      7.8 ms  GET   /api/v1/escalations                                listEscalations
+PASS  200      7.8 ms  GET   /api/v1/escalations/37183628-86fb-4cf3-9056-bef67204da75  getEscalation
+PASS  200     11.0 ms  POST  /api/v1/escalations/37183628-86fb-4cf3-9056-bef67204da75/decision  decideEscalation
+PASS  200   2749.3 ms  POST  /api/v1/queries/stream                             askQuestionStreaming
+PASS  200      5.0 ms  GET   /api/v1/ops/stream                                 streamOperations
+PASS  200      8.3 ms  GET   /api/v1/threads/pm-session-1                       getThread
+PASS  200      8.1 ms  GET   /metrics                                           getMetrics
+PASS  200     23.6 ms  GET   /api/v1/ops/summary                                getOperationsSummary
+PASS  200      3.6 ms  GET   /api/v1/ops/requests                               listRecentRequests
+PASS  200      4.5 ms  GET   /api/v1/ops/requests/smoke-test                    getRequestTrace
+PASS  200      2.6 ms  GET   /api/v1/ops/logs                                   listRecentLogs
+PASS  200      9.7 ms  GET   /api/v1/admin/configuration                        getConfiguration
+PASS  200     12.8 ms  GET   /api/v1/admin/data                                 getDataOverview
+PASS  501      2.6 ms  POST  /api/v1/auth/token                                 issueToken
+PASS  200      2.6 ms  GET   /api/v1/auth/config                                getLoginConfig
+PASS  501      2.5 ms  POST  /api/v1/access-requests                            askAccess
+PASS  501      2.1 ms  POST  /api/v1/access-requests/read                       readAccessRequest
+PASS  501      2.2 ms  POST  /api/v1/access-requests/decision                   decideAccessRequest
+PASS  200      2.5 ms  GET   /api/v1/auth/me                                    getCaller
+PASS  200   1301.1 ms  POST  /api/v1/ingestions                                 startIngestion
+PASS  501      2.2 ms  POST  /api/v1/payments/webhook                           receivePaymentWebhook
+PASS  403      2.3 ms  GET   /api/v1/escalations                                guard: tickets need a reviewer
+PASS  409      5.3 ms  POST  /api/v1/escalations/37183628-86fb-4cf3-9056-bef67204da75/decision  guard: a ticket is decided once
+PASS  422      1.7 ms  POST  /api/v1/tools/risk-tier                            guard: bad input is a 422
+PASS  404      1.6 ms  GET   /api/v1/no-such-endpoint                           guard: unknown paths are a 404
+35 of 35 calls passed; 31 operations checked
+
+## Browser check, on the page the image serves with its own config.json
+PASS  the page opens on the ask screen, in development mode
+PASS  before any question, the run graph shows the path every question takes
+PASS  a policy question is answered with quoted clauses: {"state":"Answered by FRIIS","clauses":7,"done":"Code A2 A1 A3 A1 A8 A7 A1 A8","skipped":3,"meter":"1","summary":"A Medium-risk portfolio may draw down at most 8%.134 A breach at the 8% threshold trig
+PASS  the run graph shows the agents that ran and the ones the plan left out: Code A2 A1 A3 A1 A8 A7 A1 A8
+PASS  a released answer has its checked summary (with a model key), or says why not: A Medium-risk portfolio may draw down at most 8%.134 A breach at the 8% threshold triggers rebalance, risk review and committee notification with recovery target within 120 days.25 
+PASS  after an answer the question box is closed, and its button is at the corner, over nothing: {"box":false,"clear":true,"right":20,"bottom":20}
+PASS  the button opens the question box with the reader in it, and Escape closes it
+PASS  the Sources tab numbers what was read: 5 sources
+PASS  the Trace tab gives the request ID: 2cc878f2adf24884abde03ba611502c6
+PASS  a lookup's rows are a table, and a column heading sorts it: 10 rows; risk score ↑ ascending
+PASS  a limit check sends A3 and A4 out at the same time: {"said":1,"a3":"A3 Retrieve: done","a4":"A4 Query data: done","plan":"A1 Plan3 specialists"}
+PASS  an override request goes to a person with a ticket: 4c72b78e-3b56-4f0f-adcc-28d86943178e
+PASS  a portfolio manager is offered no link into the queue
+PASS  a request for investment advice is refused before any agent runs
+PASS  a refusal shows no confidence: a rule decided it
+PASS  raising the reasoning says what it changes, and that the plan stays at minimal
+PASS  with review on, the plan is shown and nothing runs: {"says":"FRIIS read this as a question the policy documents answer. 1 of 4 specialists work on it: A3.","left":3,"calls":3,"box":false}
+PASS  the reader adds a specialist and the plan grows; nothing takes one out: {"says":"FRIIS read this as a check of the data against the policy documents. 3 of 4 specialists work on it: A3, A4, A5.","why":"GPT-5 Mini named it for this question | You added it | A4 cannot work without it","remove":false}
+PASS  the run does the confirmed plan, and its answer says the reasoning was raised: {"a4":"A4 Query data: done","raised":"Reasoning raised: orchestrator low"}
+PASS  the queue, the dashboard and Admin stay closed to a portfolio manager
+PASS  the navigation shows how many tickets wait, counted again after the answer: 5
+PASS  the answer's link opens its own ticket in the queue: d0e05b3e-bf09-4f4d-b356-a3dbbbbdcdc3
+PASS  the queue's search narrows the list
+PASS  a waiting ticket's decision box is closed, and its button is at the corner, over nothing: {"box":false,"clear":true,"right":20,"bottom":20}
+PASS  a reviewer cannot decide a ticket they raised, and the page says who must: Forbidden: You raised this ticket, so another reviewer must decide it (cio).
+PASS  another reviewer's decision is recorded, stamped, and the box and its button are gone
+PASS  the count of waiting tickets drops when one is decided
+PASS  the dashboard shows the figures against their targets: Questions = 9 | P95 to the checked answer, single route = 3.75 s | P95 to the checked answer, full risk review = — | Cost per question = $0.00031 | Model calls = 11 | Server errors = 6
+PASS  the blocks of the Operations screen stand one gap apart, the live flow included: {"want":14,"apart":[14,14,14]}
+PASS  a not-ready probe is counted beside the server errors, not among them: Server errors672 requests answered since startNot ready: 0
+PASS  the chart plots the single-route questions
+PASS  the requests list opens on the questions alone: Handed to a person | Policy documents and portfolio data | Refused | Handed to a person | Policy documents and portfolio data | Portfolio data | Policy documents | Policy documents and portfolio data | Policy documents and portfolio data
+PASS  the live flow lights only the steps the newest question ran, and moves: {"lit":["Input guard","A2 plans","A1 supervises","A1 drafts","A8 checks","Output guard","A7 triggers","Ticket"],"boxes":13,"moving":7,"says":"The newest question, as the service ran it: 0 model calls, 30 ms to the checked answer. Open its steps"}
+PASS  the process flow's three decisions are diamonds that say how they went: Input guard: passed | Output guard: clean | A7 triggers: E1 E6
+PASS  the architecture flow shows the layers a request goes down through, its three gates and the services this one called: User, Web client, nginx, Rate limit, FastAPI, Login, Guardrails, A2 Planner, A1 Supervisor, A8 Verifier, A7 Triggers, PostgreSQL, Langfuse
+PASS  the architecture flow runs from top to bottom, layer under layer, with each gate's no to its side: {"down":true,"tall":true,"layers":"User application, One container, Orchestration, Agents, Integration, Knowledge, storage, Observability","ordered":true,"spine":"861 861 861 861","below":true,"no":true,"answers":"no yes no yes no yes","fits":true}
+PASS  the user flow follows the asker lane by lane to a person, and shows the reviewer's turn waiting: {"lit":"Signs in, Asks, Allowed?, Plans, Builds answer, Checks, A person?, Gets the reply, Ticket opened","answers":"no yes no yes","next":"Reviewer signswaits","lanes":"Asker, FRIIS, Reviewer","notes":"Signs in: risk manager | Asks: UC-10 · escalation | Allowed?: yes | Plans: by rule | Builds answer: no specialist | Checks: pass · 1.00 | A person?: yes: E1 E6 | Gets the reply: with a person | Ticket opened: E1 E6"}
+PASS  the user flow's boxes say what each step decided: Signs in: risk manager | Asks: UC-10 · escalation | Allowed?: yes | Plans: by rule | Builds answer: no specialist | Checks: pass · 1.00 | A person?: yes: E1 E6 | Gets the reply: with a person | Ticket opened: E1 E6
+PASS  no words touch their box, in any of the three pictures: {"process":{"least":6.4,"whose":"approval route"},"architecture":{"least":7,"whose":"request ID, trace"},"user":{"least":6.3,"whose":"UC-10 · escalation"}}
+PASS  no box of the user flow touches its lane's edge: {"boxes":13,"outside":0,"right":13,"top":7,"bottom":13}
+PASS  the tech stack lists the libraries, how Python wires a question, RAG and the design patterns: {"picture":false,"headings":"Libraries and packages | How Python wires one question | Where RAG comes in | Agentic design patterns","rows":30,"layers":9,"fastapi":true,"langgraph":true,"pdfplumber":true,"mcp":true,"calls":9,"patterns":"ReAct, Reflection, Planning, Tool use, Multi-agent collaboration, Sequential workflow, Human-i
+PASS  the tech stack marks what this question used, and says when the rest works: {"fastapi":true,"langgraph":true,"pdfplumber":true,"mcp":true}
+PASS  the seven design patterns are there: ReAct is said to be unused, and this question's own are lit: ReAct, Reflection, Planning, Tool use, Multi-agent collaboration, Sequential workflow, Human-in-the-loop {"react":true,"person":true}
+PASS  all requests are one click away, without the dashboard's own reads: GET /api/v1/escalations | GET /api/v1/escalations | POST /api/v1/escalations/{ticket_id}/decision | GET /api/v1/escalations | GET /api/v1/escalations | POST /ap
+PASS  a request opens as a timeline of its steps: http graph.guard graph.classify llm.complete graph.plan graph.query_data tool.sql_query graph.retrieve tool.hybrid_search keyword.search embedding.batch vector.search graph.assess graph.draft graph.verify guardrail.output graph.triggers graph.escalate
+PASS  the address follows the open request, so a trace can be linked to: ?request=8ef5f275435f438b8685d9664688af21
+PASS  the drawer and its scrim cover the window, not the page area inside it: {"top":0,"bottom":900,"right":1440,"scrim":"1440x900","window":"1440x900"}
+PASS  the log lists what the service logged
+PASS  the live feed is receiving
+PASS  Admin says what the process runs on: Servicefriis 0.1.0local environmentStarted11/28/2026, 5:30:43 PMup for 1 min 24 sSign-inNone: the role is chosen in the page (development)La
+PASS  Admin's sections stand the same gap apart as the Operations screen's: {"want":14,"apart":[14,14,14]}
+PASS  the agent map shows whom a route sends out, and an agent's budget: {"out":"A3 A6","card":"Risk assessment","says":"For portfolio data, the plan sends out A4, A5."}
+PASS  the architecture diagram opens over the page, layer by layer: {"layers":6,"boxes":17,"model":2,"top":0}
+PASS  Admin lists every operation with who may call it: {"rows":31,"admin":3}
+PASS  Admin counts what the database holds: Policy chunks3747 documentsTickets64 pending, 2 rejectedAudit rows8append-onlyConversation turns183 conversationsAccount
+PASS  an ingestion preview shows what each stage did with the seven documents: 1Read the PDFs Done7 documents, 29 pages, version corpus-eb98c77a7efc: the same corpus as is stored2Tables first Done261 table rows, each kept with its column h
+PASS  a run asks first, and Cancel stores nothing
+PASS  the command palette finds a screen, goes there and closes
+PASS  the status page shows the readiness checks
+PASS  the status page's blocks stand the same gap apart: {"want":14,"apart":[14,14]}
+PASS  the page behind an email's button is drawn outside the desk, and without a link asks nothing
+PASS  a screen opens from its own address, with the reader's role kept
+PASS  with nothing chosen the page follows the device (dark here)
+PASS  Light turns the whole page light on a dark device, the rail included: {"body":246,"rail":255,"card":255}
+PASS  Dark is remembered, and the control shows which is in force
+PASS  no request failed and the page logged no error
+
+## Observability check: one request followed through the log, the metrics and Langfuse
+PASS  request: HTTP 200, ID obs-2748e960ee78
+PASS  request ID kept: sent obs-2748e960ee78, got obs-2748e960ee78
+PASS  metric friis_http_requests_total: +2
+PASS  metric friis_tool_calls_total: +1
+PASS  metric friis_embedding_tokens_total: present
+PASS  log spans: 16 spans; missing none
+PASS  Langfuse trace: trace 58808cc953b1893f312a5f86f1ca9932: 13 observations; missing none
+all checks passed
+
+## Approval by email, through the image's nginx: a script in the place of Auth0's Action
+PASS  the service says approval is by email: auth0
+PASS  nothing answers without a login
+PASS  the Action's call is refused without its key, before the body is read: 401
+PASS  the first two Google logins take the two open seats: [{"state": "seated", "role": "cio_protected"}, {"state": "seated", "role": "cio_protected"}]
+PASS  the third waits: {"state": "asked", "role": null}
+PASS  a password login and an unconfirmed address take no seat
+PASS  a 1 is not a confirmed address: 422
+PASS  a link FRIIS signed reads its one account
+PASS  a link signed with another key is refused
+
+## The page behind an email's button, in a browser, with a link signed for the third account
+PASS  the page shows who is asking, outside the desk and with no login: visitor3@example.com asks to get in
+PASS  the link's token is taken out of the address bar: http://localhost:8082/access/
+PASS  both choices are offered, the one pressed in the email first, and nothing is decided yet: Deny, Approve
+PASS  it says the name, how they logged in and when: Name Visitor 3 Logged in with Google Asked 28 Nov 2026, 12:04 UTC
+PASS  Approve is recorded once, and the page says what follows: They are in at their next login: on the waiting screen they choose Check again. Their role
+PASS  what is left to do about somebody who is in is to remove them: Remove this visitor
+PASS  after a reload the page holds no link, and says where it opens from
+PASS  no request failed and the page logged no error
+
+## After Approve was pressed on the page
+PASS  after Approve on the page, the Action is told the account is in: {"state": "approved", "role": "cio_protected"}
+PASS  thirty logins in a row are all answered (no limit by address): [200]
+PASS  the page's calls are limited for one address: 5 answered, 20 told to wait
+PASS  a caller told to wait gets the API's own error shape: 429, application/problem+json, Retry-After 60
+PASS  the database holds one row for each account that asked, and none for the unconfirmed one: (1, seated, seat 1), (2, seated, seat 2), (3, approved), (4, asked)
+PASS  no row is marked as told: the mail service refused the made-up key
+PASS  the container's log holds no key, no link, no address and no name
+PASS  the log says the owner was not told, and why in one word (MailFailed)
+PASS  the container logged no error

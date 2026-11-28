@@ -329,6 +329,22 @@ items:
     how: "Decided on Nov 27: the SLOs are met on the golden set and the attacks, and the unseen reworded sets are reported in the same cell, not counted. Claude recommended it and applied it when the owner asked for the choice that evening; 'strict' puts it back (one word in three rows of docs/tracker/slo.yaml). The sheet then reads 18 of 19, with latency the one left. What it does not say: that every wording is covered. On the seventh unseen set escalation recall was 0.833 (review log F98). As it stood before (the rule since Nov 20, CR-18): an SLO is met only if every run that measured it passed, the latest unseen reworded set included. On Nov 27 that set gave task success 0.889, routing 0.917 and escalation recall 0.833, so the three read No, although the 129 golden questions give 0.953, 0.977 and 1.000 and the 40 attacks 1.000. The other way is the evaluation plan's own wording: the SLOs are measured on the golden set and the attacks, and the reworded sets are reported beside them. That needs 'paraphrase' taken out of 'from' on three rows of docs/tracker/slo.yaml; the three would then read Yes, with the unseen figures still in the cell. Either can be defended to a reviewer if the unseen figures stay visible. It is the owner's to choose because it changes how a result is presented, not what was measured"
     task: "24, 55"
 
+  - id: D25
+    kind: Decision
+    status: Decided
+    item: "F122: how a new account gets in. An approval in the Auth0 dashboard alone (ADR-011), or the first Google logins let in and an email with Approve and Deny for the rest"
+    unblocks: "An external reviewer and the mentor getting in without waiting for the owner, and the owner hearing that somebody waits"
+    how: "Decided by the owner on Nov 28: the first five Google logins get in by themselves; from the sixth the account logs in with Google and waits, and the owner gets an email with Approve and Deny; whoever gets in this way is a Chief Investment Officer in a protected view. Built that day behind FRIIS_ACCESS_APPROVAL=email, off by default (ADR-016). FRIIS holds no key to Auth0: the Action asks FRIIS. Checked in the one-container image (eval/reports/sprint9-2026-11-27/predeploy-one-container-open-seats-2026-11-28.log)"
+    task: "43, 44"
+
+  - id: A16
+    kind: Action
+    status: Open
+    item: "Switch approval by email on: a mail service's key, two keys of the owner's own, the Action's new code and its two secrets at Auth0, the new image and the settings on the Azure app; then one login with a second Google account"
+    unblocks: "Open seats and approval by email on the live site (F122). Until then the live site works as before: a new account waits until the owner gives it a role in the Auth0 dashboard"
+    how: "deploy/README.md, 'Open seats and approval by email', five steps. The owner's own: an account at Resend under the address the emails go to; pasting deploy/auth0/post-login.js over the Action at Auth0 with FRIIS_URL and FRIIS_ACTION_KEY as its secrets; their word for the new image (deploy.py --image-only --build local) and for the settings (deploy.py --approval). Recommended first, at Auth0: the owner's own Google OAuth client in place of the development keys, or a reload logs a Google user out (F121). Not seen by any check: a real Google login and a real email, so the first of each is the test"
+    task: "43, 56"
+
   # ---- Reviews the owner fixes -----------------------------------------------------------
   - id: R1
     kind: Review

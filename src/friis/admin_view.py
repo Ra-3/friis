@@ -33,7 +33,7 @@ from friis.schemas import REVIEWER_ROLES, Role, Route
 from friis.settings import Settings
 from friis.tools import TOOLS
 
-Access = Literal["anyone", "every_role", "reviewers"]
+Access = Literal["anyone", "every_role", "reviewers", "acting_reviewers"]
 
 
 class ServiceFacts(BaseModel):
@@ -135,7 +135,10 @@ class OperationAccess(BaseModel):
     path: str
     summary: str
     access: Access = Field(
-        description="Read from the route's own dependencies: no role, any role, or a reviewer"
+        description=(
+            "Read from the route's own dependencies: no role, any role, a reviewer, or a "
+            "reviewer who may act (not a visitor in a protected view)"
+        )
     )
 
 

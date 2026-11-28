@@ -81,6 +81,7 @@ const ACCESS_WORDS: Record<OperationAccess["access"], string> = {
   anyone: "Anyone",
   every_role: "Any role",
   reviewers: "Reviewers",
+  acting_reviewers: "Reviewers who may act",
 };
 
 const TABLES: Record<string, string> = {
@@ -406,7 +407,7 @@ function Access({ configuration }: { configuration: Configuration }) {
       </p>
       <div className="access__tools">
         <div className="segmented" role="group" aria-label="Operations shown">
-          {(["all", "anyone", "every_role", "reviewers"] as AccessFilter[]).map((item) => (
+          {(["all", "anyone", "every_role", "reviewers", "acting_reviewers"] as AccessFilter[]).map((item) => (
             <button key={item} type="button" aria-pressed={filter === item} onClick={() => setFilter(item)}>
               {item === "all" ? "All" : ACCESS_WORDS[item]} <span className="tabs__count">{count(item)}</span>
             </button>
@@ -575,7 +576,16 @@ function Data({ data, onRefresh }: { data: DataOverview | null; onRefresh: () =>
  * prompts and tools, the policy numbers, who may call what, and what the database
  * holds. Read-only: the configuration is files, changed by a commit and a restart.
  */
-export function AdminView({ api, role }: { api: Api; role: Role }) {
+export function AdminView({
+  api,
+  role,
+  protectedView = false,
+}: {
+  api: Api;
+  role: Role;
+  /** A visitor's login: the ingestion may be previewed and not run. */
+  protectedView?: boolean;
+}) {
   const reviewer = REVIEWERS.has(role);
   const [configuration, setConfiguration] = useState<Configuration | null>(null);
   const [data, setData] = useState<DataOverview | null>(null);
@@ -707,7 +717,7 @@ export function AdminView({ api, role }: { api: Api; role: Role }) {
           {tab === "policy" && <PolicyBoard limits={limits} triggers={triggers} />}
           {tab === "access" && <Access configuration={configuration} />}
           {tab === "data" && <Data data={data} onRefresh={() => setAgain((n) => n + 1)} />}
-          {tab === "ingestion" && <IngestionPanel api={api} role={role} />}
+          {tab === "ingestion" && <IngestionPanel api={api} role={role} protectedView={protectedView} />}
         </Tabs>
       )}
 

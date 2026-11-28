@@ -20,6 +20,8 @@ import { BASE_PATH } from "./config";
 export interface Session {
   name: string;
   role: Role;
+  /** A visitor's login (ADR-016): it reads and asks as its role does, and changes nothing. */
+  protected?: boolean;
   signOut: () => void;
 }
 
@@ -129,6 +131,7 @@ export async function auth0Session(api: Api, auth0: Auth0, onEnded?: () => void)
   return {
     name,
     role: caller.role,
+    protected: caller.protected === true,
     signOut: () => {
       api.useToken(null);
       auth0.logout();

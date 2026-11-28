@@ -102,6 +102,8 @@ jobs:
         working-directory: frontend
       - run: npm run check
         working-directory: frontend
+      # Auth0's post-login Action (deploy/auth0): plain Node, no package of its own.
+      - run: make action
       - run: npm audit --omit=dev --audit-level=high
         working-directory: frontend
 

@@ -471,6 +471,7 @@ postgres_schema = (
     .exclude(path="/api/v1/ops/stream")  # endless; covered by tests/test_streams.py
     .exclude(tag="to be completed")  # 501 by design; covered by tests/test_api.py
     .exclude(operation_id="issueToken")  # 501 in header mode; JWT mode in tests/test_auth.py
+    .exclude(path_regex="/access-requests")  # 501 while off; fuzzed on in tests/test_access.py
 )
 
 

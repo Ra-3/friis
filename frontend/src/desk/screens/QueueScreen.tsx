@@ -10,7 +10,15 @@ import { useDesk } from "../context";
 function Queue() {
   const desk = useDesk();
   const ticket = useSearchParams().get("ticket");
-  return <QueueView api={desk.api} role={desk.role} openTicket={ticket} onDecided={desk.recount} />;
+  return (
+    <QueueView
+      api={desk.api}
+      role={desk.role}
+      protectedView={desk.protected}
+      openTicket={ticket}
+      onDecided={desk.recount}
+    />
+  );
 }
 
 export function QueueScreen() {

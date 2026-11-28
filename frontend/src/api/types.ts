@@ -27,6 +27,10 @@ export type TokenResponse = Schemas["TokenResponse"];
 export type LoginConfig = Schemas["LoginConfig"];
 export type Auth0Config = Schemas["Auth0Config"];
 export type CallerInfo = Schemas["CallerInfo"];
+/** One account that asked to get in, as the page behind an email's button shows it. */
+export type AccessRequestView = Schemas["AccessRequestView"];
+/** What the holder of a link may do about that account. */
+export type AccessChoice = Schemas["AccessDecision"]["decision"];
 export type OpsSummary = Schemas["OpsSummary"];
 export type RequestRow = Schemas["RequestRow"];
 export type RequestTrace = Schemas["RequestTrace"];

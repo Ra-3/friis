@@ -86,6 +86,16 @@ http {
             proxy_pass http://127.0.0.1:8000;
         }
 
+        # The page behind a button of one of FRIIS's emails (ADR-016): its two calls
+        # are limited like a login. The question Auth0's Action asks at login
+        # (/api/v1/access-requests itself) is not: every login arrives from Auth0's few
+        # addresses, so a limit by address would let a flood of sign-ups shut a real
+        # visitor out. The API answers that call 401 without its key, before any work.
+        location ~ ^/api/v1/access-requests/(read|decision)$ {
+            limit_req zone=logins burst=5 nodelay;
+            proxy_pass http://127.0.0.1:8000;
+        }
+
         # The rest of the API, in this container. /metrics is passed on too, as the API
         # image publishes it: counts and totals, no question and no answer. Where that
         # should stay inside, close it at the host.

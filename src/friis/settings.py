@@ -9,6 +9,7 @@ from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+KEY_CHARS = 32  # the shortest key FRIIS signs or proves anything with
 
 
 class Settings(BaseSettings):
@@ -63,6 +64,25 @@ class Settings(BaseSettings):
     # (portfolios.portfolio_manager): which portfolios they may read (Task 44).
     auth0_manager_claim: str = "https://friis.example/portfolio_manager"
 
+    # How a new account gets in (ADR-016). "dashboard": the owner gives it a role in the
+    # Auth0 dashboard, as since Nov 26. "email": the first `open_seats` Google logins are
+    # let in to a protected view, and for every later account the owner gets an email
+    # with Approve and Deny. Then Auth0's Action asks FRIIS at each login that has no
+    # role, and proves itself with `access_action_key`; `access_link_key` signs the links
+    # in the emails; `public_url` is where those links lead (the site's own address,
+    # never read from a request); the emails go to `owner_email` through the mail service
+    # `mail_api_key` belongs to. Three secrets, none of them a key to Auth0.
+    access_approval: Literal["dashboard", "email"] = "dashboard"
+    open_seats: int = Field(5, ge=0, le=100)  # 0: nobody gets in without the owner
+    access_action_key: SecretStr | None = None  # FRIIS_ACCESS_ACTION_KEY, 32+ characters
+    access_link_key: SecretStr | None = None  # FRIIS_ACCESS_LINK_KEY, 32+ characters
+    public_url: str | None = None  # e.g. https://friis.example
+    owner_email: str | None = None
+    mail_api_key: SecretStr | None = None  # FRIIS_MAIL_API_KEY
+    # Without a domain of one's own the mail service delivers from its test address,
+    # and only to the address of the account that owns the key: the owner's.
+    mail_from: str = "FRIIS <onboarding@resend.dev>"
+
     # API
     api_prefix: str = "/api/v1"
     # The web client's origins, named one by one (never "*"). The default is the React
@@ -102,6 +122,42 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "FRIIS_AUTH0_DOMAIN is the tenant's host only, e.g. dev-abc123.us.auth0.com"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _approval_by_email_needs_its_keys(self) -> "Settings":
+        """Approval by email refuses to start half configured (ADR-016)."""
+        if self.public_url:
+            self.public_url = self.public_url.rstrip("/")
+        if self.access_approval != "email":
+            return self
+        on = "FRIIS_ACCESS_APPROVAL=email needs"
+        if self.auth_mode != "auth0":
+            raise ValueError(f"{on} FRIIS_AUTH_MODE=auth0: it is Auth0's Action that asks")
+        if self.ticket_store != "postgres":
+            raise ValueError(f"{on} FRIIS_TICKET_STORE=postgres (the seats and the requests)")
+        keys = {
+            "FRIIS_ACCESS_ACTION_KEY": self.access_action_key,
+            "FRIIS_ACCESS_LINK_KEY": self.access_link_key,
+        }
+        for name, key in keys.items():
+            if key is None or len(key.get_secret_value()) < KEY_CHARS:
+                raise ValueError(f"{on} {name}, {KEY_CHARS}+ characters")
+        if len({key.get_secret_value() for key in keys.values() if key}) < len(keys):
+            raise ValueError(
+                "FRIIS_ACCESS_ACTION_KEY and FRIIS_ACCESS_LINK_KEY must not be the same key: "
+                "the first is also kept at Auth0, and the second signs the links"
+            )
+        # A link in an email must lead to the real site, over HTTPS; a laptop is the
+        # one exception, for a check before it goes live.
+        if not re.fullmatch(
+            r"https://[^\s/]+(/\S*)?|http://(localhost|127\.0\.0\.1)(:\d+)?", self.public_url or ""
+        ):
+            raise ValueError(f"{on} FRIIS_PUBLIC_URL, the site's own https:// address")
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", self.owner_email or ""):
+            raise ValueError(f"{on} FRIIS_OWNER_EMAIL, the address the emails go to")
+        if self.mail_api_key is None or not self.mail_api_key.get_secret_value():
+            raise ValueError(f"{on} FRIIS_MAIL_API_KEY, the mail service's key")
         return self
 
 

@@ -11,7 +11,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
-from friis.api.deps import RequestId, ReviewerRole
+from friis.api.deps import CallerDep, RequestId, ReviewerRole, refuse_protected
 from friis.api.errors import PROBLEM_RESPONSE
 from friis.retrieval.ingest import UnknownSign
 from friis.retrieval.ingestion import NoDatabase, ingest
@@ -30,16 +30,21 @@ router = APIRouter(prefix="/ingestions", tags=["admin"], responses={403: PROBLEM
         "chunks made, the signs read, and a clause and a table row as they would be stored. "
         "It writes nothing. `mode: run` also replaces the stored chunks in one transaction "
         "with an audit row, embeds them again and rebuilds the search index. Nothing is "
-        "uploaded: the corpus is the seven documents shipped with the service."
+        "uploaded: the corpus is the seven documents shipped with the service. A visitor "
+        "in a protected view may preview and may not run: 403, with the problem type "
+        "`urn:friis:problem:protected-view`."
     ),
     responses={409: PROBLEM_RESPONSE, 422: PROBLEM_RESPONSE},
 )
 async def start_ingestion(
     request: Request,
     role: ReviewerRole,
+    caller: CallerDep,
     request_id: RequestId,
     body: Annotated[IngestionRequest, Body()] = IngestionRequest(),  # noqa: B008
 ) -> IngestionReport:
+    if body.mode == "run":
+        refuse_protected(caller)  # a preview writes nothing; a run replaces what is stored
     state = request.app.state
     try:
         return await ingest(

@@ -2,7 +2,7 @@
 # workflows call these targets, so moving to another CI system means calling them from
 # there; nothing about a check lives only in a pipeline file.
 #
-#   make check      everything a merge needs: lint, tests, security, web client
+#   make check      everything a merge needs: lint, tests, security, web client, Auth0's Action
 #   make help       every target
 
 SHELL := /bin/sh
@@ -10,7 +10,7 @@ EVAL_DB ?= $(FRIIS_EVAL_DATABASE_URL)
 IMAGE_TAG ?= local
 PROMTOOL ?= promtool
 
-.PHONY: help install lint test security eval frontend check monitoring-check image image-scan web-image single-image up
+.PHONY: help install lint test security eval frontend action check monitoring-check image image-scan web-image single-image up
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | sort
@@ -45,7 +45,10 @@ eval: ## The golden dev split and the 40 attacks, offline, against their baselin
 frontend: ## The web client: contract types, lint, types, tests, build
 	cd frontend && npm run check
 
-check: lint test security frontend ## Everything a merge needs
+action: ## Auth0's post-login Action, against stand-ins for Auth0 and for FRIIS (needs node)
+	node --test deploy/auth0/post-login.test.js
+
+check: lint test security frontend action ## Everything a merge needs
 
 monitoring-check: ## Validate Prometheus configuration and firing/healthy rule fixtures
 	cd deploy/monitoring && $(PROMTOOL) check config prometheus.yml

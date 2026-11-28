@@ -14,6 +14,9 @@ export interface DeskValue {
   role: Role;
   /** A risk manager, a compliance officer or the CIO. */
   reviewer: boolean;
+  /** A visitor's login (ADR-016): every screen of its role, and nothing that changes
+      anything. The screens hide the decision on a ticket and the ingestion run. */
+  protected: boolean;
   /** Someone signed in; null in development, where the role is chosen in the page. */
   session: Session | null;
   chooseRole: (role: Role) => void;
@@ -24,6 +27,16 @@ export interface DeskValue {
 }
 
 export const DeskContext = createContext<DeskValue | null>(null);
+
+/** What the one screen outside the login is given: the API, and nobody who is asking.
+    Its proof is the signed link its address carries (the page behind an email's button). */
+export const OutsideContext = createContext<{ api: Api } | null>(null);
+
+export function useOutside(): { api: Api } {
+  const outside = useContext(OutsideContext);
+  if (!outside) throw new Error("useOutside() needs <Desk> above it, at an address outside the login");
+  return outside;
+}
 
 export function useDesk(): DeskValue {
   const desk = useContext(DeskContext);

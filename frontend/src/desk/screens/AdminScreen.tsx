@@ -5,5 +5,5 @@ import { useDesk } from "../context";
 
 export function AdminScreen() {
   const desk = useDesk();
-  return <AdminView api={desk.api} role={desk.role} />;
+  return <AdminView api={desk.api} role={desk.role} protectedView={desk.protected} />;
 }

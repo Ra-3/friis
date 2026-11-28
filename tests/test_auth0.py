@@ -219,6 +219,7 @@ def test_the_web_client_learns_where_to_log_in_before_anyone_has(client):
     assert found.json() == {
         "mode": "auth0",
         "auth0": {"domain": DOMAIN, "client_id": CLIENT_ID, "audience": AUDIENCE},
+        "approval": "dashboard",  # the owner gives a role at Auth0, unless ADR-016 is on
     }
     off = client.post(f"{V1}/auth/token", json={"email": "a@example.com", "password": "x" * 12})
     assert off.status_code == 501 and "Auth0" in off.json()["detail"]
@@ -240,6 +241,7 @@ def test_the_role_comes_from_the_token_and_the_service_says_who_it_sees(client):
         "user_id": "auth0|6650a1b2c3",
         "email": None,
         "manages": None,
+        "protected": False,  # a role given at Auth0 is no visitor's (ADR-016)
     }
     # A portfolio manager's token names the manager they are (Task 44).
     pm = bearer(**{ROLE_CLAIM: "portfolio_manager", MANAGER_CLAIM: "Rahul Kapoor"})

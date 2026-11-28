@@ -103,7 +103,7 @@ A request passes five things before any agent runs.
 | --- | --- | --- | --- |
 | Supervisor (A1) | Completes the plan, runs the stages, drafts the evidence, writes the summary | none | Only for the summary |
 | Planner (A2) | Labels the question and proposes the specialists | none | Yes, once, on every question |
-| Documents (A3) | Finds the clauses | `hybrid_search`, `rewrite_query` | Only to rewrite a weak search, once |
+| Documents (A3) | Finds the clauses | `hybrid_search`, `rewrite_query` | Only to rewrite a search graded `incorrect`, once |
 | Data (A4) | Runs allow-listed SQL templates | `sql_query`, `benchmark_returns` | Only as a fallback to choose a template |
 | Risk (A5) | Tiers, limits, approval route | `risk_tier`, `limit_check`, `approval_route` | No: code |
 | Compliance (A6) | Regulatory duties and flags | `hybrid_search`, `web_search` | No (web search is off by default) |
@@ -132,9 +132,9 @@ A request passes five things before any agent runs.
 
 ![RAG pipeline](diagrams/rag-pipeline.png)
 
-**Ingestion** (`python -m friis.retrieval ingest`, or from the Admin screen): seven policy PDFs are read with pdfplumber. A sign drawn in a font of signs is read as the sign it draws: before that fix "≤ 4%" was stored as "£ 4%" (F56). The text becomes one chunk for each clause and each table row, 374 in all, each with its citation. The text and a keyword index go to PostgreSQL; an embedding of each chunk (1536 dimensions) goes to the Astra DB collection `friis_chunks`.
+**Ingestion** (`python -m friis.retrieval ingest`, or from the Admin screen): seven policy PDFs are read with pdfplumber. A sign drawn in a font of signs is read as the sign it draws: before that fix "≤ 4%" was stored as "£ 4%" (F56). The text becomes one chunk for each section, clause and table row, 374 in all, each with its citation. The text and a keyword index go to PostgreSQL; an embedding of each chunk (1536 dimensions) goes to the Astra DB collection `friis_chunks`.
 
-**Retrieval** (the document specialist's `hybrid_search`): the question is embedded once; a vector search in Astra DB and a keyword search in PostgreSQL each return 20; reciprocal rank fusion joins them; then the best clause of each section is kept. Code grades the result as `correct`, `ambiguous` or `incorrect`. If it is not correct, GPT-5 Mini rewrites the query once and the search runs again. Still not correct is missing data, and goes to a person (E9).
+**Retrieval** (the document specialist's `hybrid_search`): the question is embedded once; a vector search in Astra DB and a keyword search in PostgreSQL each return 20; reciprocal rank fusion joins them; then the best clause of each section is kept. Code grades the result as `correct`, `ambiguous` or `incorrect`. If it is `incorrect` and the question is about the documents alone, GPT-5 Mini rewrites the query once and the search runs again; `ambiguous` gets no rewrite. Still `incorrect` is missing data, and goes to a person (E9).
 
 | RAG pattern | In FRIIS | Code |
 | --- | --- | --- |
@@ -155,7 +155,7 @@ A request passes five things before any agent runs.
 
 **Where MCP is.** `python -m friis.mcp_server` serves six read-only tools (`risk_tier`, `limit_check`, `approval_route`, `calculator`, `benchmark_returns`, `web_search`) to other clients; `.mcp.json` names it `friis-tools`. The other servers in `.mcp.json` (Neon, Playwright, Yahoo Finance, Tavily, Langfuse, Astra DB, Auth0, Azure) are tools for whoever works on the code. No agent calls any of them, and a number in an answer always comes from FRIIS's own tools.
 
-**External tools** (ADR-008): Yahoo Finance for benchmark returns, a calculator, and web search (Tavily or Serper with a key, otherwise DuckDuckGo). Web search runs only with `FRIIS_EXTERNAL_TOOLS=1` and returns dated context, never policy.
+**External tools** (ADR-008): Yahoo Finance for benchmark returns, a calculator, and web search (Tavily or Serper with a key, otherwise DuckDuckGo). Web search runs only with `FRIIS_EXTERNAL_TOOLS=1` and returns dated context, never policy. **Two registered tools are not called by any step of a question:** `benchmark_returns` (Yahoo Finance, in the data specialist's list) and `calculator` (in the verifier's list). Both are written, tested and served over MCP. In a run, UC-06 compares a portfolio with the benchmark returns the database holds, and the verifier checks each number against its source without computing it again. If asked where Yahoo Finance comes in, say exactly that.
 
 **SQL is never written by the model.** `sql_query` runs allow-listed templates. A value the model fills into a template is held to the data's vocabulary; a value the data does not have drops the call, so the question is missing data and never "0 rows".
 
@@ -312,7 +312,7 @@ The data is generated with a fixed seed, and a test compares the committed SQL w
 | --- | --- |
 | Which pattern is this? | A hierarchical supervisor with two parallel stages (ADR-013), plus planning, tool use, reflection and human-in-the-loop |
 | Is it ReAct? | No. The model never picks its next action from an observation. It plans once from a closed list, and code runs the plan inside 20 steps |
-| What exactly does the model do? | Plans (the planner), rewrites one weak search (documents), chooses a template as a fallback (data), writes the summary (the supervisor), critiques it (the verifier). Nothing else |
+| What exactly does the model do? | Plans (the planner), rewrites one failed search (documents), chooses a template as a fallback (data), writes the summary (the supervisor), critiques it (the verifier). Nothing else |
 | How do you stop hallucination? | The answer is the evidence, rendered by code. The verifier refuses any number no source holds. The summary is checked and dropped if it fails |
 | Why two specialists at a time? | Documents and data do not depend on each other, nor do risk and compliance; running them together saves time. Each writes only its own state fields |
 | What if the model fails or times out? | One retry, then the step adds to `missing`; missing data is E9 and goes to a person. A draft rejected twice is never released |
@@ -323,9 +323,9 @@ The data is generated with a fixed seed, and a test compares the committed SQL w
 
 | Question | Answer |
 | --- | --- |
-| How is the corpus chunked? | One chunk for each clause and each table row, with its document and section: 374 chunks from seven PDFs |
+| How is the corpus chunked? | One chunk for each section, clause and table row, with its document and section: 374 chunks from seven PDFs (48 sections, 65 clauses, 261 table rows) |
 | Why hybrid search? | Policy text has exact terms ("Tier 4", "12%") that keyword search finds and paraphrases that vectors find; fusion takes both |
-| What is corrective RAG here? | Code grades the search; not correct means one rewrite by the model and a second search; still not correct means a person |
+| What is corrective RAG here? | Code grades the search `correct`, `ambiguous` or `incorrect`. `incorrect` on a question about the documents alone means one rewrite by the model and a second search; still `incorrect` means a person (E9) |
 | Why not a re-ranker or MMR? | Best-per-section replaced MMR after a comparison in the review log (F44): it removes near-copies without a second model call |
 | What are precision and recall measured against? | The sections each golden question is labelled with; measured by code |
 | Is it Graph RAG? | The policy limits and their conflicts are a rule graph read beside the clauses. It is not a knowledge graph of entities, and I say so |

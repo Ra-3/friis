@@ -46,6 +46,25 @@ def test_a_login_is_limited_too_and_a_refusal_is_a_problem_with_a_wait():
     assert '"status":429' in refusal and '"title":"Too Many Requests"' in refusal
 
 
+def test_the_page_behind_an_email_is_limited_and_the_actions_question_is_not():
+    """ADR-016. The two calls of the page a button opens get a login's limit. The
+    question Auth0's Action asks at login must not: every login arrives from Auth0's few
+    addresses, and a limit by address would let a flood of sign-ups shut a visitor out."""
+    [(pattern, zone)] = re.findall(
+        r"location ~ (\S+access-requests\S+) \{\s*limit_req zone=(\w+)", TEMPLATE
+    )
+    page = re.compile(pattern)
+    assert zone == "logins"
+    assert page.search("/api/v1/access-requests/read")
+    assert page.search("/api/v1/access-requests/decision")
+    assert not page.search("/api/v1/access-requests")
+    assert not limited_location().search("/api/v1/access-requests")
+    # It stands before the API's general location: nginx takes the first that matches.
+    assert TEMPLATE.index(pattern) < TEMPLATE.index(r"location ~ ^/(api/|health$")
+    # The three calls are the API's own: a path renamed there fails here.
+    assert {f"/api/v1/access-requests{tail}" for tail in ("", "/read", "/decision")} <= api_paths()
+
+
 def test_the_caller_is_the_last_address_a_private_peer_names():
     """Behind a load balancer every request comes from the balancer. Only a private
     peer's X-Forwarded-For is believed, and not recursively: a caller who writes their

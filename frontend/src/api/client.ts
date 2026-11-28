@@ -1,5 +1,7 @@
 import { readEvents } from "./sse";
 import type {
+  AccessChoice,
+  AccessRequestView,
   CallerInfo,
   Configuration,
   DataOverview,
@@ -30,6 +32,9 @@ import type {
 /** The one problem this page shows in its own way: an account with no FRIIS role yet
     (the API's `type` for it, RFC 9457). Every other problem is read by its words. */
 export const AWAITING_APPROVAL = "urn:friis:problem:awaiting-approval";
+/** A visitor's login tried to change something (the API's `type` for that refusal). The
+    page hides what a protected view may not do; this names the answer if it is tried. */
+export const PROTECTED_VIEW = "urn:friis:problem:protected-view";
 
 export class ApiProblem extends Error {
   constructor(
@@ -98,6 +103,11 @@ export interface Api {
   login(email: string, password: string): Promise<TokenResponse>;
   /** Send this token with every request from now on; null forgets it (sign out). */
   useToken(token: TokenSource): void;
+  /** The account a link from one of FRIIS's emails is about. The link's token is the
+      proof: no login is sent, and the token goes in the body, never in an address. */
+  readAccess(token: string): Promise<AccessRequestView>;
+  /** Approve or deny that one account. */
+  decideAccess(token: string, decision: AccessChoice): Promise<AccessRequestView>;
 }
 
 type Fetch = typeof fetch;
@@ -110,10 +120,12 @@ export function createApi(baseUrl: string, fetcher: Fetch = fetch): Api {
     path: string,
     init: RequestInit = {},
     role?: Role,
+    /** A call that is proven by what its body carries: no login is sent with it. */
+    outside = false,
   ): Promise<Response> {
     const headers = new Headers(init.headers);
     // Signed in: the token says who is asking, and the API ignores a role header.
-    const bearer = typeof token === "function" ? await token() : token;
+    const bearer = outside ? null : typeof token === "function" ? await token() : token;
     if (bearer) headers.set("Authorization", `Bearer ${bearer}`);
     else if (role) headers.set("X-FRIIS-Role", role);
     if (init.body) headers.set("Content-Type", "application/json");
@@ -225,7 +237,17 @@ export function createApi(baseUrl: string, fetcher: Fetch = fetch): Api {
     useToken(next) {
       token = next;
     },
+    readAccess: async (link) =>
+      (await send("/api/v1/access-requests/read", posted({ token: link }), undefined, true)).json(),
+    decideAccess: async (link, decision) =>
+      (
+        await send("/api/v1/access-requests/decision", posted({ token: link, decision }), undefined, true)
+      ).json(),
   };
+}
+
+function posted(body: object): RequestInit {
+  return { method: "POST", body: JSON.stringify(body) };
 }
 
 /** What the API says for an address it does not have (as opposed to a ticket or a

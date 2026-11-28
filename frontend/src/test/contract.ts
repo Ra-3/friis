@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type {
+  AccessRequestView,
   Configuration,
   DataOverview,
   EscalationTicket,
@@ -51,6 +52,13 @@ export const opsTrace = () =>
   example<RequestTrace>("/api/v1/ops/requests/{request_id}", "get", "policyQuestion");
 /** One warning in the log, with the request it belongs to. */
 export const opsLogs = () => example<LogLine[]>("/api/v1/ops/logs", "get", "oneWarning");
+
+/** An account that waits for the owner, as the page behind an email's button reads it. */
+export const waitingAccess = () =>
+  example<AccessRequestView>("/api/v1/access-requests/read", "post", "waiting");
+/** That account after the owner pressed Approve. */
+export const approvedAccess = () =>
+  example<AccessRequestView>("/api/v1/access-requests/decision", "post", "approved");
 
 /** How FRIIS is configured: three of its agents, prompts, tools and operations. */
 export const adminConfiguration = () =>

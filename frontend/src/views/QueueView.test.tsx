@@ -192,3 +192,25 @@ describe("QueueView", () => {
     expect(await screen.findByText("No tickets. Nothing is waiting for a decision.")).toBeInTheDocument();
   });
 });
+
+describe("QueueView, for a visitor in the protected view", () => {
+  it("shows the ticket and its packet, and offers no decision", async () => {
+    const ticket = pendingTicket();
+    const api = fakeApi([ticket]);
+    const user = userEvent.setup();
+    const { container } = render(<QueueView api={api} role="cio" protectedView />);
+    const question = (ticket.context as { question: string }).question;
+    await user.click(await screen.findByRole("button", { name: new RegExp(question.slice(0, 30)) }));
+
+    const packet = within(screen.getByRole("article", { name: `Ticket ${ticket.ticket_id}` }));
+    expect(packet.getByRole("heading", { name: "Why it was sent to a person" })).toBeInTheDocument();
+    // No way to the decision box, at the ticket's end or at the corner.
+    expect(screen.queryByRole("button", { name: "Give your decision" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Decide this ticket" })).not.toBeInTheDocument();
+    expect(packet.getByRole("note")).toHaveTextContent("Protected view");
+    expect(packet.getByRole("note")).toHaveTextContent("a reviewer with a full role");
+    // Nothing stands at the corner, so the screen keeps its whole width.
+    expect(container.querySelector(".view--deciding")).toBeNull();
+    expect(api.decide).not.toHaveBeenCalled();
+  });
+});

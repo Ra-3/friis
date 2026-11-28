@@ -13,7 +13,7 @@ import { isRole, REVIEWERS } from "../roles";
 import { remember, useRemembered } from "../storage";
 import { Motion } from "../ui/motion";
 import { ToastProvider } from "../ui/Toasts";
-import { DeskContext, type DeskValue } from "./context";
+import { DeskContext, type DeskValue, OutsideContext } from "./context";
 import { Shell } from "./Shell";
 
 const ROLE_KEY = "friis.role";
@@ -27,7 +27,9 @@ type Stage =
   | { is: "password" } // FRIIS's own login
   // `waiting`: logged in at Auth0 with an account that has no FRIIS role yet. It names
   // the account, so its owner can tell an administrator which one to approve.
-  | { is: "auth0"; auth0: Auth0; problem: string | null; waiting?: string }
+  // `byEmail`: the owner approves from an email FRIIS sends (ADR-016), so the page tells
+  // the person who waits that, and not to go and find an administrator.
+  | { is: "auth0"; auth0: Auth0; problem: string | null; waiting?: string; byEmail?: boolean }
   | { is: "in"; session: Session };
 
 /** FRIIS's own login lasts for this tab only (sessionStorage), never on disk. */
@@ -93,19 +95,45 @@ export function Desk({
     };
   }, [api]);
   const linked = useMemo<Linked | null>(() => (api ? { api, apiUrl } : found), [api, apiUrl, found]);
+  // One address is outside the login: the page behind a button of FRIIS's email. Its
+  // proof is the signed link it carries, so nobody is asked to log in and nothing of
+  // the desk is drawn around it.
+  const outside = OUTSIDE.has((usePathname() ?? "/").replace(/\/+$/, "") || "/");
 
   return (
     <Motion>
       <ToastProvider>
-        {linked ? (
+        {!linked ? (
+          <Opening />
+        ) : outside ? (
+          <Outside api={linked.api}>{children}</Outside>
+        ) : (
           <Door api={linked.api} apiUrl={linked.apiUrl} connect={connect}>
             {children}
           </Door>
-        ) : (
-          <Opening />
         )}
       </ToastProvider>
     </Motion>
+  );
+}
+
+/** The addresses drawn without a login (their folders in the static export). */
+const OUTSIDE: ReadonlySet<string> = new Set(["/access"]);
+
+/** A screen outside the login, in the door's own card. */
+function Outside({ api, children }: { api: Api; children: ReactNode }) {
+  const value = useMemo(() => ({ api }), [api]);
+  return (
+    <OutsideContext.Provider value={value}>
+      <div className="door">
+        <div className="door__card">
+          <span className="door__mark">
+            <Mark size={44} />
+          </span>
+          {children}
+        </div>
+      </div>
+    </OutsideContext.Provider>
   );
 }
 
@@ -199,7 +227,8 @@ function Door({
         // account is in that state until an administrator approves it with a role.
         const words = said(problem, "FRIIS did not accept this login.");
         if (problem instanceof ApiProblem && problem.type === AWAITING_APPROVAL) {
-          return { is: "auth0", auth0, problem: words, waiting: await auth0.name() };
+          const byEmail = config.approval === "email";
+          return { is: "auth0", auth0, problem: words, waiting: await auth0.name(), byEmail };
         }
         return { is: "auth0", auth0, problem: words };
       }
@@ -240,6 +269,7 @@ function Door({
       apiUrl,
       role,
       reviewer,
+      protected: session?.protected === true,
       session,
       chooseRole: (value) => remember(ROLE_KEY, value),
       waiting,
@@ -281,6 +311,7 @@ function Door({
             <Auth0SignIn
               problem={stage.problem}
               waiting={stage.waiting ?? null}
+              byEmail={stage.byEmail === true}
               onLogin={() => void stage.auth0.login()}
               onSignup={() => void stage.auth0.signup()}
               onLogout={() => stage.auth0.logout()}

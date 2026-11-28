@@ -28,6 +28,9 @@ schema = (
     # Login answers 501 in header mode (the default here) by design: login is off, and a
     # fuzzer counts every 5xx as a server error. tests/test_auth.py covers JWT mode.
     .exclude(operation_id="issueToken")
+    # Approval by email is off here too, and its three calls answer 501 by design.
+    # tests/test_access.py fuzzes them with it switched on.
+    .exclude(path_regex="/access-requests")
 )
 
 

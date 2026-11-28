@@ -27,6 +27,7 @@ from typing import Any
 
 import jwt
 
+from friis.access import PROTECTED_ROLE
 from friis.auth import Caller, InvalidToken, manager_name
 from friis.schemas import Role
 
@@ -55,6 +56,11 @@ class NoRole(Exception):
 
 
 FRIIS_ROLES = [role.value for role in Role]
+# A fifth name a token may carry (ADR-016): the role of a visitor, which Auth0's Action
+# writes when FRIIS has let the account in. It is read as the role beside it, in a
+# protected view. An image older than this line does not know the name and refuses the
+# login, so a way back to an older image never turns a visitor into a full CIO.
+PROTECTED_ROLES = {PROTECTED_ROLE: Role.CIO}
 NAMES_QUOTED = 4  # of the role names a token carries, how many a refusal repeats
 NAME_SHOWN = 40  # and how much of each
 
@@ -122,10 +128,12 @@ class Auth0Verifier:
         # Which portfolios a portfolio manager reads: the name the Action wrote from
         # the user's app_metadata (Task 44). Anything but a plain name is no name.
         manages = manager_name(claims.get(self.manager_claim))
-        return Caller(self._role(claims), str(claims["sub"]), manages=manages)
+        role, protected = self._role(claims)
+        return Caller(role, str(claims["sub"]), manages=manages, protected=protected)
 
-    def _role(self, claims: dict[str, Any]) -> Role:
+    def _role(self, claims: dict[str, Any]) -> tuple[Role, bool]:
         """Exactly one FRIIS role, or none at all: two would leave FRIIS to choose.
+        With it, whether the login is a protected view (a visitor's role, ADR-016).
 
         The claim is one name or a list of names; a list may hold other products' roles
         beside FRIIS's one. A refusal says what the token carried, because the four
@@ -147,7 +155,8 @@ class Auth0Verifier:
                 "assign exactly one.",
                 awaiting_approval=True,
             )
-        roles = sorted({name for name in names if isinstance(name, str) and name in FRIIS_ROLES})
+        known = (*FRIIS_ROLES, *PROTECTED_ROLES)
+        roles = sorted({name for name in names if isinstance(name, str) and name in known})
         if not roles:
             raise NoRole(
                 f"This login has no FRIIS role: its token names {_quoted(names)}, and FRIIS "
@@ -159,4 +168,6 @@ class Auth0Verifier:
                 f"This login has {len(roles)} FRIIS roles ({_listed(roles)}), and FRIIS "
                 "never picks one. Ask an administrator to leave exactly one."
             )
-        return Role(roles[0])
+        if roles[0] in PROTECTED_ROLES:
+            return PROTECTED_ROLES[roles[0]], True
+        return Role(roles[0]), False

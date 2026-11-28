@@ -2,6 +2,7 @@
 
 - Date: Nov 24, 2026
 - Status: Implemented at the owner's request; tested against a stand-in tenant. The owner's tenant passes `python -m friis.auth check-auth0` since Nov 26, and its first login reached the API and was refused for want of a role in the token. No login has got a user in yet (open item A9)
+- Changed on Nov 28 by [ADR-016](ADR-016-open-seats-approval-by-email-protected-view.md), when the owner switches approval by email on: three keys on the server (none of them a key to Auth0), one row kept for each account that asks to get in, and the owner's approval from an email. Off, which is the default, everything below stands as written
 - Related: ADR-005 (step 6, login), ADR-009 (one image for every host), ADR-014 (the web client is static files), review findings CR-06, F42, F48, F68 to F70
 
 ## Context

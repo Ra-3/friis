@@ -21,7 +21,16 @@ const STAGES: { key: string; name: string; does: string }[] = [
  * what an answer quotes. A preview runs the reading stages for real and writes nothing;
  * a run also stores the chunks and their vectors, after the reader confirms it.
  */
-export function IngestionPanel({ api, role }: { api: Api; role: Role }) {
+export function IngestionPanel({
+  api,
+  role,
+  protectedView = false,
+}: {
+  api: Api;
+  role: Role;
+  /** A visitor's login: the preview is offered, and the run is not. */
+  protectedView?: boolean;
+}) {
   const [report, setReport] = useState<IngestionReport | null>(null);
   const [busy, setBusy] = useState<"preview" | "run" | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -57,16 +66,23 @@ export function IngestionPanel({ api, role }: { api: Api; role: Role }) {
               {busy === "preview" ? <span className="spinner" aria-hidden="true" /> : <Icon name="search" size={16} />}
               {busy === "preview" ? "Reading…" : "Preview the pipeline"}
             </button>
-            <button
-              type="button"
-              className="button button--plain"
-              disabled={busy !== null}
-              onClick={() => setConfirming(true)}
-            >
-              Run it
-            </button>
+            {!protectedView && (
+              <button
+                type="button"
+                className="button button--plain"
+                disabled={busy !== null}
+                onClick={() => setConfirming(true)}
+              >
+                Run it
+              </button>
+            )}
           </div>
         </header>
+        {protectedView && (
+          <p className="quiet" role="note">
+            Protected view: you can preview the pipeline. Running it is for a reviewer with a full role.
+          </p>
+        )}
 
         {confirming && (
           <div className="ingestion__confirm" role="alertdialog" aria-label="Confirm the run">

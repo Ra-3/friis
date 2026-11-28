@@ -50,7 +50,9 @@ function stepText(step: { step: string } & Record<string, unknown>): string {
 
 interface Props {
   ticket: EscalationTicket;
-  onDecide: (decision: DecisionRequest) => Promise<void>;
+  /** Records the decision; null for a visitor in the protected view, who reads the
+      ticket and is offered no decision (the API would refuse one too). */
+  onDecide: ((decision: DecisionRequest) => Promise<void>) | null;
 }
 
 /** Everything a reviewer needs to decide one ticket, then the decision itself. */
@@ -77,6 +79,7 @@ export function TicketDetail({ ticket, onDecide }: Props) {
 
   async function decide(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (onDecide === null) return; // a protected view has no decision box to send from
     const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
     const outcome = submitter?.value === "approved" ? "approved" : "rejected";
     setSaving(true);
@@ -203,7 +206,11 @@ export function TicketDetail({ ticket, onDecide }: Props) {
         </section>
       )}
 
-      {ticket.status === "pending" ? (
+      {ticket.status === "pending" && onDecide === null ? (
+        <p className="ticket__next quiet" role="note">
+          Protected view: you can read this ticket. Deciding it is for a reviewer with a full role.
+        </p>
+      ) : ticket.status === "pending" ? (
         <>
           {/* Where the ticket ends, the way to the decision: the box itself is closed, at the corner. */}
           <p className="ticket__next">

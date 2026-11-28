@@ -46,6 +46,13 @@ closed. Nodes also return the progress events (services/events.py) the service
 streams; spans open and close inside a node, never across a stream's `yield`.
 """
 
+# pyright: reportTypedDictNotRequiredAccess=false
+# The line above is for the editor's type checker (Pylance). `GraphState` is filled in
+# step by step, so every key is optional in its type. A step reads `state["key"]` only
+# for a key that `initial_state` or an earlier step always writes, and the graph's edges
+# fix that order; a key that may be absent is read with `.get`. The checker cannot see
+# the order and reported each such read. mypy, which `make lint` runs, has no such rule.
+
 import asyncio
 import json
 import logging
@@ -116,7 +123,7 @@ from friis.policy import load_policy
 from friis.prompts import load_prompts
 from friis.retrieval.embeddings import embedder_from_environment
 from friis.retrieval.query import load_glossary, understand_query
-from friis.retrieval.ranking import grade_retrieval
+from friis.retrieval.ranking import RetrievalGrade, grade_retrieval
 from friis.retrieval.search import HybridRetriever, Retrieved, attach_rows, build_index
 from friis.retrieval.vector_store import (
     InMemoryVectorStore,
@@ -266,7 +273,7 @@ class GraphState(TypedDict, total=False):
     stated_level: RiskLevel | None  # the tier a question names ("a Tier 5 asset")
     conflicts: list[dict[str, Any]]
     evidence: list[Retrieved]
-    grade: str
+    grade: RetrievalGrade
     rows: dict[str, list[dict[str, Any]]]
     provenance: list[DataProvenance]
     findings: Findings
@@ -473,7 +480,7 @@ async def web_context(query: str) -> list[dict[str, Any]]:  # pragma: no cover -
     return [{"title": r.title, "url": r.url, "label": r.label} for r in found.results]
 
 
-def _grade(evidence: list[Retrieved]) -> str:
+def _grade(evidence: list[Retrieved]) -> RetrievalGrade:
     """Corrective-RAG grade, stand-in: a chunk both searches found counts as strong.
 
     Until a reranker exists (text-embedding-3-small, then a cross-encoder), agreement
@@ -745,7 +752,7 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
             reworded = override_paraphrase(question)
             model_route: Route | None = None
             proposed: list[str] | None = None
-            intent: str | None = None
+            intent: str = ""  # no label yet; the model's reply writes "" for none too
             # The route is settled when a routing rule names one and the keyword
             # classifier names the same one. A settled route stands whatever the model
             # says: live runs gave the same question different labels (review log F35).

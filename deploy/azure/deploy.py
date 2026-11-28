@@ -5,6 +5,7 @@
     uv run python deploy/azure/deploy.py            # build in Azure, deploy, print the address
     uv run python deploy/azure/deploy.py --build local   # build with Docker here, and push
     uv run python deploy/azure/deploy.py --image-only --build local   # new code, same settings
+    uv run python deploy/azure/deploy.py --approval   # approval by email, onto the app that exists
     uv run python deploy/azure/deploy.py --delete   # remove everything it made
 
 What it makes, all in one resource group so that one command removes it:
@@ -53,6 +54,26 @@ SECRETS = {
     "langfuse-secret": "LANGFUSE_SECRET_KEY",
     "jwt-secret": "FRIIS_JWT_SECRET",
 }
+# Approval by email (ADR-016, FRIIS_ACCESS_APPROVAL=email): three more keys, none of them
+# a key to Auth0, and the settings that go with them. They are sent only when it is on.
+ACCESS_SECRETS = {
+    "access-action-key": "FRIIS_ACCESS_ACTION_KEY",
+    "access-link-key": "FRIIS_ACCESS_LINK_KEY",
+    "mail-key": "FRIIS_MAIL_API_KEY",
+}
+ACCESS_PLAIN = (
+    "FRIIS_ACCESS_APPROVAL",
+    "FRIIS_OPEN_SEATS",
+    "FRIIS_PUBLIC_URL",
+    "FRIIS_OWNER_EMAIL",
+    "FRIIS_MAIL_FROM",
+)
+ACCESS_REQUIRED = (
+    *ACCESS_SECRETS.values(),
+    "FRIIS_PUBLIC_URL",
+    "FRIIS_OWNER_EMAIL",
+)
+SECRETS |= ACCESS_SECRETS
 # Settings that are not secrets, passed as they are when `.env` has them.
 PLAIN = (
     "AZURE_OPENAI_ENDPOINT",
@@ -68,6 +89,7 @@ PLAIN = (
     "FRIIS_AUTH0_MANAGER_CLAIM",
     "FRIIS_TRACE_CONTENT",
     "FRIIS_ASKS_PER_MINUTE",  # how many questions one address may ask (deploy/single/start.sh)
+    *ACCESS_PLAIN,
 )
 # What the app cannot start without, by login mode.
 REQUIRED = {
@@ -137,7 +159,52 @@ def settings(env: Mapping[str, str | None], auth: str) -> tuple[dict[str, str], 
     plain |= {name: value for name in PLAIN if (value := env.get(name))}
     if auth != "auth0":
         plain = {k: v for k, v in plain.items() if not k.startswith("FRIIS_AUTH0_")}
+    if env.get("FRIIS_ACCESS_APPROVAL") == "email":
+        if auth != "auth0":
+            raise NotReady("approval by email needs Auth0 login: it is Auth0's Action that asks")
+        access_settings(env)  # refuses here, before anything is created, when one is missing
+    else:
+        # Off: its keys may be in the file, and none of them is sent.
+        secrets = {name: value for name, value in secrets.items() if name not in ACCESS_SECRETS}
+        plain = {name: value for name, value in plain.items() if name not in ACCESS_PLAIN}
     return secrets, plain
+
+
+def access_settings(env: Mapping[str, str | None]) -> tuple[dict[str, str], dict[str, str]]:
+    """Approval by email alone: its three secrets and its settings, from `.env`."""
+    if env.get("FRIIS_ACCESS_APPROVAL") != "email":
+        raise NotReady(".env does not say FRIIS_ACCESS_APPROVAL=email: there is nothing to put on")
+    missing = [name for name in ACCESS_REQUIRED if not env.get(name)]
+    if missing:
+        raise NotReady(f"approval by email needs {', '.join(missing)} in .env")
+    secrets = {name: env[setting] or "" for name, setting in ACCESS_SECRETS.items()}
+    plain = {name: value for name in ACCESS_PLAIN if (value := env.get(name))}
+    return secrets, plain
+
+
+def approval_commands(
+    names: Names, secrets: Mapping[str, str], plain: Mapping[str, str]
+) -> list[list[str]]:
+    """Approval by email, onto an app that is already there (`--approval`): its three
+    secrets, then the settings that point at them. Nothing else of the app is written:
+    not its login mode, not its database, not its image. The update makes a new
+    revision of the same image, which is how a setting reaches a running app."""
+    by_setting = {ACCESS_SECRETS[name]: f"secretref:{name}" for name in secrets}
+    return [
+        [
+            *("az", "containerapp", "secret", "set", "--name", names.app),
+            *("--resource-group", names.group),
+            "--secrets",
+            *(f"{name}={value}" for name, value in secrets.items()),
+        ],
+        [
+            *("az", "containerapp", "update", "--name", names.app),
+            *("--resource-group", names.group),
+            "--set-env-vars",
+            *(f"{name}={value}" for name, value in (dict(plain) | by_setting).items()),
+            *("--query", "properties.latestRevisionName", "--output", "tsv"),
+        ],
+    ]
 
 
 def build_commands(names: Names, tag: str, local: bool = False) -> list[list[str]]:
@@ -275,25 +342,39 @@ def main(argv: list[str] | None = None) -> int:
         help="build and push a new image and point the app that exists at it;"
         " its settings and secrets stay as they are",
     )
+    parser.add_argument(
+        "--approval",
+        action="store_true",
+        help="put approval by email (its three keys and its settings) on the app that exists;"
+        " its login mode, its database and its image stay as they are",
+    )
     parser.add_argument("--plan", action="store_true", help="print the commands and stop")
     parser.add_argument("--delete", action="store_true", help="remove the resource group")
     parser.add_argument("--group", default=Names.group, help="the resource group to make")
     parser.add_argument("--location", default=Names.location, help="the Azure region")
     args = parser.parse_args(argv)
+    if args.approval and args.image_only:
+        parser.error("one at a time: --image-only for the new code, then --approval")
 
     from dotenv import dotenv_values  # noqa: PLC0415 - only this script needs it
 
     secrets: dict[str, str] = {}
     plain: dict[str, str] = {}
     if not args.image_only:  # a new image alone reads no key and writes no setting
+        env = merged(dotenv_values(ROOT / ".env"), os.environ)
         try:
-            secrets, plain = settings(merged(dotenv_values(ROOT / ".env"), os.environ), args.auth)
+            # Approval by email alone reads its own values and no other key.
+            secrets, plain = access_settings(env) if args.approval else settings(env, args.auth)
         except NotReady as problem:
             print(f"Not ready: {problem}", file=sys.stderr)
             return 2
     names = Names(group=args.group, location=args.location)
     tag = _tag()
     if args.plan:
+        if args.approval:
+            for command in approval_commands(names, secrets, plain):
+                print(shown(command, secrets))
+            return 0
         if args.image_only:
             for command in image_commands(names, tag, args.build == "local"):
                 print(shown(command, {}))
@@ -326,6 +407,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.build == "local" and shutil.which("docker") is None:
         print("--build local needs Docker on this machine, and it is not here", file=sys.stderr)
         return 2
+    if args.approval:
+        keep, update = approval_commands(names, secrets, plain)
+        _run(keep, secrets)
+        revision = _run(update, secrets, capture=True)
+        print(
+            f"\nApproval by email is on the app as revision {revision}; its login mode, its"
+            " database and its image are as they were.\n"
+            f"  To switch it off: az containerapp update --name {names.app} --resource-group"
+            f" {names.group} --set-env-vars FRIIS_ACCESS_APPROVAL=dashboard"
+        )
+        return 0
     if args.image_only:
         commands = image_commands(names, tag, args.build == "local")
         for command in commands[:-1]:

@@ -22,6 +22,13 @@ FRIIS is at a public address since Nov 27 (tracker Task 56, open item A7), check
 - **An agent's call is tried three times at most.**
 - The dashboard times the checked answer, the figure SLO 4 measures (F101).
 
+**Built on Nov 28, not deployed and not switched on** (ADR-016; review log F121 to F123):
+
+- **Open seats and approval by email**, behind `FRIIS_ACCESS_APPROVAL=email`: the first five Google logins get in by themselves, and for every later account the owner gets an email with Approve and Deny. Three operations (`askAccess`, `readAccessRequest`, `decideAccessRequest`), migration 0008, and a page outside the login, `/access/`.
+- **The protected view:** whoever gets in this way is a Chief Investment Officer who reads and asks, and may not decide a ticket or run the ingestion (`cio_protected` in the token, `CallerInfo.protected`).
+- **Auth0's post-login Action is a file** with its own tests, `deploy/auth0/post-login.js` (`make action`).
+- `deploy/azure/deploy.py --approval` puts the new keys and settings on the app that exists and touches nothing else.
+
 ## 0.9: Prototype 3, the product (Nov 27, 2026; Sprint 9)
 
 Commit: the one tagged `v0.9`, which follows `d53806b`. A reviewer can use FRIIS in a browser, log in, read what the service is doing and what it runs on.

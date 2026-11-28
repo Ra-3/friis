@@ -25,12 +25,15 @@ export interface Issued {
 export function Auth0SignIn({
   problem,
   waiting = null,
+  byEmail = false,
   onLogin,
   onSignup,
   onLogout,
 }: {
   problem: string | null;
   waiting?: string | null;
+  /** The owner approves from an email FRIIS sends them (ADR-016). */
+  byEmail?: boolean;
   onLogin: () => void;
   onSignup: () => void;
   onLogout: () => void;
@@ -39,11 +42,20 @@ export function Auth0SignIn({
     return (
       <section className="sign-in" aria-label="Waiting for approval">
         <h1>Your account is waiting for approval</h1>
-        <p role="status">
-          You are signed in at Auth0 as <strong>{waiting}</strong>, and this account has no FRIIS
-          role yet. An administrator approves it by giving it one. Tell them which account it is,
-          then check again.
-        </p>
+        {byEmail ? (
+          <p role="status">
+            You are signed in at Auth0 as <strong>{waiting}</strong>, and this account is not let
+            in yet. The owner has been sent an email and approves or refuses there; once they have,
+            check again. If you signed up with an email and a password, confirm your address from
+            Auth0&apos;s message first: the owner is told after that.
+          </p>
+        ) : (
+          <p role="status">
+            You are signed in at Auth0 as <strong>{waiting}</strong>, and this account has no FRIIS
+            role yet. An administrator approves it by giving it one. Tell them which account it is,
+            then check again.
+          </p>
+        )}
         <div className="sign-in__actions">
           <button type="button" className="button" onClick={onLogin}>
             Check again

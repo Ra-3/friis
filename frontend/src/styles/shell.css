@@ -266,6 +266,11 @@
   color: var(--ink-2);
 }
 
+/* A visitor's login (ADR-016): said under the role, in the rail's own quiet badge. */
+.who__protected {
+  margin-top: 4px;
+}
+
 .who__out {
   display: inline-flex;
   grid-column: 1 / -1;
@@ -733,4 +738,23 @@
   .desk__main {
     padding-top: 24px;
   }
+}
+
+/* ---- The page behind a button of FRIIS's email (ADR-016): who asked to get in -------- */
+
+.access__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.access__facts dt {
+  color: var(--ink-2);
+}
+
+.access__facts dd {
+  margin: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }

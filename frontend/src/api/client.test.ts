@@ -290,3 +290,27 @@ describe("the operations dashboard's calls", () => {
     ).rejects.toThrow();
   });
 });
+
+describe("the page behind a button of FRIIS's email", () => {
+  it("posts the link's token in the body, with no login and no role, and reads the request", async () => {
+    const fetcher = vi.fn(async () => json({ state: "asked", choices: ["approve", "deny"] }));
+    const api = createApi("http://friis.test", fetcher);
+    api.useToken("a-login-token"); // even a page that holds a login sends none here
+    await api.readAccess("tok.sig");
+    await api.decideAccess("tok.sig", "deny");
+    const [[readUrl, read], [decideUrl, decide]] = fetcher.mock.calls as unknown as [
+      [string, RequestInit],
+      [string, RequestInit],
+    ];
+    expect(readUrl).toBe("http://friis.test/api/v1/access-requests/read"); // the token is in no address
+    expect(decideUrl).toBe("http://friis.test/api/v1/access-requests/decision");
+    expect(JSON.parse(read.body as string)).toEqual({ token: "tok.sig" });
+    expect(JSON.parse(decide.body as string)).toEqual({ token: "tok.sig", decision: "deny" });
+    for (const init of [read, decide]) {
+      const headers = new Headers(init.headers);
+      expect(headers.has("Authorization")).toBe(false);
+      expect(headers.has("X-FRIIS-Role")).toBe(false);
+      expect(init.method).toBe("POST");
+    }
+  });
+});

@@ -70,20 +70,7 @@ Set this up once per tenant, in the Auth0 dashboard:
    - **Allowed Web Origins:** the same addresses without the final slash. Without it a reload loses the login.
    - Its **Client ID** is `FRIIS_AUTH0_CLIENT_ID`; the **Domain** is `FRIIS_AUTH0_DOMAIN`.
 3. **User Management → Roles.** Create four roles named exactly `portfolio_manager`, `risk_manager`, `compliance_officer` and `cio`, and give each user exactly one. A login with no FRIIS role, or with two, is refused (403): FRIIS never picks a role.
-4. **Actions → Library → Create Action** on the **Login / Post Login** trigger, then add it to the Login flow. It copies the user's role into the access token, and for a portfolio manager the name of the manager they are:
-
-   ```js
-   exports.onExecutePostLogin = async (event, api) => {
-     api.accessToken.setCustomClaim(
-       "https://friis.example/role",
-       event.authorization?.roles ?? [],
-     );
-     const manager = event.user.app_metadata?.portfolio_manager;
-     if (manager) {
-       api.accessToken.setCustomClaim("https://friis.example/portfolio_manager", manager);
-     }
-   };
-   ```
+4. **Actions → Library → Create Action** on the **Login / Post Login** trigger, then add it to the Login flow. Its code is the file [deploy/auth0/post-login.js](auth0/post-login.js): paste it whole. It copies the user's role into the access token, and for a portfolio manager the name of the manager they are. For a login with no role it can also ask FRIIS whether the account is let in ("Open seats and approval by email", below); without that section's two secrets it does only the first two. `make action` runs its tests against stand-ins for Auth0 and for FRIIS.
 
    The claims' names are `FRIIS_AUTH0_ROLE_CLAIM` and `FRIIS_AUTH0_MANAGER_CLAIM`; Auth0 requires namespaced names like these.
 
@@ -114,6 +101,58 @@ Nobody is created in FRIIS. A new person creates their own account on Auth0's pa
 4. **They choose "Check again".** Auth0 issues a new token, now with the role, and they are in.
 
 To refuse someone, give no role, or block or delete the user in the dashboard. To take access away later, remove the role: their next token has none.
+
+### Open seats and approval by email
+
+Switched on, the first Google logins are let in by themselves and you decide about every later account from an email ([ADR-016](../docs/adr/ADR-016-open-seats-approval-by-email-protected-view.md)). It is off unless `FRIIS_ACCESS_APPROVAL=email` is set, and off FRIIS behaves as the section above says.
+
+**What happens.**
+
+1. Somebody logs in at Auth0 with an account that has no role. The Action asks FRIIS about it (`POST /api/v1/access-requests`, with a key the two share).
+2. **One of the first five Google logins takes a seat** and is in at once, on that same login. You get a short email that says who took which seat, with one button, **Remove this visitor**.
+3. **From the sixth, and for anybody who did not log in with Google,** the person sees "Your account is waiting for approval", and you get an email with **Approve** and **Deny**.
+4. A button opens a page of FRIIS, `/access/`, that shows the account and asks once more. Nothing happens until you press a button there: mail programs open the links of a message by themselves to scan them.
+5. After Approve the person chooses "Check again" and is in.
+
+**What they get.** Everybody who gets in this way has one role, `cio_protected`: a Chief Investment Officer in a protected view. They see every screen a CIO sees and may ask questions and preview a plan or the ingestion. They may not decide a ticket and may not run the ingestion. No request, email or link can name another role. A full role is still given in the Auth0 dashboard, by you; do not give `cio_protected` and a full role to one account, because FRIIS refuses a login with two.
+
+**Set it up, once.**
+
+1. **A mail service.** Make an account at [Resend](https://resend.com) under the address the emails should go to, and an API key with sending access. Without a domain of your own Resend delivers only to that account's address, which is what this needs.
+2. **Two keys of your own**, each made with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. They must differ.
+3. **In `.env`:**
+
+   ```bash
+   FRIIS_ACCESS_APPROVAL=email
+   FRIIS_OPEN_SEATS=5                      # 0: nobody gets in without you
+   FRIIS_PUBLIC_URL=https://<the live address>
+   FRIIS_OWNER_EMAIL=<where the emails go>
+   FRIIS_ACCESS_ACTION_KEY=<the first key>     # also kept at Auth0, step 4
+   FRIIS_ACCESS_LINK_KEY=<the second key>      # signs the links; kept nowhere else
+   FRIIS_MAIL_API_KEY=<the mail service's key>
+   ```
+
+   The service refuses to start with this half done, and says which name is missing. It also needs `FRIIS_AUTH_MODE=auth0` and `FRIIS_TICKET_STORE=postgres`.
+4. **At Auth0, the Action.** Paste [deploy/auth0/post-login.js](auth0/post-login.js) over the Action's code. Under its **Secrets** add `FRIIS_URL` (the live address) and `FRIIS_ACTION_KEY` (the first key). **Deploy.** Auth0 keeps the version before, for a way back.
+5. **On the app that is live:** deploy the new code first (`--image-only`), then `uv run python deploy/azure/deploy.py --approval`. It writes the three secrets and the settings of step 3 and nothing else: the login mode, the database and the image stay as they are. `--plan --approval` prints the two commands with every key hidden.
+
+**Recommended at Auth0 before a demo.**
+
+- **Your own Google OAuth client.** A new tenant's "Continue with Google" runs on Auth0's shared development keys (the button returns to `login.us.auth0.com`). With those, Google's screen names Auth0 and not FRIIS, and a reload of FRIIS logs a Google user out, because the unseen check a page makes on reload does not work with them. In the Google Cloud console make an OAuth client (type Web application) whose authorised redirect URI is `https://<tenant domain>/login/callback`, then enter its client ID and secret under **Authentication → Social → Google**. That secret stays at Auth0.
+- **New accounts with Google only:** **Authentication → Database → Username-Password-Authentication → Disable Sign Ups**. Your own account keeps its password.
+- **Bot Detection for sign-ups**, under **Security → Attack Protection**, if the plan offers it.
+
+**Afterwards.**
+
+| To | Do |
+| --- | --- |
+| Remove a visitor | The **Remove** or **Deny** button of their email, for seven days after it. It takes the role away at their next login; a login they hold lasts until it expires, two hours at most |
+| Shut somebody out of Auth0 altogether | **User Management → Users → the user → Block** |
+| Give more seats | Raise `FRIIS_OPEN_SEATS`. A seat is never given back: five are given in all, so removing somebody opens none |
+| See who asked | The table `access_requests`: one row for each account, with its state and its seat |
+| Switch it off | `az containerapp update --name friis --resource-group friis-demo --set-env-vars FRIIS_ACCESS_APPROVAL=dashboard`. The Action then gets a 501 and behaves as it did before |
+
+**What cannot be checked from this repository:** a real login with Google through Auth0, and a real email. Do one of each after step 5: log in with a second Google account, and look for the email.
 
 **When the site moves** (to Docker, then to a public address), nothing in FRIIS is rebuilt and no setting names the site's address: the page asks Auth0 to return to wherever it is served from. Add the new address to the three lists in step 2 and to `FRIIS_CORS_ORIGINS` on the API, and run the check with `--web`.
 

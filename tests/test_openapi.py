@@ -70,13 +70,19 @@ def test_role_is_one_security_scheme_not_a_header_on_each_route():
     assert spec["components"]["securitySchemes"]["CallerRole"]["name"] == "X-FRIIS-Role"
     for name, op in operations():
         assert "x-friis-role" not in [p["name"].lower() for p in op.get("parameters", [])], name
-    secured = {name for name, op in operations() if op.get("security")}
+    # One operation is proven another way, by the key FRIIS shares with Auth0's Action
+    # (ADR-016): no role and no login is behind it, so it is no part of this rule.
+    by_key = [{"ActionKey": []}]
+    assert {name for name, op in operations() if op.get("security") == by_key} == {
+        f"POST {V1}/access-requests"
+    }
+    by_role = [(name, op) for name, op in operations() if op.get("security") not in (None, by_key)]
+    secured = {name for name, _ in by_role}
     # JWT mode: the Login token. Header mode: the role header, or nothing ({}), when the
     # least-privileged role applies (development only, CR-06).
     assert all(
         op["security"] == [{"Login": []}, {"CallerRole": []}, {}] and "401" in op["responses"]
-        for _, op in operations()
-        if op.get("security")
+        for _, op in by_role
     )
     assert secured == {
         f"GET {V1}/auth/me",

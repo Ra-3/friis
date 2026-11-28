@@ -513,6 +513,13 @@ check("the command palette finds a screen, goes there and closes", true);
 check("the status page shows the readiness checks", /Document search/.test(await js(`document.querySelector(".checks").textContent`)));
 const status = await gaps(".view > :not(header)");
 check("the status page's blocks stand the same gap apart", even(status, 2), JSON.stringify(status));
+// The page behind a button of one of FRIIS's emails (ADR-016) is the one address drawn
+// outside the desk, with no login. It is opened here with no link, so it asks the API
+// nothing: with a link it would be answered 501 here, where approval by email is off.
+await send("Page.navigate", { url: site + "/access/" });
+await until(`document.readyState === "complete" && /opens from an email/.test(document.querySelector("h1")?.textContent ?? "")`, "the page behind an email's button");
+check("the page behind an email's button is drawn outside the desk, and without a link asks nothing", await js(`!document.querySelector(".desk") && !document.querySelector(".rail") && !!document.querySelector(".door__card")`));
+await shot("ui-18-access-no-link");
 await load("/queue/");
 await until(`document.querySelectorAll(".queue__item").length > 0`, "the queue, loaded by its address");
 check("a screen opens from its own address, with the reader's role kept", (await js(`document.querySelector(".rail a[aria-current=page]").textContent`)).startsWith("Sign-off queue"));

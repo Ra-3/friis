@@ -31,6 +31,7 @@ _ids = itertools.count(1)
 
 DOCS = [
     (["docs/PROJECT.md"], "FRIIS_Project_Documentation.pdf"),
+    (["docs/project-explained.md"], "FRIIS_Project_Explained.pdf"),
     (["docs/requirements.md"], "FRIIS_Requirements.pdf"),
     (["docs/architecture.md"], "FRIIS_Architecture.pdf"),
     (["docs/rag-pipeline.md"], "FRIIS_RAG_Pipeline.pdf"),

@@ -6,7 +6,7 @@ import { type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useS
 
 import { LIST_LIMIT } from "../api/client";
 import { Icon, type IconName, Mark } from "../components/Icon";
-import { isRole, ROLES } from "../roles";
+import { isRole, PROTECTED_VIEW_SAYS, ROLES } from "../roles";
 import { screenOf, SCREENS } from "../screens";
 import { THEME_CHOICES, type ThemeChoice, useTheme } from "../theme";
 import { m, SPRING } from "../ui/motion";
@@ -143,6 +143,13 @@ export function Shell({ children }: { children: ReactNode }) {
               <p className="who__role">
                 {ROLES.find((option) => option.value === session.role)?.label ?? session.role}
               </p>
+              {session.protected && (
+                <p className="who__protected">
+                  <span className="badge badge--quiet" title={PROTECTED_VIEW_SAYS}>
+                    Protected view
+                  </span>
+                </p>
+              )}
               <button type="button" className="who__out" onClick={session.signOut}>
                 <Icon name="logout" size={15} />
                 Sign out

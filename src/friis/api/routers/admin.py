@@ -30,7 +30,14 @@ from friis.admin_view import (
 )
 from friis.agents.budgets import load_budgets
 from friis.api import examples
-from friis.api.deps import AppSettings, ReviewerRole, get_caller, get_role, require_reviewer
+from friis.api.deps import (
+    AppSettings,
+    ReviewerRole,
+    get_caller,
+    get_role,
+    require_actor,
+    require_reviewer,
+)
 from friis.api.errors import PROBLEM_RESPONSE
 from friis.llm.endpoint import endpoint_from_environment
 from friis.prompts import load_prompts
@@ -52,6 +59,8 @@ def access_of(route: APIRoute) -> Access:
     step with what the service enforces: the reviewer check, the caller's role, or
     neither. (tests/test_access_matrix.py holds the same table, declared by hand.)"""
     calls = set(_calls(route.dependant))
+    if require_actor in calls:
+        return "acting_reviewers"
     if require_reviewer in calls:
         return "reviewers"
     return "every_role" if calls & {get_role, get_caller} else "anyone"
