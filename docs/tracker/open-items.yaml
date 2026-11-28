@@ -337,6 +337,14 @@ items:
     how: "Decided by the owner on Nov 28: the first five Google logins get in by themselves; from the sixth the account logs in with Google and waits, and the owner gets an email with Approve and Deny; whoever gets in this way is a Chief Investment Officer in a protected view. Built that day behind FRIIS_ACCESS_APPROVAL=email, off by default (ADR-016). FRIIS holds no key to Auth0: the Action asks FRIIS. Checked in the one-container image (eval/reports/sprint9-2026-11-27/predeploy-one-container-open-seats-2026-11-28.log)"
     task: "43, 44"
 
+  - id: D26
+    kind: Decision
+    status: Decided
+    item: "F124: figures on an answer. Whether an answer's numbers are also drawn, with which library, and who supplies the numbers"
+    unblocks: "A reader seeing a limit, a score or a return at a glance, where the answer gave it in a sentence"
+    how: "Decided by the owner on Nov 28: 'add recharts for the answers ... use some form of pictography to showcase information'. Built that day (ADR-017): code builds each figure beside the finding it illustrates, from the rows the question read, with no model call and no query; bars and lines are drawn by Recharts, fetched only when an answer has a chart; two pictographs are FRIIS's own. Claude's readings, said to the owner before building and not objected to: the figures are on each answer, and the Operations charts stay as they are. Not deployed"
+    task: "-"
+
   - id: A16
     kind: Action
     status: Open

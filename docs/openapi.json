@@ -1643,6 +1643,7 @@
                         }
                       ],
                       "data_provenance": [],
+                      "figures": [],
                       "escalation": {
                         "required": true,
                         "triggers": [
@@ -1692,6 +1693,52 @@
                           }
                         }
                       ],
+                      "figures": [
+                        {
+                          "kind": "bars",
+                          "title": "Global Growth Fund: sector weights against the strictest limit",
+                          "unit": "%",
+                          "rows": [
+                            {
+                              "label": "Technology",
+                              "value": 15.7,
+                              "against": 25.0,
+                              "marked": false
+                            }
+                          ],
+                          "against": "strictest limit",
+                          "marked": "over its limit",
+                          "sources": [
+                            "limit_check",
+                            "FRIIS-DOC-001 §3"
+                          ]
+                        },
+                        {
+                          "kind": "bars",
+                          "title": "Global Growth Fund: holdings against the strictest limit",
+                          "unit": "%",
+                          "rows": [
+                            {
+                              "label": "Apple Inc",
+                              "value": 8.5,
+                              "against": 5.0,
+                              "marked": true
+                            },
+                            {
+                              "label": "Microsoft Corp",
+                              "value": 7.2,
+                              "against": 5.0,
+                              "marked": true
+                            }
+                          ],
+                          "against": "strictest limit",
+                          "marked": "over its limit",
+                          "sources": [
+                            "limit_check",
+                            "FRIIS-DOC-001 §2"
+                          ]
+                        }
+                      ],
                       "escalation": {
                         "required": true,
                         "triggers": [
@@ -1721,6 +1768,7 @@
                         }
                       ],
                       "data_provenance": [],
+                      "figures": [],
                       "escalation": {
                         "required": false,
                         "triggers": []
@@ -7519,6 +7567,94 @@
         "title": "Auth0Config",
         "description": "What a web client needs to send a user to Auth0. None of it is secret."
       },
+      "BarsFigure": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "bars",
+            "title": "Kind",
+            "default": "bars"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit",
+            "description": "\"%\", \"score\", \"USD\", or \"\" for a plain number"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/FigureRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "against": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Against",
+            "description": "What a row's second value is"
+          },
+          "marked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marked",
+            "description": "What a marked row means, in words"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FigureLine"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note",
+            "description": "What was left out, when rows were cut"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "unit",
+          "rows",
+          "sources"
+        ],
+        "title": "BarsFigure",
+        "description": "Named rows, one value each: the marked rows first, then the largest."
+      },
       "CallerInfo": {
         "properties": {
           "role": {
@@ -8259,6 +8395,80 @@
         "title": "Failed",
         "description": "Sent by a streaming adapter, never by the service, when a run breaks."
       },
+      "FigureLine": {
+        "properties": {
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "FigureLine",
+        "description": "One value that every row of a bar chart is held against."
+      },
+      "FigureRow": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "against": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Against"
+          },
+          "marked": {
+            "type": "boolean",
+            "title": "Marked",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "FigureRow"
+      },
+      "FigureSeries": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "values": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Values"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "values"
+        ],
+        "title": "FigureSeries"
+      },
       "FollowUp": {
         "properties": {
           "ask": {
@@ -8613,6 +8823,82 @@
         ],
         "title": "IngestionStage"
       },
+      "LadderFigure": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "ladder",
+            "title": "Kind",
+            "default": "ladder"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/LadderStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "At",
+            "description": "The marked step, counted from 0"
+          },
+          "says": {
+            "type": "string",
+            "title": "Says",
+            "description": "What the mark means",
+            "examples": [
+              "required for this decision"
+            ]
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "steps",
+          "at",
+          "says",
+          "sources"
+        ],
+        "title": "LadderFigure",
+        "description": "A pictograph: ordered steps, with one of them marked."
+      },
+      "LadderStep": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "title": "LadderStep"
+      },
       "Latency": {
         "properties": {
           "questions": {
@@ -8759,6 +9045,72 @@
           "sources_disagree"
         ],
         "title": "LimitResult"
+      },
+      "LinesFigure": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "lines",
+            "title": "Kind",
+            "default": "lines"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "dates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dates",
+            "description": "ISO dates, in order",
+            "examples": [
+              [
+                "2025-01-01"
+              ]
+            ]
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/FigureSeries"
+            },
+            "type": "array",
+            "title": "Series"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "unit",
+          "dates",
+          "series",
+          "sources"
+        ],
+        "title": "LinesFigure",
+        "description": "One or two series over the same dates: the subject, then what it is held against."
       },
       "LogLine": {
         "properties": {
@@ -9563,6 +9915,37 @@
             "type": "array",
             "title": "Data Provenance"
           },
+          "figures": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/BarsFigure"
+                },
+                {
+                  "$ref": "#/components/schemas/LinesFigure"
+                },
+                {
+                  "$ref": "#/components/schemas/ShareFigure"
+                },
+                {
+                  "$ref": "#/components/schemas/LadderFigure"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "bars": "#/components/schemas/BarsFigure",
+                  "ladder": "#/components/schemas/LadderFigure",
+                  "lines": "#/components/schemas/LinesFigure",
+                  "share": "#/components/schemas/ShareFigure"
+                }
+              }
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Figures",
+            "description": "The answer's numbers as figures, built by code from the rows the question read and the values the tools returned: never by the model. Empty for an answer from the documents alone, a refusal, and an answer that was withheld."
+          },
           "escalation": {
             "$ref": "#/components/schemas/Escalation"
           },
@@ -10342,6 +10725,64 @@
           "external_tools"
         ],
         "title": "ServiceFacts"
+      },
+      "ShareFigure": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "share",
+            "title": "Kind",
+            "default": "share"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Count"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Total"
+          },
+          "noun": {
+            "type": "string",
+            "title": "Noun",
+            "description": "What is counted, in the plural",
+            "examples": [
+              "portfolios"
+            ]
+          },
+          "says": {
+            "type": "string",
+            "title": "Says",
+            "description": "What the counted ones do",
+            "examples": [
+              "trail their benchmark"
+            ]
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "count",
+          "total",
+          "noun",
+          "says",
+          "sources"
+        ],
+        "title": "ShareFigure",
+        "description": "A pictograph: so many of so many."
       },
       "SloSnapshot": {
         "properties": {

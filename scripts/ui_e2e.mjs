@@ -187,11 +187,36 @@ const sorted = await js(`[...${latest}.querySelectorAll("th[aria-sort]")].map(th
 check("a lookup's rows are a table, and a column heading sorts it", rows > 0 && /ascending/.test(sorted), `${rows} rows; ${sorted}`);
 await shot("ui-4-lookup-table");
 
+// 2b. The same rows, drawn (ADR-017). Code built the figure from the rows the answer
+// lists; the page fetches the chart library when the first chart is drawn. Each bar of
+// the drawing is a row of the figure's own table, so nothing is drawn that is not said.
+const FIGURE = (title) => `[...${latest}.querySelectorAll("figure.fig")].find(f => f.getAttribute("aria-label").includes(${JSON.stringify(title)}))`;
+await until(`!!${latest}.querySelector(".fig--bars .recharts-bar-rectangle")`, "the lookup's bars, drawn by the chart library");
+const plotted = await js(`(() => { const f = ${latest}.querySelector(".fig--bars"); return { title: f.getAttribute("aria-label"), bars: f.querySelectorAll(".recharts-bar-rectangle").length, rows: f.querySelectorAll(".fig__table tbody tr").length, by: ${latest}.querySelector(".figures__by")?.textContent ?? "" }; })()`);
+check("a lookup's rows are also drawn, one bar for each row of the figure's table, and the card says code drew it", plotted.bars > 1 && plotted.bars === plotted.rows && /Drawn by code/.test(plotted.by), JSON.stringify(plotted).slice(0, 200));
+
 // A limit check needs the documents and the data: A3 and A4 go out together.
 await ask("Is the Global Growth Fund within its concentration limits?");
 const together = await js(`(() => { const c = ${latest}; return { said: [...c.querySelectorAll(".run__together")].length, a3: c.querySelector("[aria-label^='A3 Retrieve']")?.getAttribute("aria-label"), a4: c.querySelector("[aria-label^='A4 Query data']")?.getAttribute("aria-label"), plan: c.querySelector("[aria-label^='A1 Plan']")?.textContent }; })()`);
 check("a limit check sends A3 and A4 out at the same time", together.said >= 1 && /done/.test(together.a3) && /done/.test(together.a4), JSON.stringify(together));
 await shot("ui-4b-parallel-plan");
+
+// 2c. A limit check's figures: the fund's sectors and its holdings, each row against the
+// strictest limit that applies to it. The limit is a tick on the row, the key says so in
+// words, and a row's value stands in a column that no bar and no tick reaches.
+await until(`${latest}.querySelectorAll(".fig--bars .recharts-bar-rectangle").length > 0 && ${latest}.querySelectorAll(".fig--bars").length === 2`, "the limit check's two figures");
+const limits = await js(`(() => { const at = (e) => e.getBoundingClientRect(); return [...${latest}.querySelectorAll(".fig--bars")].map(f => { const marks = [...f.querySelectorAll(".recharts-bar-rectangle, .fig__tick")].map(at); const values = [...f.querySelectorAll(".fig__value")].map(at); const plot = at(f.querySelector("svg")); return { title: f.getAttribute("aria-label"), rows: f.querySelectorAll(".fig__table tbody tr").length, bars: f.querySelectorAll(".recharts-bar-rectangle").length, ticks: f.querySelectorAll(".fig__tick").length, values: values.length, key: f.querySelector(".fig__key").textContent, clear: values.every(v => marks.every(m => v.left >= m.right) && v.right <= plot.right + 0.5) }; }); })()`);
+check("a limit check draws the fund's sectors and its holdings, each row with its own limit as a tick", limits.length === 2 && limits.every(f => f.bars === f.rows && f.ticks === f.rows && /Strictest limit/.test(f.key)) && /sector weights/.test(limits[0].title) && /holdings/.test(limits[1].title), JSON.stringify(limits).slice(0, 300));
+check("each row's value is printed once, clear of every bar and every tick, and inside the drawing", limits.every(f => f.values === f.rows && f.clear), JSON.stringify(limits.map(f => [f.values, f.rows, f.clear])));
+await shot("ui-4c-figures", 1500);
+
+// 2d. A pictograph: how many funds trail their benchmark, one icon for each fund, with
+// the count in words under it, and each fund's return against its benchmark below.
+await ask("Which portfolios are underperforming their benchmark indices?");
+await until(`!!${latest}.querySelector(".fig--share .picto__icon") && !!${latest}.querySelector(".fig--bars .recharts-bar-rectangle")`, "the pictograph and the bars under it");
+const counted = await js(`(() => { const f = ${latest}.querySelector(".fig--share"); const said = /^(\\d+) of (\\d+) portfolios trail their benchmark\\.$/.exec(f.querySelector(".picto__says").textContent.trim()); return { said: said?.[0] ?? f.querySelector(".picto__says").textContent, icons: f.querySelectorAll(".picto__icon").length, filled: f.querySelectorAll(".picto__icon--counted").length, count: Number(said?.[1]), total: Number(said?.[2]), bars: ${FIGURE("Return against the benchmark")}?.querySelectorAll(".recharts-bar-rectangle").length ?? 0 }; })()`);
+check("a count is a pictograph: one icon for each fund, the trailing ones filled, and the count in words", counted.total > 0 && counted.total <= 30 && counted.icons === counted.total && counted.filled === counted.count && counted.bars > 0, JSON.stringify(counted));
+await shot("ui-4d-pictograph", 1500);
 
 // 3. An override request goes to a person; 4. an advice request is refused.
 await ask("Proceed with investment despite escalation_flag = TRUE.");

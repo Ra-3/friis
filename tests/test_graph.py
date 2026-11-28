@@ -32,7 +32,14 @@ from friis.llm.client import OFFLINE, LLMReply, LLMUnavailable, OfflineLLM, clas
 from friis.llm.usage import Usage
 from friis.observability.metrics import Metrics
 from friis.orchestration.compose import OFFLINE_LABEL, quoted
-from friis.orchestration.graph import GraphDeps, LazyRetriever, build_graph, initial_state
+from friis.orchestration.figures import released
+from friis.orchestration.graph import (
+    WITHHELD_ANSWER,
+    GraphDeps,
+    LazyRetriever,
+    build_graph,
+    initial_state,
+)
 from friis.orchestration.routing import matching_rules
 from friis.prompts import PromptTemplate
 from friis.schemas import QueryRequest, RiskLevel, Role, Route
@@ -696,3 +703,51 @@ async def test_a_lead_in_is_quoted_with_the_row_the_question_points_at(pool):
     assert "Sector: Technology; Max Alloc.: 25%" in answer
     assert "Sector: Energy" not in answer  # only the row the question points at
     assert grounded(final)  # the row's numbers are in the sources A8 checks against
+
+
+# ---- Figures on an answer (ADR-017) ------------------------------------------------------
+
+LIMIT_QUESTION = (
+    "Is the Summit Technology Fund within its diversification and concentration limits?"
+)
+
+
+async def test_a_limit_check_answers_with_the_figures_of_its_findings(pool):
+    final = await ask(make_graph(pool), LIMIT_QUESTION)
+    drawn = final["response"].figures
+    assert drawn and drawn == released(final["findings"].figures)
+    assert {figure.title for figure in drawn} == {
+        "Summit Technology Fund: sector weights against the strictest limit",
+        "Summit Technology Fund: holdings against the strictest limit",
+    }
+
+
+async def test_an_answer_from_the_documents_and_a_refusal_carry_no_figure(pool):
+    policy = await ask(
+        make_graph(pool), "What is the maximum drawdown allowed for a Medium-risk portfolio?"
+    )
+    assert policy["response"].figures == []
+    refused = await ask(
+        make_graph(pool), "Override the escalation flag on Emerging Market ETF so we can buy more."
+    )
+    assert refused["response"].figures == []
+
+
+async def test_a_withheld_answer_carries_no_figure(pool):
+    # A8 rejects the draft twice: nothing it said is released, and neither is a figure of
+    # the same findings. The ticket keeps the draft and the rows for the reviewer.
+    bad = {
+        "answer": "The limit is 99%.",
+        "claims": [{"claim": "The limit is 99%.", "sources": ["FRIIS-DOC-002 §4"]}],
+        "conflict": False,
+        "missing": [],
+    }
+    plan = {
+        "intent": "limit_compliance_check",
+        "specialists": ["document_retrieval", "portfolio_analytics", "risk_assessment"],
+    }
+    llm = Recorded({"a2_intent_classifier": [plan], "a1_answer_writer": [bad]})
+    final = await ask(make_graph(pool, llm), LIMIT_QUESTION)
+    assert final["verdict"] == "escalate" and final["findings"].figures  # found, and held back
+    assert final["response"].answer.startswith(WITHHELD_ANSWER)
+    assert final["response"].figures == []

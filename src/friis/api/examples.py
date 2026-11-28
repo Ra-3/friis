@@ -57,6 +57,7 @@ FAIL_CLOSED_RESPONSE: Example = {
         {"doc": "FRIIS-DOC-007", "section": "2", "page": None},
     ],
     "data_provenance": [],
+    "figures": [],  # nothing was read, so nothing is drawn
     "escalation": {
         "required": True,
         "triggers": ["E8", "E9"],
@@ -68,6 +69,34 @@ FAIL_CLOSED_RESPONSE: Example = {
     "reasoning": None,  # the default effort: set when the asker raised it
 }
 
+# The figures of that answer: the numbers its sentences state, drawn by code (ADR-017).
+CITED_ANSWER_FIGURES: list[Example] = [
+    {
+        "kind": "bars",
+        "title": "Global Growth Fund: sector weights against the strictest limit",
+        "unit": "%",
+        "rows": [{"label": "Technology", "value": 15.7, "against": 25.0, "marked": False}],
+        "against": "strictest limit",
+        "marked": "over its limit",
+        "line": None,
+        "note": None,
+        "sources": ["limit_check", "FRIIS-DOC-001 §3"],
+    },
+    {
+        "kind": "bars",
+        "title": "Global Growth Fund: holdings against the strictest limit",
+        "unit": "%",
+        "rows": [
+            {"label": "Apple Inc", "value": 8.5, "against": 5.0, "marked": True},
+            {"label": "Microsoft Corp", "value": 7.2, "against": 5.0, "marked": True},
+        ],
+        "against": "strictest limit",
+        "marked": "over its limit",
+        "line": None,
+        "note": None,
+        "sources": ["limit_check", "FRIIS-DOC-001 §2"],
+    },
+]
 CITED_ANSWER_TARGET: Example = {
     "answer": (
         "Not fully. Apple Inc (8.5%) and Microsoft Corp (7.2%) are above the 5% single-issuer "
@@ -96,6 +125,7 @@ CITED_ANSWER_TARGET: Example = {
             "params": {"portfolio_category": "High"},
         },
     ],
+    "figures": CITED_ANSWER_FIGURES,
     "escalation": {
         "required": True,
         "triggers": ["E8"],
@@ -128,6 +158,7 @@ SUMMARISED_ANSWER: Example = {
         {"doc": "FRIIS-DOC-005", "section": "4", "page": 4},
     ],
     "data_provenance": [],
+    "figures": [],  # an answer from the documents alone has no number that code computed
     "escalation": {"required": False, "triggers": [], "assigned_to": None, "ticket_id": None},
     "summary": {
         "sentences": [

@@ -139,6 +139,7 @@ A raised effort gets more output tokens (1,024 more at `low`, 4,096 at `medium`,
 | `confidence` | 0.0–1.0 | Below 0.70 fires E9 |
 | `citations` | `{doc, section, page}[]` | Policy sources |
 | `data_provenance` | `{tool, table, params}[]` | Data sources |
+| `figures` | `bars` · `lines` · `share` · `ladder`, at most 4 | The answer's numbers, drawn: built by code from the rows the question read and the values the tools returned, never by the model ([ADR-017](adr/ADR-017-figures-on-an-answer.md)). Told apart by `kind`. Empty for an answer from the documents alone, a refusal, and an answer that was withheld |
 | `escalation` | `{required, triggers, assigned_to, ticket_id}` | `ticket_id` links to the ticket |
 | `scope` | string or null | Set when the rows behind the answer were limited to the portfolios the caller manages; it names them ([ADR-015](adr/ADR-015-a-portfolio-managers-own-portfolios.md)). Null when nothing was limited |
 | `reasoning` | `{orchestrator, specialists}` or null | Set only when the asker raised the reasoning effort; null for a run at the default |

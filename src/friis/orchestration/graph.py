@@ -106,6 +106,7 @@ from friis.orchestration.compose import (
     quoted,
 )
 from friis.orchestration.entities import Entities, extract
+from friis.orchestration.figures import released
 from friis.orchestration.plan import (
     SPECIALISTS,
     STEP_AGENT,
@@ -1706,6 +1707,7 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
             names += [s for _, cited in REFUSAL for s in cited]
         citations = [c for n in dict.fromkeys(names) if (c := _citation(n, pages)) is not None]
         answer, provenance = written.answer, state.get("provenance", [])
+        drawn = released(findings.figures)  # the same findings, drawn by code (ADR-017)
         if (
             written.writer not in (OFFLINE, LISTING, EVIDENCE)
             and written.claims
@@ -1716,6 +1718,7 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
             # A8 rejected the draft for good: nothing it said is released. The ticket
             # keeps the draft, its sources and the rows for the reviewer.
             answer, citations, provenance = WITHHELD_ANSWER, [], []
+            drawn = []  # a figure goes out with the answer it belongs to, never without it
         if hits:
             answer += f"\nPassed to {hits[0].goes_to} ({', '.join(h.id for h in hits)})."
         level, _ = _risk_level(state)
@@ -1726,6 +1729,7 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
             confidence=state["confidence"],
             citations=citations,
             data_provenance=provenance,
+            figures=drawn,
             scope=_scope(state),
             escalation=Escalation(
                 required=bool(hits),

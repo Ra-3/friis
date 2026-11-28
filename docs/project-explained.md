@@ -229,6 +229,7 @@ Paths in this section are under `src/friis/`. Every module with code in it is li
 | `orchestration/routing.py` | Routing rules. `matching_rules` and `decide_route` give the smallest plan a question may have; `override_paraphrase` recognises a reworded override request |
 | `orchestration/entities.py` | `extract`: what a question names (portfolios, assets, a sector, a tier, an amount, a month), by rules |
 | `orchestration/analytics.py` | The specialists' code. `lookup_plan` and `plan` choose SQL templates; `assess` computes tiers, limits and approvers from the rows (A5); `compliance` reads the flags on them (A6) |
+| `orchestration/figures.py` | The figures of an answer (ADR-017): its numbers, drawn by code. `bars`, `lines`, `share` and `ladder` build the four kinds; a builder for each finding (`limits_of`, `scores`, `returns_by_month`, `score_history`) is called from `analytics.py`, beside the sentence it illustrates; `lookup` draws a lookup's rows; `released` keeps the first four |
 | `orchestration/compose.py` | `compose_offline` renders the answer from the evidence in a fixed order; `compose_with_model` exists for experiments |
 | `orchestration/summary.py` | The summary's own checks: `summary_problems`, and `instructs`, which refuses a sentence that tells the reader what to do |
 | `orchestration/preview.py` | `build_preview`: the plan in words, for the plan-before-a-run screen |

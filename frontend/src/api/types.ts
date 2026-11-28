@@ -15,6 +15,13 @@ export type FollowUp = Schemas["FollowUp"];
 /** One of the four specialists, by the name the plan gives it. */
 export type SpecialistName = PlannedSpecialist["specialist"];
 export type Summary = Schemas["Summary"];
+/** An answer's numbers, drawn by code (ADR-017): one of four kinds, told apart by `kind`. */
+export type Figure = NonNullable<QueryResponse["figures"]>[number];
+export type BarsFigure = Schemas["BarsFigure"];
+export type LinesFigure = Schemas["LinesFigure"];
+export type ShareFigure = Schemas["ShareFigure"];
+export type LadderFigure = Schemas["LadderFigure"];
+export type FigureRow = Schemas["FigureRow"];
 export type Specialist = Schemas["Planned"]["stages"][number][number];
 export type EscalationTicket = Schemas["EscalationTicket"];
 export type TicketStatus = Schemas["TicketStatus"];

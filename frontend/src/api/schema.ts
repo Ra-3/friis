@@ -811,6 +811,44 @@ export interface components {
             audience: string;
         };
         /**
+         * BarsFigure
+         * @description Named rows, one value each: the marked rows first, then the largest.
+         */
+        BarsFigure: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "bars";
+            /** Title */
+            title: string;
+            /**
+             * Unit
+             * @description "%", "score", "USD", or "" for a plain number
+             */
+            unit: string;
+            /** Rows */
+            rows: components["schemas"]["FigureRow"][];
+            /**
+             * Against
+             * @description What a row's second value is
+             */
+            against?: string | null;
+            /**
+             * Marked
+             * @description What a marked row means, in words
+             */
+            marked?: string | null;
+            line?: components["schemas"]["FigureLine"] | null;
+            /**
+             * Note
+             * @description What was left out, when rows were cut
+             */
+            note?: string | null;
+            /** Sources */
+            sources: string[];
+        };
+        /**
          * CallerInfo
          * @description Who the service takes the caller to be, from the token (or, in header mode, the header).
          */
@@ -1134,6 +1172,37 @@ export interface components {
             request_id: string;
         };
         /**
+         * FigureLine
+         * @description One value that every row of a bar chart is held against.
+         */
+        FigureLine: {
+            /** Value */
+            value: number;
+            /** Label */
+            label: string;
+        };
+        /** FigureRow */
+        FigureRow: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: number;
+            /** Against */
+            against?: number | null;
+            /**
+             * Marked
+             * @default false
+             */
+            marked: boolean;
+        };
+        /** FigureSeries */
+        FigureSeries: {
+            /** Name */
+            name: string;
+            /** Values */
+            values: number[];
+        };
+        /**
          * FollowUp
          * @description Something the question leaves unsaid, where saying it changes what is read.
          */
@@ -1286,6 +1355,41 @@ export interface components {
             /** Done */
             done: boolean;
         };
+        /**
+         * LadderFigure
+         * @description A pictograph: ordered steps, with one of them marked.
+         */
+        LadderFigure: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "ladder";
+            /** Title */
+            title: string;
+            /** Steps */
+            steps: components["schemas"]["LadderStep"][];
+            /**
+             * At
+             * @description The marked step, counted from 0
+             */
+            at: number;
+            /**
+             * Says
+             * @description What the mark means
+             * @example required for this decision
+             */
+            says: string;
+            /** Sources */
+            sources: string[];
+        };
+        /** LadderStep */
+        LadderStep: {
+            /** Label */
+            label: string;
+            /** Detail */
+            detail?: string | null;
+        };
         /** Latency */
         Latency: {
             /** Questions */
@@ -1342,6 +1446,35 @@ export interface components {
             passed: boolean;
             /** Sources Disagree */
             sources_disagree: boolean;
+        };
+        /**
+         * LinesFigure
+         * @description One or two series over the same dates: the subject, then what it is held against.
+         */
+        LinesFigure: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "lines";
+            /** Title */
+            title: string;
+            /** Unit */
+            unit: string;
+            /**
+             * Dates
+             * @description ISO dates, in order
+             * @example [
+             *       "2025-01-01"
+             *     ]
+             */
+            dates: string[];
+            /** Series */
+            series: components["schemas"]["FigureSeries"][];
+            /** Note */
+            note?: string | null;
+            /** Sources */
+            sources: string[];
         };
         /** LogLine */
         LogLine: {
@@ -1671,6 +1804,11 @@ export interface components {
             citations?: components["schemas"]["Citation"][];
             /** Data Provenance */
             data_provenance?: components["schemas"]["DataProvenance"][];
+            /**
+             * Figures
+             * @description The answer's numbers as figures, built by code from the rows the question read and the values the tools returned: never by the model. Empty for an answer from the documents alone, a refusal, and an answer that was withheld.
+             */
+            figures?: (components["schemas"]["BarsFigure"] | components["schemas"]["LinesFigure"] | components["schemas"]["ShareFigure"] | components["schemas"]["LadderFigure"])[];
             escalation: components["schemas"]["Escalation"];
             /** @description Written only for an answer from the documents that is released as it stands: never for a lookup, a refusal or a question passed to a person. */
             summary?: components["schemas"]["Summary"] | null;
@@ -2021,6 +2159,37 @@ export interface components {
              * @description Whether web search and market data may be called
              */
             external_tools: boolean;
+        };
+        /**
+         * ShareFigure
+         * @description A pictograph: so many of so many.
+         */
+        ShareFigure: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "share";
+            /** Title */
+            title: string;
+            /** Count */
+            count: number;
+            /** Total */
+            total: number;
+            /**
+             * Noun
+             * @description What is counted, in the plural
+             * @example portfolios
+             */
+            noun: string;
+            /**
+             * Says
+             * @description What the counted ones do
+             * @example trail their benchmark
+             */
+            says: string;
+            /** Sources */
+            sources: string[];
         };
         /** SloSnapshot */
         SloSnapshot: {

@@ -34,6 +34,26 @@ describe("AnswerSheet", () => {
     expect(sources.getByText("portfolio_holdings")).toBeInTheDocument();
   });
 
+  it("draws an answer's figures above its evidence, and none for an answer that has none", async () => {
+    const { unmount } = render(
+      <AnswerSheet question={QUESTION} response={citedAnswer()} triggers={TRIGGERS} />,
+    );
+    const figures = within(screen.getByRole("region", { name: "Figures" }));
+    expect(figures.getAllByRole("figure")).toHaveLength(2);
+    const holdings = figures.getByRole("figure", {
+      name: "Global Growth Fund: holdings against the strictest limit",
+    });
+    expect(within(holdings).getAllByRole("row", { hidden: true })[1]).toHaveTextContent(
+      "Apple Inc8.5%5%Over its limit",
+    );
+    // The evidence keeps its own heading under them, so the two are never read as one.
+    expect(screen.getByRole("heading", { name: "Evidence" })).toBeInTheDocument();
+    unmount();
+
+    render(<AnswerSheet question={QUESTION} response={summarisedAnswer()} />);
+    expect(screen.queryByRole("region", { name: "Figures" })).not.toBeInTheDocument();
+  });
+
   it("says a person decides when FRIIS could not check its answer", async () => {
     render(<AnswerSheet question={QUESTION} response={failClosed()} triggers={TRIGGERS} />);
     expect(screen.getByText("With a person")).toBeInTheDocument();
@@ -164,7 +184,9 @@ describe("AnswerSheet, evidence set as it is read", () => {
       ].join("\n"),
     };
     render(<AnswerSheet question={QUESTION} response={response} />);
-    const names = () => screen.getAllByRole("row").slice(1).map((row) => (row as HTMLTableRowElement).cells[0]!.textContent);
+    // The rows of the evidence, by their caption: a figure's own table is another table.
+    const table = within(screen.getByRole("table", { name: "3 rows from asset_risk_logs." }));
+    const names = () => table.getAllByRole("row").slice(1).map((row) => (row as HTMLTableRowElement).cells[0]!.textContent);
     expect(names()).toEqual(["Nvidia", "Apple Inc", "Tesla"]); // as FRIIS returned them
     await userEvent.click(screen.getByRole("button", { name: /risk score/ }));
     expect(names()).toEqual(["Apple Inc", "Nvidia", "Tesla"]); // 9 < 78 < 100, not "100" < "78"

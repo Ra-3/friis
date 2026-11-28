@@ -7,6 +7,7 @@ import { readAnswer, type Block } from "../answer";
 import type { QueryEvent, QueryResponse, Summary, TriggerRule } from "../api/types";
 import { ROUTE_LABELS } from "../roles";
 import { useToast } from "../ui/Toasts";
+import { Figures } from "./Figures";
 import { Icon, type IconName } from "./Icon";
 import { Pipeline } from "./Pipeline";
 import { RunSlip } from "./RunSlip";
@@ -354,6 +355,7 @@ export function AnswerSheet({
   const { escalation } = response;
   const citations = response.citations ?? [];
   const provenance = response.data_provenance ?? [];
+  const figures = response.figures ?? [];
   const meaning = new Map(triggers.map((rule) => [rule.id, rule.when]));
   const numbers = sourceNumbers(response);
   const [tab, setTab] = useState<TabId>("answer");
@@ -462,7 +464,12 @@ export function AnswerSheet({
               numbers={numbers}
               pointing={pointing}
             />
-            {(response.summary || pending) && <h3 className="evidence__title">Evidence</h3>}
+            {/* The same findings, drawn by code: between the model's words and the quoted
+                evidence, and under a heading of their own (ADR-017). */}
+            <Figures figures={figures} />
+            {(response.summary || pending || figures.length > 0) && (
+              <h3 className="evidence__title">Evidence</h3>
+            )}
             {readAnswer(response.answer).map((block, index) => (
               <div key={index} className="evidence__block rise" style={{ "--i": Math.min(index, 8) } as CSSProperties}>
                 <BlockView block={block} numbers={numbers} pointing={pointing} />

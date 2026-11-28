@@ -134,6 +134,91 @@ class Summary(BaseModel):
     writer: str = Field(description="The model that wrote it", examples=["gpt-5-mini-2025-08-07"])
 
 
+# ---- Figures on an answer (ADR-017) ----------------------------------------------
+# A figure is a second reading of the evidence, built by code beside the finding it
+# illustrates (orchestration/figures.py). Four kinds, and no other.
+
+
+class FigureRow(BaseModel):
+    label: str
+    value: float
+    # What the value is held against: its strictest limit, or its benchmark.
+    against: float | None = None
+    # The row the finding is about: over its limit, trailing, flagged.
+    marked: bool = False
+
+
+class FigureLine(BaseModel):
+    """One value that every row of a bar chart is held against."""
+
+    value: float
+    label: str
+
+
+class BarsFigure(BaseModel):
+    """Named rows, one value each: the marked rows first, then the largest."""
+
+    kind: Literal["bars"] = "bars"
+    title: str
+    unit: str = Field(description='"%", "score", "USD", or "" for a plain number')
+    rows: list[FigureRow]
+    against: str | None = Field(default=None, description="What a row's second value is")
+    marked: str | None = Field(default=None, description="What a marked row means, in words")
+    line: FigureLine | None = None
+    note: str | None = Field(default=None, description="What was left out, when rows were cut")
+    sources: list[str]
+
+
+class FigureSeries(BaseModel):
+    name: str
+    values: list[float]
+
+
+class LinesFigure(BaseModel):
+    """One or two series over the same dates: the subject, then what it is held against."""
+
+    kind: Literal["lines"] = "lines"
+    title: str
+    unit: str
+    dates: list[str] = Field(description="ISO dates, in order", examples=[["2025-01-01"]])
+    series: list[FigureSeries]
+    note: str | None = None
+    sources: list[str]
+
+
+class ShareFigure(BaseModel):
+    """A pictograph: so many of so many."""
+
+    kind: Literal["share"] = "share"
+    title: str
+    count: int = Field(ge=0)
+    total: int = Field(ge=1)
+    noun: str = Field(description="What is counted, in the plural", examples=["portfolios"])
+    says: str = Field(description="What the counted ones do", examples=["trail their benchmark"])
+    sources: list[str]
+
+
+class LadderStep(BaseModel):
+    label: str
+    detail: str | None = None
+
+
+class LadderFigure(BaseModel):
+    """A pictograph: ordered steps, with one of them marked."""
+
+    kind: Literal["ladder"] = "ladder"
+    title: str
+    steps: list[LadderStep]
+    at: int = Field(ge=0, description="The marked step, counted from 0")
+    says: str = Field(description="What the mark means", examples=["required for this decision"])
+    sources: list[str]
+
+
+Figure = Annotated[
+    BarsFigure | LinesFigure | ShareFigure | LadderFigure, Field(discriminator="kind")
+]
+
+
 class QueryResponse(BaseModel):
     answer: str
     route: Route
@@ -141,6 +226,15 @@ class QueryResponse(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     citations: list[Citation] = Field(default_factory=list)
     data_provenance: list[DataProvenance] = Field(default_factory=list)
+    figures: list[Figure] = Field(
+        default_factory=list,
+        max_length=4,
+        description=(
+            "The answer's numbers as figures, built by code from the rows the question read"
+            " and the values the tools returned: never by the model. Empty for an answer"
+            " from the documents alone, a refusal, and an answer that was withheld."
+        ),
+    )
     escalation: Escalation
     summary: Summary | None = Field(
         default=None,

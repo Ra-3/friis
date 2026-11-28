@@ -29,6 +29,10 @@ FRIIS is at a public address since Nov 27 (tracker Task 56, open item A7), check
 - **Auth0's post-login Action is a file** with its own tests, `deploy/auth0/post-login.js` (`make action`).
 - `deploy/azure/deploy.py --approval` puts the new keys and settings on the app that exists and touches nothing else.
 
+**Built on Nov 28, not deployed** (ADR-017; review log F124):
+
+- **Figures on an answer** (`QueryResponse.figures`): the answer's numbers, drawn. Code builds each figure beside the finding it illustrates, from the rows the question read; no model call and no query is added. Bars and lines are drawn by Recharts, which the page fetches when an answer has a chart; two pictographs (so many of so many, and a marked step) are FRIIS's own.
+
 ## 0.9: Prototype 3, the product (Nov 27, 2026; Sprint 9)
 
 Commit: the one tagged `v0.9`, which follows `d53806b`. A reviewer can use FRIIS in a browser, log in, read what the service is doing and what it runs on.

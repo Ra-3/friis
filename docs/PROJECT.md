@@ -162,7 +162,7 @@ flowchart TB
 3. **`api/deps.py`** establishes the caller. With Auth0, `auth/auth0.py` checks the token's signature (RS256, Auth0's public keys), issuer, audience and expiry, and reads exactly one FRIIS role from it.
 4. **`api/routers/queries.py`** calls `QueryService.answer`. The service loads the thread's last five exchanges, sets the hard stop of 15 seconds and runs the graph. Any error, timeout or exceeded budget becomes a fixed answer and a ticket, never a guess.
 5. **The graph runs** (next diagram).
-6. **The response** is one `QueryResponse`: the answer, the route, the confidence, the citations, where each row came from, the escalation if any, the summary if one was kept, and the steps that ran.
+6. **The response** is one `QueryResponse`: the answer, the route, the confidence, the citations, where each row came from, the escalation if any, the summary if one was kept, the figures (the answer's numbers, drawn by code from the rows it read: ADR-017), and the steps that ran.
 7. **The service** stores the turn, the tracer ends the trace, and the scores (confidence, verified, escalated, summarised) are written.
 
 ```mermaid

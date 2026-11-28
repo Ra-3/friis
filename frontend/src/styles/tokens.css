@@ -57,6 +57,16 @@
   --flow-warn: light-dark(#fff3dc, #6b4d0c);
   --flow-bad: light-dark(#fdeceb, #742830);
 
+  /* A figure's marks on an answer (ADR-017): what code computed, what it is held
+     against, and the row a finding is about. Chosen with the charting validator for
+     each half: inside its lightness band, 3:1 against the surface, and far enough
+     apart for a reader with or without full colour vision. The second is grey on
+     purpose: it is the context, never the subject. The third stands only beside the
+     words that say why a row is marked. */
+  --figure-a: light-dark(#2548e8, #6684ff);
+  --figure-b: light-dark(#6d7690, #8b93a7);
+  --figure-mark: light-dark(#c2302a, #f26a60);
+
   /* Depth and light */
   --shadow: light-dark(rgb(16 24 48 / 0.1), rgb(0 0 0 / 0.55));
   --shadow-deep: light-dark(rgb(16 24 48 / 0.2), rgb(0 0 0 / 0.72));

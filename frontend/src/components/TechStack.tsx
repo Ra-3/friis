@@ -94,6 +94,14 @@ export const STACK: { layer: string; parts: Part[] }[] = [
         when: "in the page",
       },
       {
+        name: "Recharts",
+        packages: ["recharts"],
+        from: "npm",
+        does: "The bars and lines of an answer's figures, fetched when the first chart is drawn; code supplies every number, and the pictographs are FRIIS's own",
+        where: "frontend/src/charts/Plot.tsx",
+        when: "when an answer has a figure",
+      },
+      {
         name: "Fontsource",
         packages: [
           "@fontsource-variable/bricolage-grotesque",

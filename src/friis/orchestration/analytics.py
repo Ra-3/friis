@@ -20,9 +20,10 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+from friis.orchestration import figures
 from friis.orchestration.entities import INDICATORS, REGIONS, SECTORS, STATUSES, Entities
 from friis.policy import load_policy
-from friis.schemas import RiskLevel
+from friis.schemas import Figure, RiskLevel
 from friis.tools.approval_route import approval_route
 from friis.tools.limit_check import Holding, LimitResult, limit_check
 from friis.tools.performance import cumulative_return, max_drawdown, rapid_rises
@@ -96,6 +97,7 @@ class Findings:
     citations: list[str] = field(default_factory=list)  # the clauses the tools applied
     numbers: list[str] = field(default_factory=list)  # tool outputs, for A8's number check
     missing: list[str] = field(default_factory=list)  # what could not be established
+    figures: list[Figure] = field(default_factory=list)  # the numbers, drawn (ADR-017)
 
     def add(self, text: str, *sources: str) -> None:
         self.facts.append(Fact(text, list(sources)))
@@ -106,6 +108,11 @@ class Findings:
             clause = clause.split(" (")[0]  # "FRIIS-DOC-007 §2 (Tier 4)" -> the clause
             if clause not in self.citations:
                 self.citations.append(clause)
+
+    def draw(self, *found: Figure | None) -> None:
+        """The figures of a finding, beside it: a builder returns None when there is
+        nothing to draw."""
+        self.figures += [figure for figure in found if figure is not None]
 
     def record(self, value: Any) -> None:
         """A tool output the answer may quote: its numbers count as grounded."""
@@ -120,6 +127,7 @@ class Findings:
         self.cite(*other.citations)
         self.numbers += other.numbers
         self.missing += other.missing
+        self.figures += other.figures
 
 
 def _stricter(key: str, old: Any, new: Any) -> Any:
@@ -253,6 +261,7 @@ def _limit_findings(holdings: list[dict[str, Any]]) -> Findings:
     for row in holdings:
         by_portfolio[row["portfolio_id"]].append(row)
     breaching, disagree, largest = 0, False, None
+    checked: list[tuple[str, list[LimitResult]]] = []  # what the figures are drawn from
     for rows in by_portfolio.values():
         name, category = rows[0]["portfolio_name"], rows[0]["risk_category"]
         try:
@@ -273,6 +282,7 @@ def _limit_findings(holdings: list[dict[str, Any]]) -> Findings:
             continue
         f.record([r.model_dump() for r in results])
         failed = [r for r in results if not r.passed]
+        checked.append((name, results))
         breaching += bool(failed)
         disagree |= any(r.sources_disagree for r in results)
         top = max(rows, key=lambda r: float(r["allocation_percentage"]))
@@ -291,6 +301,21 @@ def _limit_findings(holdings: list[dict[str, Any]]) -> Findings:
             ),
         )
         f.record({"breaching": breaching, "portfolios": len(by_portfolio)})
+        f.draw(
+            figures.share(
+                "Portfolios that breach a limit",
+                breaching,
+                len(by_portfolio),
+                "portfolios",
+                "breach at least one limit",
+                ["limit_check"],
+            ),
+            figures.breaches(
+                [(name, r) for name, results in checked for r in results if not r.passed]
+            ),
+        )
+    elif checked:
+        f.draw(*figures.limits_of(*checked[0]))
     if disagree:
         f.add(
             "The documents set different limits for some of these holdings or sectors; the"
@@ -347,6 +372,7 @@ def _risk_findings(holdings: list[dict[str, Any]]) -> Findings:
         )
     f.escalation |= {"escalation_flag": flagged, "risk_score": top}
     f.record(seen)
+    f.draw(figures.scores(seen.values(), notify))
     return f
 
 
@@ -369,6 +395,7 @@ def _exposure_findings(holdings: list[dict[str, Any]], series: list[dict[str, An
             "sql_query: market_indicators",
         )
         f.record(series)
+        f.draw(figures.reading(series))
     f.merge(_risk_findings(holdings))
     f.merge(_limit_findings(holdings))
     return f
@@ -384,6 +411,7 @@ def _performance_findings(returns: list[dict[str, Any]], named: bool) -> Finding
     for row in returns:
         by_portfolio[row["portfolio_id"]].append(row)
     under, breached = [], False
+    compared: list[figures.Row] = []  # every fund's return beside its benchmark's
     for pid, rows in sorted(by_portfolio.items()):
         own = cumulative_return([float(r["portfolio_return"]) for r in rows])
         bench = cumulative_return([float(r["benchmark_return"]) for r in rows])
@@ -392,6 +420,9 @@ def _performance_findings(returns: list[dict[str, Any]], named: bool) -> Finding
         limit = limits[category]
         f.record({"portfolio_id": pid, "return": own, "benchmark": bench, "drawdown": drawdown})
         trails = own < bench
+        compared.append(figures.Row(rows[0]["portfolio_name"], own, bench, trails))
+        if named:
+            f.draw(figures.returns_by_month(rows[0]["portfolio_name"], rows))
         if trails:
             under.append({"portfolio_id": pid, "portfolio_name": rows[0]["portfolio_name"]})
         if named or trails:
@@ -415,6 +446,17 @@ def _performance_findings(returns: list[dict[str, Any]], named: bool) -> Finding
             ),
         )
         f.record({"under": len(under), "portfolios": len(by_portfolio)})
+        f.draw(
+            figures.share(
+                "Portfolios that trail their benchmark",
+                len(under),
+                len(by_portfolio),
+                "portfolios",
+                "trail their benchmark",
+                ["sql_query: portfolio_returns_monthly"],
+            ),
+            figures.returns_compared(compared),
+        )
     f.rows = under
     f.escalation |= {"drawdown_limit_breached": breached}
     return f
@@ -447,6 +489,7 @@ def _pattern_findings(series: list[dict[str, Any]], named: bool) -> Findings:
             "FRIIS-DOC-007 §4",
         )
         f.record(tier.model_dump())
+        f.draw(figures.score_history(asset, rows))
         # DOC-007 §4: two such rises set escalation_flag and need human review (E1).
         flagged |= bool(latest["escalation_flag"]) or pattern
         top = latest["risk_score"] if top is None else max(top, latest["risk_score"])
@@ -487,6 +530,13 @@ def _alignment_findings(question: str, e: Entities, latest: list[dict[str, Any]]
         route = approval_route(row["risk_score"], e.amount or 0)
         f.record(tier.model_dump())
         f.record(route.model_dump())
+        policy = load_policy()
+        f.draw(
+            figures.approval(row["asset_name"], route, policy["approval"]["levels"]),
+            figures.tier_of(
+                row["asset_name"], row["risk_score"], tier, policy["risk_tiers"]["tiers"]
+            ),
+        )
         flag = "; its escalation flag is set" if row["escalation_flag"] else ""
         f.add(
             f"{row['asset_name']}: latest score {row['risk_score']} on {row['assessment_date']},"
@@ -526,6 +576,7 @@ def assess(case: str, question: str, e: Entities, rows: Rows) -> Findings:
         f = Findings(rows=next(iter(rows.values()), None))
         f.record(f.rows or [])
         f.record({"rows": len(f.rows or [])})
+        f.draw(figures.lookup(next(iter(rows), None), f.rows or []))
         latest = rows.get("latest_risk_scores", [])
         if len(latest) == 1 and latest[0]["risk_score"] is not None:
             f.risk_level = risk_level_of(latest[0]["risk_score"])
@@ -561,11 +612,13 @@ def compliance(case: str, rows: Rows) -> Findings:
         if r.get("compliance_flag")
     ]
     seen: set[tuple[str, Any]] = set()
+    drawn: list[dict[str, Any]] = []  # each flagged holding once, as it is stated
     for r in flagged:
         key = (r["asset_name"], r.get("portfolio_id"))
         if key in seen:
             continue
         seen.add(key)
+        drawn.append(r)
         where = f" in {r['portfolio_name']}" if r.get("portfolio_name") else ""
         weight = (
             f", {_percent(r['allocation_percentage'])} of the fund"
@@ -581,6 +634,7 @@ def compliance(case: str, rows: Rows) -> Findings:
         f.add("No held asset carries a compliance flag.", "sql_query: assets")
     f.cite("FRIIS-DOC-003 §5", "FRIIS-DOC-007 §4")
     f.record(flagged)
+    f.draw(figures.flagged(drawn))
     if flagged:
         f.escalation["restricted_jurisdiction"] = True
     return f
