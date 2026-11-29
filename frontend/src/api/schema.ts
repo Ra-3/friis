@@ -595,7 +595,7 @@ export interface paths {
         put?: never;
         /**
          * Upload a policy document: a PDF whose text joins what every question searches
-         * @description Every role, and a visitor in a protected view. The body is the PDF's bytes (`application/pdf`), at most 5 MB, 40 pages and 400 passages; the file's name is the header `X-FRIIS-Document-Name`, percent-encoded. FRIIS reads it in a process of its own with limits on time and memory, takes its text only, and refuses the whole document if any passage gives its reader an order (422, naming the pages). The passages are embedded and stored beside the shipped documents'; the file itself is not kept. An upload by one of the four roles is shared with every question at once. A visitor's is private: only that visitor's questions read it until a reviewer shares it. 501 unless `FRIIS_UPLOADS=on`.
+         * @description Every role, and a visitor in a protected view. The body is the PDF's bytes (`application/pdf`), at most 5 MB, 40 pages and 400 passages; the file's name is the header `X-FRIIS-Document-Name`, percent-encoded. FRIIS reads it in a process of its own with limits on time and memory and takes its text only. The document screener (agent A9) then takes out every passage that gives its reader an order, masks personal data and keys with a fixed mark, and measures the document against the shipped ones: a document about another subject is refused (422), and so is one of which nothing is left. `screening` in the reply says what was done. The passages are embedded and stored beside the shipped documents'; the file itself is not kept. An upload by one of the four roles is shared with every question at once, unless a passage was taken out of it: then, like a visitor's, it is private (only its uploader's questions read it) until a reviewer shares it. 503 when the document's subject could not be checked. 501 unless `FRIIS_UPLOADS=on`.
          */
         post: operations["uploadDocument"];
         delete?: never;
@@ -794,7 +794,7 @@ export interface components {
             name: string;
             /**
              * Steps
-             * @description The graph steps it does
+             * @description The graph steps it does; for the document screener, its step of an upload
              */
             steps: string[];
             /** Tools */
@@ -990,8 +990,16 @@ export interface components {
         Configuration: {
             service: components["schemas"]["ServiceFacts"];
             graph: components["schemas"]["GraphFacts"];
-            /** Agents */
+            /**
+             * Agents
+             * @description The eight agents of a question
+             */
             agents: components["schemas"]["AgentCard"][];
+            /**
+             * Upload Agents
+             * @description Agents outside a question's run: the document screener, which works on an uploaded document (ADR-019)
+             */
+            upload_agents: components["schemas"]["AgentCard"][];
             /** Prompts */
             prompts: components["schemas"]["PromptCard"][];
             /** Tools */
@@ -1061,6 +1069,8 @@ export interface components {
             uploaded_at?: string | null;
             /** Shared At */
             shared_at?: string | null;
+            /** @description What the screener did before it was stored; null for a shipped document */
+            screening?: components["schemas"]["DocumentScreening"] | null;
         };
         /**
          * Critiqued
@@ -1222,6 +1232,50 @@ export interface components {
             kind: string;
             /** Text */
             text: string;
+        };
+        /**
+         * DocumentScreening
+         * @description What the document screener, A9, did to an upload before it was stored (ADR-019):
+         *     counts and page numbers, never the document's text.
+         */
+        DocumentScreening: {
+            /**
+             * Masked
+             * @description What was replaced by a fixed mark, by kind, with how often: personal data (email address, phone number, account number, card number, ID number) and keys or passwords
+             * @example {
+             *       "email address": 2,
+             *       "phone number": 1
+             *     }
+             */
+            masked: {
+                [key: string]: number;
+            };
+            /**
+             * Withheld Pages
+             * @description The pages a passage was taken from because it gave its reader an order; 0 stands for the file's name. A document that lost a passage is not shared until a reviewer shares it
+             * @example [
+             *       3
+             *     ]
+             */
+            withheld_pages: number[];
+            /**
+             * Measured
+             * @description Passages measured against the documents that ship with FRIIS; 0 when nothing was measured (no embedding model is configured)
+             * @example 24
+             */
+            measured: number;
+            /**
+             * Related
+             * @description Of those, close to a shipped passage
+             * @example 21
+             */
+            related: number;
+            /**
+             * Judged By
+             * @description Who settled that the document is about the same subject: the measure alone, GPT-5 Mini where the measure was between its two lines, or nobody when nothing was measured
+             * @enum {string}
+             */
+            judged_by: "measure" | "model" | "nobody";
         };
         /** DocumentText */
         DocumentText: {
@@ -1942,7 +1996,7 @@ export interface components {
             strict_schema: boolean;
             /**
              * Called
-             * @description When the graph calls it; null when it never does
+             * @description When it is called; null when it never is
              */
             called: string | null;
         };

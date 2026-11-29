@@ -129,11 +129,44 @@ describe("the documents strip under the question box", () => {
     expect(api.uploadDocument).not.toHaveBeenCalled();
   });
 
+  it("says what the screener did to an upload: what it masked and took out, and how it measures", async () => {
+    const screening = {
+      masked: { "email address": 2 },
+      withheld_pages: [3],
+      measured: 7,
+      related: 6,
+      judged_by: "measure" as const,
+    };
+    // A document that lost a passage is its uploader's alone until a reviewer shares it.
+    const kept = upload({ shared: false, passages: 6, screening });
+    const documents = vi.fn(async () => listOf()).mockResolvedValueOnce(listOf()).mockResolvedValue(listOf(kept));
+    const api = fakeApi({ documents, uploadDocument: vi.fn(async () => kept) });
+    const strip = await shown(api);
+    await userEvent.upload(strip.getByLabelText("A PDF to upload"), PDF);
+    const said = await strip.findByRole("status");
+    expect(said).toHaveTextContent("Stored as FRIIS-DOC-101: 2 pages, 6 passages.");
+    expect(said).toHaveTextContent("Only your questions read it until a reviewer shares it.");
+    expect(said).toHaveTextContent("Taken out: text on page 3 that gave its reader an order.");
+    expect(said).toHaveTextContent("Masked: 2 email addresses.");
+    expect(said).toHaveTextContent("6 of 7 passages measured are close to the policy documents");
+    // The same stands beside the upload afterwards, for as long as it is listed.
+    const mine = within(await strip.findByRole("list", { name: "Your uploads" }));
+    expect(mine.getByText(/Taken out: text on page 3/)).toBeInTheDocument();
+  });
+
+  it("says before anything is sent what FRIIS does to a document", async () => {
+    const strip = await shown(fakeApi());
+    expect(
+      strip.getByText(/text that gives its reader an order is taken out, personal data and keys are masked/),
+    ).toBeInTheDocument();
+    expect(strip.getByText(/a document about another subject is refused/)).toBeInTheDocument();
+  });
+
   it("shows the API's own reason when it does not store the document", async () => {
     const refused = new ApiProblem(
       "Unprocessable Content",
       422,
-      "This document is not stored: page 2 holds text that gives its reader an order.",
+      "This document is not stored: it does not read as an investment, risk or compliance policy.",
     );
     const api = fakeApi({
       uploadDocument: vi.fn(async () => {
@@ -143,7 +176,7 @@ describe("the documents strip under the question box", () => {
     const strip = await shown(api);
     await userEvent.upload(strip.getByLabelText("A PDF to upload"), PDF);
     expect(await strip.findByRole("alert")).toHaveTextContent(
-      "This document is not stored: page 2 holds text that gives its reader an order.",
+      "This document is not stored: it does not read as an investment, risk or compliance policy.",
     );
     expect(strip.getByRole("button", { name: "Upload a policy document" })).toBeEnabled();
   });

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { type Api, ApiProblem } from "../api/client";
 import type { CorpusDocument, DocumentList, Role } from "../api/types";
+import { screeningSaid } from "../screening";
 import { Icon } from "./Icon";
 
 /**
@@ -14,7 +15,8 @@ import { Icon } from "./Icon";
  * when the list cannot be read, the question box is what it always was. A reader picks
  * a PDF, the API reads and stores it, and the strip says what became of it: shared with
  * every question at once for one of the four roles, the reader's own until a reviewer
- * shares it for a visitor. The API decides all of that; this only says it.
+ * shares it for a visitor, and what the document screener masked or took out of it on
+ * the way (ADR-019). The API decides all of that; this only says it.
  *
  * A file that is plainly no PDF or is over the limit is refused here without being
  * sent. That is a courtesy: the API checks the same, and more, whatever a page sends.
@@ -74,7 +76,11 @@ export function DocumentsBar({ api, role }: { api: Api; role: Role }) {
         : "Only your questions read it until a reviewer shares it.";
       setSaid({
         kind: "ok",
-        text: `Stored as ${stored.doc_id}: ${counted(stored.pages, "page")}, ${counted(stored.passages, "passage")}. ${reach}`,
+        text: [
+          `Stored as ${stored.doc_id}: ${counted(stored.pages, "page")}, ${counted(stored.passages, "passage")}.`,
+          reach,
+          ...screeningSaid(stored.screening),
+        ].join(" "),
       });
       setAgain((count) => count + 1);
     } catch (caught) {
@@ -130,8 +136,9 @@ export function DocumentsBar({ api, role }: { api: Api; role: Role }) {
       </div>
       <p className="docs__limits quiet">
         A PDF with text, up to {limits.megabytes} MB and {limits.pages} pages. You may hold{" "}
-        {limits.each}. FRIIS keeps its passages, not the file, and stores no document that gives
-        its reader an order.
+        {limits.each}. FRIIS keeps its passages, not the file. Before it is stored, text that gives
+        its reader an order is taken out, personal data and keys are masked, and a document about
+        another subject is refused.
       </p>
       {said &&
         (said.kind === "ok" ? (
@@ -157,6 +164,9 @@ export function DocumentsBar({ api, role }: { api: Api; role: Role }) {
               <span className={`chip ${document.shared ? "chip--code" : ""}`}>
                 {document.shared ? "Shared with every question" : "Only your questions read it"}
               </span>
+              {document.screening && (
+                <span className="docs__screened quiet">{screeningSaid(document.screening).join(" ")}</span>
+              )}
               {removing === document.doc_id ? (
                 <span className="docs__ask">
                   Remove it for good?

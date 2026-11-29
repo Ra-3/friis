@@ -68,7 +68,7 @@ Dependencies point one way: interface → application → orchestration → doma
 
 ## 4. The agents
 
-Eight agents and one guard that is code. Agents never call each other: each reads and writes one shared state, and the graph's edges decide who runs next.
+Eight agents and one guard that is code. Agents never call each other: each reads and writes one shared state, and the graph's edges decide who runs next. A ninth agent, the document screener (A9), is outside the graph: it works on an uploaded document before it is stored, with three tools that are code and one model call at most ([ADR-019](adr/ADR-019-document-screener.md)).
 
 | Agent | Job | Calls the model? | Tools | Output cap |
 | --- | --- | --- | --- | --- |

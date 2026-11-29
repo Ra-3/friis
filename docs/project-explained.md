@@ -241,7 +241,7 @@ Paths in this section are under `src/friis/`. Every module with code in it is li
 
 | File | Responsibility |
 | --- | --- |
-| `__init__.py` | The registry `TOOLS`: thirteen names, each with the function it stands for |
+| `__init__.py` | The registry `TOOLS`: sixteen names, each with the function it stands for |
 | `guarded.py` | `call_tool`: the one way a graph step calls a tool. A time limit, three attempts at most (`MAX_ATTEMPTS`), a retry only for a transient failure, its own span, and a `ToolOutcome` that is returned and never raised |
 | `sql_query.py` | `sql_query` runs one of 19 allow-listed, parameterised, read-only templates. `limited` adds the limit to a portfolio manager's own portfolios |
 | `risk_tier.py` | `risk_tier`: a 0 to 100 score to its tier and position cap |
@@ -259,7 +259,8 @@ Paths in this section are under `src/friis/`. Every module with code in it is li
 | `ingest.py` | `parse_document` reads one PDF with pdfplumber into `Chunk` objects, tables first. `read_signs` gives a character drawn in a font of signs the sign it draws (≤, →). `corpus_version` is a hash of the PDFs |
 | `ingestion.py` | `ingest`: the same pipeline as a reviewer starts it from the Admin screen, with a report of each stage |
 | `upload_reader.py` | Reads an uploaded PDF into passages (ADR-018), in a process of its own. `read_pdf` takes text only and cites a passage by its page; `clean` removes the characters a screen does not draw; `Unreadable` says why a file is refused, with one of the codes in `CODES`; `main` is the child's entry point, which limits its own time and memory and may write no file |
-| `uploads.py` | An upload from its bytes to passages every search reads. `read_in_child` runs the reader as a child with no key in its environment, and `_held_to_the_limits` checks what the child sends back before anything is stored; `store_upload` reads, guards, embeds and stores in one statement; `share_upload` and `remove_upload` change who reads it; `documents_for` and `passages_of` list and read |
+| `uploads.py` | An upload from its bytes to passages every search reads. `read_in_child` runs the reader as a child with no key in its environment, and `_held_to_the_limits` checks what the child sends back before anything is stored; `store_upload` reads the file, hands its passages to the document screener (`screening.screen`), and stores what comes back in one statement, with the screener's record; `share_upload` and `remove_upload` change who reads it; `documents_for` and `passages_of` list and read |
+| `screening.py` | The document screener, agent A9 (ADR-019): what an upload goes through before it is stored. `withhold_orders` takes out every passage that gives its reader an order; `corpus_relevance` counts the passages close to a shipped document's, and `settled` says what that count decides; `screen` is the agent's run, which also masks (`redact_text`), embeds, and asks GPT-5 Mini for a label where the count is undecided. `Screening` is the record kept with the document; `UploadRefused` is how an upload is turned away |
 | `embeddings.py` | `OpenAIEmbedder` for the real model; `HashingEmbedder`, an offline stand-in of the same size |
 | `vector_store.py` | `AstraVectorStore` and `InMemoryVectorStore` behind one interface, `VectorStore` |
 | `search.py` | `HybridRetriever`: `keyword`, `dense` and `search`. `write_chunks` stores a corpus in one transaction; `build_index` embeds the stored chunks |
@@ -273,6 +274,7 @@ Paths in this section are under `src/friis/`. Every module with code in it is li
 | --- | --- |
 | `guardrails/input.py` | `guard_input`: a prompt injection or a request for buy or sell advice is refused before any agent runs |
 | `guardrails/evidence.py` | `screen_chunks`, `screen_rows`: a clause or a database field that gives the reader an order is withheld |
+| `guardrails/redaction.py` | `redact_text`: personal data and keys in an uploaded document are each replaced by a fixed mark and counted (ADR-019). A card number must pass the Luhn check and an IBAN its own; nothing else of the text changes |
 | `guardrails/numbers.py` | `ungrounded_numbers`: the numbers in a draft that no source holds |
 | `guardrails/output.py` | `unauthorised_wording`: an approval, a go-ahead, or advice in an answer |
 | `escalation/triggers.py` | `evaluate`: triggers E1 to E9 applied to `EscalationFacts`, giving `TriggerHit` objects |
@@ -368,7 +370,9 @@ An agent in FRIIS is a role with a budget and a list of tools (`config/agents.ya
 
 A1, A2, A7 and A8 take part in every question. A3 to A6 are the four specialists a plan chooses from. The numbers are not the order of a run: the planner is A2 and runs before the supervisor, A1.
 
-### 5.13 The thirteen registered tools
+**A ninth agent is no step of a question.** The document screener, A9, works on an uploaded document before it is stored (`retrieval/screening.py`, ADR-019). `config/agents.yaml` declares it under `upload_agents`, apart from the eight, so the caps of a question do not count it: tools `withhold_orders`, `redact_text` and `corpus_relevance`, one model call at most, 150 output tokens at most.
+
+### 5.13 The sixteen registered tools
 
 `tools/__init__.py` holds the registry. A validator holds each agent's list to two or three registered names, or none.
 
@@ -384,6 +388,7 @@ A1, A2, A7 and A8 take part in every question. A3 to A6 are the four specialists
 | `open_ticket` | `EscalationRepository.create` | Yes: `escalate` |
 | `ungrounded_numbers`, `confidence` | The functions of the same names | Yes: `verify` |
 | `calculator` | `calculate` | **No.** The verifier checks a draft's numbers against their sources and does not recompute them |
+| `withhold_orders`, `redact_text`, `corpus_relevance` | The functions of the same names | **No.** They are the document screener's, called once each for an uploaded document (`screening.screen`) |
 
 Six of them (`risk_tier`, `limit_check`, `approval_route`, `calculator`, `benchmark_returns`, `web_search`) are also served to other clients by `mcp_server.py`. Inside a run the steps call the functions directly, in the same process: a tool call over MCP would add a process boundary to every call.
 
@@ -400,6 +405,7 @@ One YAML file per prompt and version in `src/friis/prompts/`; `config/agents.yam
 | `a8_answer_verifier` | 2 | `critique` | On a summary the code's own checks have passed |
 | `a1_answer_writer` | 3 | `draft` | Only with `answer_writer: model`, an experiment |
 | `a6_compliance_check` | 1 | Nothing | Written and pinned; A6 runs as code |
+| `a9_document_screener` | 1 | `screening.screen`, for an upload | Only when between a fifth and a half of an upload's measured passages are close to a shipped document's |
 
 ### 5.15 Configuration files
 

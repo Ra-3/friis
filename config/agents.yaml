@@ -22,6 +22,7 @@ prompts:
   a4_template_selector: 1
   a6_compliance_check: 1
   a8_answer_verifier: 2
+  a9_document_screener: 1
 
 graph:
   # LangGraph super-steps per run. The longest path is 19: guard, classify, the plan,
@@ -148,4 +149,19 @@ agents:
     max_tool_calls: 4          # ungrounded_numbers and confidence, per verification
     max_input_tokens: 6000
     max_output_tokens: 400     # a verdict and up to three short problems
+    timeout_s: 5.0
+
+# An agent outside a question's run (ADR-019): it screens an uploaded policy document
+# before anything of it is stored. Its caps are for one upload. They are no part of the
+# per-question caps above: `graph.max_llm_calls` counts the eight agents of a question.
+upload_agents:
+  a9_document_screener:
+    tools: [withhold_orders, redact_text, corpus_relevance]
+    nodes: [screen_upload]
+    model_tier: router
+    max_steps: 4               # the three tools, each once, and the model's verdict
+    max_llm_calls: 1           # only when the measure does not settle the subject
+    max_tool_calls: 3
+    max_input_tokens: 1500     # a file name, its headings and six excerpts: a sample
+    max_output_tokens: 150     # one label
     timeout_s: 5.0

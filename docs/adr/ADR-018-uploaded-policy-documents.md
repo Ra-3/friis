@@ -1,7 +1,7 @@
 # ADR-018: Uploaded policy documents
 
 - Date: Nov 28, 2026
-- Status: Implemented on Nov 28 at the owner's decision D27. Off unless `FRIIS_UPLOADS=on`. Checked on the laptop: in tests, in a browser, and in the one-container image, offline, with uploads off and on. **Not deployed, and not switched on anywhere.** Not seen by any check: an upload against Astra DB (its filter together with a vector search), a visitor's upload through a real Auth0 login, and SLO 4 with uploads on (open item A17)
+- Status: Implemented on Nov 28 at the owner's decision D27. Off unless `FRIIS_UPLOADS=on`. Checked on the laptop: in tests, in a browser, and in the one-container image, offline, with uploads off and on. **Not deployed, and not switched on anywhere.** Not seen by any check: an upload against Astra DB (its filter together with a vector search), a visitor's upload through a real Auth0 login, and SLO 4 with uploads on (open item A17). **Changed in one place on Nov 29** by [ADR-019](ADR-019-document-screener.md), at the owner's decision D28: a passage that gives its reader an order is taken out and the rest of the document is kept (decision 6), and before anything is stored an agent masks personal data and keys and refuses a document about another subject
 - Related: ADR-007 (Astra DB holds the vectors), ADR-016 (the protected view, which this changes in one place), ADR-012 (nothing cached), ADR-005 (what may be stored), ADR-013 (the answer is the evidence), FR-13 and FR-14 (ingestion and retrieval), FR-26 (retrieved text is data)
 
 ## Context
@@ -23,7 +23,7 @@ What stands against an upload in the code as it was: the chunks table accepts on
    - **Its ID is the next from `FRIIS-DOC-101`, and a number is never given twice.** The numbers below 100 are the documents that ship with FRIIS. A removed upload's number stays used, so a citation in an old answer or ticket never comes to mean another document. A refused upload uses no number.
    - **A passage is cited by its page.** An uploaded document has no layout FRIIS knows, so section `p3` is its third page and `p3b` what follows the next heading on that page. A heading titles what follows it; a passage with no heading above it stands under the document's own name.
 3. **Who may upload, and who reads it.**
-   - **One of the four roles:** the document is shared at once, and every question searches it.
+   - **One of the four roles:** the document is shared at once, and every question searches it. Since ADR-019 with one exception: a document a passage was taken out of waits for a reviewer, like a visitor's.
    - **A visitor in a protected view:** the document is private. Only that visitor's questions search it, until a reviewer who may act (Risk Manager, Compliance Officer or CIO, not a visitor) shares it from the Admin screen. This is the one thing a protected view may change, and it changes nothing that anybody else's search reads. The record says it was a visitor's (`cio (protected view)`): in the token a visitor is a CIO.
    - **A reviewer reads before sharing.** The Admin screen's Documents tab lists what waits and shows a document's passages as an answer would quote them. Sharing asks first.
    - **Removing:** the uploader removes their own; a reviewer who may act removes any.
@@ -34,7 +34,7 @@ What stands against an upload in the code as it was: the chunks table accepts on
    - One upload is read at a time, and a file that is plainly no PDF is refused before any process is started for it.
    - Nothing in a PDF is run: no script, no embedded file, no link. A scan with no text is refused, because FRIIS does not read images. A sign in a font of signs that FRIIS has no reading for is refused, as in the seven documents: a guess would be quoted as policy.
    - **These are limits, not a sandbox:** the process runs as the service's own user (see Consequences).
-6. **The whole document is refused if any passage gives its reader an order.** Every passage is held to the evidence guard (`guardrails/evidence.py`) before anything is stored, and the refusal names the pages, never the text.
+6. **A passage that gives its reader an order is not stored.** As built on Nov 28 the whole document was refused. Since Nov 29 ([ADR-019](ADR-019-document-screener.md)) the passage is taken out whole, the document's record names the pages, and what is left waits for a reviewer. Every passage is held to the evidence guard (`guardrails/evidence.py`) before anything is stored, and neither the record nor a refusal holds the text.
    - **Characters that a screen does not draw are removed first:** the controls, and every code point Unicode lets a display leave out (zero-width characters, the marks that turn or isolate a line's direction, variation selectors, fillers, and the tag letters, which are a copy of ASCII that no screen draws). A model reads those where a reviewer sees nothing. So the guard, the reviewer and the answer read the same text.
    - **The guard reads each passage twice:** as written, and with look-alike letters folded to the plain ones they are drawn as (full-width forms, the mathematical alphabets). What is stored is the text as written.
    - The same guard still runs on every search.

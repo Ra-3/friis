@@ -207,6 +207,21 @@ describe("AdminView", () => {
     expect(targets.getByText("Escalation recall").closest("li")).toHaveTextContent("exactly 1");
   });
 
+  it("shows the document screener apart from a question's agents, with its tools and its caps", async () => {
+    await open(/^Agents/);
+    const screener = within(screen.getByRole("region", { name: "A9 Document screener" }));
+    expect(screener.getByText(/Outside a question's run/)).toBeInTheDocument();
+    for (const tool of ["withhold_orders", "redact_text", "corpus_relevance"]) {
+      expect(screener.getByText(tool)).toBeInTheDocument();
+    }
+    expect(screener.getByText("1 model call at most")).toBeInTheDocument();
+    expect(screener.getByText("3 tool calls at most")).toBeInTheDocument();
+    expect(screener.getByText("a9_document_screener.v1")).toBeInTheDocument();
+    // It is no part of the map of a question's agents.
+    const map = within(screen.getByRole("group", { name: "Agents" }));
+    expect(map.queryByRole("button", { name: /A9/ })).not.toBeInTheDocument();
+  });
+
   it("maps the agents: who asks the model, what each may spend, and whom a route sends out", async () => {
     const { user } = await open(/^Agents/);
     const map = within(screen.getByRole("group", { name: "Agents" }));

@@ -6133,7 +6133,7 @@
                 },
                 "examples": {
                   "asDeployed": {
-                    "summary": "Three of the eight agents, and a few of each list",
+                    "summary": "Three of the eight agents, the document screener, and a few of each list",
                     "value": {
                       "service": {
                         "name": "friis",
@@ -6260,6 +6260,31 @@
                           "max_input_tokens": 0,
                           "max_output_tokens": 0,
                           "timeout_s": 0.5
+                        }
+                      ],
+                      "upload_agents": [
+                        {
+                          "id": "a9_document_screener",
+                          "short": "A9",
+                          "name": "Document screener",
+                          "steps": [
+                            "screen_upload"
+                          ],
+                          "tools": [
+                            "withhold_orders",
+                            "redact_text",
+                            "corpus_relevance"
+                          ],
+                          "model_tier": "router",
+                          "prompts": [
+                            "a9_document_screener.v1"
+                          ],
+                          "max_steps": 4,
+                          "max_llm_calls": 1,
+                          "max_tool_calls": 3,
+                          "max_input_tokens": 1500,
+                          "max_output_tokens": 150,
+                          "timeout_s": 5.0
                         }
                       ],
                       "prompts": [
@@ -7235,7 +7260,7 @@
           "documents"
         ],
         "summary": "Upload a policy document: a PDF whose text joins what every question searches",
-        "description": "Every role, and a visitor in a protected view. The body is the PDF's bytes (`application/pdf`), at most 5 MB, 40 pages and 400 passages; the file's name is the header `X-FRIIS-Document-Name`, percent-encoded. FRIIS reads it in a process of its own with limits on time and memory, takes its text only, and refuses the whole document if any passage gives its reader an order (422, naming the pages). The passages are embedded and stored beside the shipped documents'; the file itself is not kept. An upload by one of the four roles is shared with every question at once. A visitor's is private: only that visitor's questions read it until a reviewer shares it. 501 unless `FRIIS_UPLOADS=on`.",
+        "description": "Every role, and a visitor in a protected view. The body is the PDF's bytes (`application/pdf`), at most 5 MB, 40 pages and 400 passages; the file's name is the header `X-FRIIS-Document-Name`, percent-encoded. FRIIS reads it in a process of its own with limits on time and memory and takes its text only. The document screener (agent A9) then takes out every passage that gives its reader an order, masks personal data and keys with a fixed mark, and measures the document against the shipped ones: a document about another subject is refused (422), and so is one of which nothing is left. `screening` in the reply says what was done. The passages are embedded and stored beside the shipped documents'; the file itself is not kept. An upload by one of the four roles is shared with every question at once, unless a passage was taken out of it: then, like a visitor's, it is private (only its uploader's questions read it) until a reviewer shares it. 503 when the document's subject could not be checked. 501 unless `FRIIS_UPLOADS=on`.",
         "operationId": "uploadDocument",
         "security": [
           {
@@ -8792,7 +8817,7 @@
             },
             "type": "array",
             "title": "Steps",
-            "description": "The graph steps it does"
+            "description": "The graph steps it does; for the document screener, its step of an upload"
           },
           "tools": {
             "items": {
@@ -9234,7 +9259,16 @@
               "$ref": "#/components/schemas/AgentCard"
             },
             "type": "array",
-            "title": "Agents"
+            "title": "Agents",
+            "description": "The eight agents of a question"
+          },
+          "upload_agents": {
+            "items": {
+              "$ref": "#/components/schemas/AgentCard"
+            },
+            "type": "array",
+            "title": "Upload Agents",
+            "description": "Agents outside a question's run: the document screener, which works on an uploaded document (ADR-019)"
           },
           "prompts": {
             "items": {
@@ -9277,6 +9311,7 @@
           "service",
           "graph",
           "agents",
+          "upload_agents",
           "prompts",
           "tools",
           "slos",
@@ -9418,6 +9453,17 @@
               }
             ],
             "title": "Shared At"
+          },
+          "screening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentScreening"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the screener did before it was stored; null for a shipped document"
           }
         },
         "type": "object",
@@ -9772,6 +9818,73 @@
         ],
         "title": "DocumentPassage",
         "description": "One passage as it is stored: what an answer quotes, and where it is from."
+      },
+      "DocumentScreening": {
+        "properties": {
+          "masked": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Masked",
+            "description": "What was replaced by a fixed mark, by kind, with how often: personal data (email address, phone number, account number, card number, ID number) and keys or passwords",
+            "examples": [
+              {
+                "email address": 2,
+                "phone number": 1
+              }
+            ]
+          },
+          "withheld_pages": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Withheld Pages",
+            "description": "The pages a passage was taken from because it gave its reader an order; 0 stands for the file's name. A document that lost a passage is not shared until a reviewer shares it",
+            "examples": [
+              [
+                3
+              ]
+            ]
+          },
+          "measured": {
+            "type": "integer",
+            "title": "Measured",
+            "description": "Passages measured against the documents that ship with FRIIS; 0 when nothing was measured (no embedding model is configured)",
+            "examples": [
+              24
+            ]
+          },
+          "related": {
+            "type": "integer",
+            "title": "Related",
+            "description": "Of those, close to a shipped passage",
+            "examples": [
+              21
+            ]
+          },
+          "judged_by": {
+            "type": "string",
+            "enum": [
+              "measure",
+              "model",
+              "nobody"
+            ],
+            "title": "Judged By",
+            "description": "Who settled that the document is about the same subject: the measure alone, GPT-5 Mini where the measure was between its two lines, or nobody when nothing was measured"
+          }
+        },
+        "type": "object",
+        "required": [
+          "masked",
+          "withheld_pages",
+          "measured",
+          "related",
+          "judged_by"
+        ],
+        "title": "DocumentScreening",
+        "description": "What the document screener, A9, did to an upload before it was stored (ADR-019):\ncounts and page numbers, never the document's text."
       },
       "DocumentText": {
         "properties": {
@@ -11439,7 +11552,7 @@
               }
             ],
             "title": "Called",
-            "description": "When the graph calls it; null when it never does"
+            "description": "When it is called; null when it never is"
           }
         },
         "type": "object",

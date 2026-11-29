@@ -164,7 +164,7 @@ Switched on, the first Google logins are let in by themselves and you decide abo
 
 Switched on, a person may add a PDF to the corpus from the Ask screen, and every question searches it ([ADR-018](../docs/adr/ADR-018-uploaded-policy-documents.md)). It is off unless `FRIIS_UPLOADS=on`, and off FRIIS answers from the seven documents that ship with it, as before.
 
-**What it needs.** `FRIIS_TICKET_STORE=postgres`: an upload's passages are rows, and the service refuses to start with uploads on and no database. Migration 0009, which the container applies when it starts. Nothing else: no new key, and no new service.
+**What it needs.** `FRIIS_TICKET_STORE=postgres`: an upload's passages are rows, and the service refuses to start with uploads on and no database. Migrations 0009 and 0010, which the container applies when it starts. Nothing else: no new key, and no new service. Before an upload is stored, the document screener (agent A9, [ADR-019](../docs/adr/ADR-019-document-screener.md)) takes out passages that give orders, masks personal data and keys, and refuses a document about another subject; it uses the model key the service already has.
 
 | Setting | Default | What it is |
 | --- | --- | --- |
@@ -176,7 +176,7 @@ A file may be 5 MB, 40 pages and 400 passages. Those three are in the code (`ret
 
 **Who may do what.**
 
-- **Upload:** anybody who has logged in. One of the four roles' upload is shared with every question at once. A visitor's (an open seat, or an account you approved by email) is read by that visitor's own questions only.
+- **Upload:** anybody who has logged in. One of the four roles' upload is shared with every question at once, unless the screener took a passage out of it. Such an upload, and a visitor's (an open seat, or an account you approved by email), is read by its uploader's own questions only.
 - **Share:** a Risk Manager, a Compliance Officer or a CIO, from Admin, Documents, after reading its passages there. No visitor shares anything.
 - **Remove:** the uploader, their own, from the Ask screen; a reviewer, any, from Admin.
 
@@ -190,9 +190,9 @@ az containerapp update --name friis --resource-group friis-demo --set-env-vars F
 
 **Before switching it on there:**
 
-1. **New code first** (`deploy.py --image-only --build local`), so the container has migration 0009 and the nginx rule for an upload.
+1. **New code first** (`deploy.py --image-only --build local`), so the container has migrations 0009 and 0010, the document screener and the nginx rule for an upload.
 2. **Measure SLO 4 again** where it runs (`scripts/cloud_check.py --latency`). With uploads on, every question's vector search carries a filter, and the figure of Nov 27 was measured without one.
-3. **Upload one small PDF and remove it.** No check has put a filter and a vector sort to Astra DB together: the filter was read back from the live collection on its own, and the in-memory store is what the tests ran on.
+3. **Upload one small PDF and remove it.** The screener measures an upload with up to 24 vector searches against the shipped documents, and that has run against the in-memory store only. No check has put a filter and a vector sort to Astra DB together: the filter was read back from the live collection on its own, and the in-memory store is what the tests ran on.
 4. **Know what "private" covers.** No other reader's search returns a visitor's upload. But when that visitor's question goes to a person, the ticket carries the passages the answer quoted, marked as uploaded, and everybody who reads the queue reads the ticket: the reviewers and every protected view. Withholding them from a protected view is not built ([ADR-018](../docs/adr/ADR-018-uploaded-policy-documents.md), Consequences).
 
 **What an upload cannot do:** change a limit. Limits, tiers and approval levels come from `config/policy_limits.yaml`. An uploaded policy is quoted, cited and marked as uploaded.

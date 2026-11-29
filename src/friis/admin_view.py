@@ -29,6 +29,7 @@ from friis.db.migrate import discover
 from friis.orchestration.graph import PROMPTS_CALLED
 from friis.orchestration.plan import ROUTE_PLAN, SPECIALISTS, STAGES, STEP_AGENT, short_id
 from friis.prompts import PromptTemplate
+from friis.retrieval import screening
 from friis.schemas import REVIEWER_ROLES, Role, Route
 from friis.settings import Settings
 from friis.tools import TOOLS
@@ -84,7 +85,9 @@ class AgentCard(BaseModel):
     id: str = Field(description="The agent's ID in config/agents.yaml")
     short: str = Field(description="As people write it: A2")
     name: str
-    steps: list[str] = Field(description="The graph steps it does")
+    steps: list[str] = Field(
+        description="The graph steps it does; for the document screener, its step of an upload"
+    )
     tools: list[str]
     model_tier: Literal["router", "writer", "none"]
     prompts: list[str] = Field(description="The prompts pinned for it, as `id.v<version>`")
@@ -107,7 +110,7 @@ class PromptCard(BaseModel):
     variables: list[str]
     examples: int = Field(description="Worked examples sent with it (few-shot)")
     strict_schema: bool = Field(description="Whether the reply is held to a JSON Schema")
-    called: str | None = Field(description="When the graph calls it; null when it never does")
+    called: str | None = Field(description="When it is called; null when it never is")
 
 
 class ToolCard(BaseModel):
@@ -145,7 +148,13 @@ class OperationAccess(BaseModel):
 class Configuration(BaseModel):
     service: ServiceFacts
     graph: GraphFacts
-    agents: list[AgentCard]
+    agents: list[AgentCard] = Field(description="The eight agents of a question")
+    upload_agents: list[AgentCard] = Field(
+        description=(
+            "Agents outside a question's run: the document screener, which works on an"
+            " uploaded document (ADR-019)"
+        )
+    )
     prompts: list[PromptCard]
     tools: list[ToolCard]
     slos: list[SloTarget]
@@ -168,16 +177,21 @@ def graph_facts(budgets: Budgets) -> GraphFacts:
     )
 
 
-def agent_cards(budgets: Budgets, prompts: dict[str, PromptTemplate]) -> list[AgentCard]:
+def agent_cards(
+    budgets: Budgets, prompts: dict[str, PromptTemplate], of_an_upload: bool = False
+) -> list[AgentCard]:
+    """The eight agents of a question, or with `of_an_upload` the ones outside it. A
+    question's agent does graph steps (plan.STEP_AGENT); the screener's step is its own."""
     cards = []
-    for agent, budget in budgets.agents.items():
+    for agent, budget in (budgets.upload_agents if of_an_upload else budgets.agents).items():
+        steps = [step for step, owner in STEP_AGENT.items() if owner == agent]
         cards.append(
             AgentCard(
                 id=agent,
                 short=short_id(agent),
                 # "a2_intent_classifier" reads "Intent classifier".
                 name=agent.split("_", 1)[1].replace("_", " ").capitalize(),
-                steps=[step for step, owner in STEP_AGENT.items() if owner == agent],
+                steps=budget.nodes if of_an_upload else steps,
                 prompts=sorted(p.key for p in prompts.values() if p.agent == agent),
                 **budget.model_dump(exclude={"nodes"}),
             )
@@ -198,7 +212,8 @@ def prompt_cards(prompts: dict[str, PromptTemplate]) -> list[PromptCard]:
             variables=p.variables,
             examples=len(p.examples),
             strict_schema=p.json_schema is not None,
-            called=PROMPTS_CALLED.get(p.id),
+            called=PROMPTS_CALLED.get(p.id)
+            or (screening.CALLED if p.id == screening.PROMPT else None),
         )
         for p in sorted(prompts.values(), key=lambda p: p.id)
     ]
@@ -209,7 +224,11 @@ def tool_cards(budgets: Budgets) -> list[ToolCard]:
         ToolCard(
             name=tool.name,
             summary=tool.summary,
-            used_by=[short_id(a) for a, b in budgets.agents.items() if tool.name in b.tools],
+            used_by=[
+                short_id(a)
+                for a, b in (budgets.agents | budgets.upload_agents).items()
+                if tool.name in b.tools
+            ],
         )
         for tool in TOOLS.values()
     ]

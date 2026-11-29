@@ -91,6 +91,15 @@
   margin-left: auto;
 }
 
+/* What the screener did to an upload (ADR-019): a line of its own under the upload's
+   name and its button, whatever the row's width. */
+.docs__screened {
+  order: 1;
+  flex-basis: 100%;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
 /* The question before something is shared or removed, where the button was. */
 .docs__ask {
   display: inline-flex;

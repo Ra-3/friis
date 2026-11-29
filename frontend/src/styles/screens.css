@@ -1717,6 +1717,16 @@
   gap: 18px;
 }
 
+/* The agent outside a question's run (ADR-019): its card stands under the map of the
+   eight, as far from it as any two blocks of a screen, with its ID beside its name. */
+.screener {
+  margin-top: var(--gap);
+}
+
+.screener .prompt__key {
+  justify-content: flex-start;
+}
+
 .agents__routes {
   display: flex;
   flex-wrap: wrap;

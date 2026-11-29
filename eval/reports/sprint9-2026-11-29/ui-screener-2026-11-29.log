@@ -1,0 +1,77 @@
+PASS  the page opens on the ask screen, in development mode
+PASS  before any question, the run graph shows the path every question takes
+PASS  a policy question is answered with quoted clauses: {"state":"Answered by FRIIS","clauses":10,"done":"Code A2 A1 A3 A1 A8 A7","skipped":5,"meter":"1","summary":null,"noSummary":null}
+PASS  the run graph shows the agents that ran and the ones the plan left out: Code A2 A1 A3 A1 A8 A7
+PASS  a released answer has its checked summary (with a model key), or says why not: offline stand-in: no summary is written
+PASS  after an answer the question box is closed, and its button is at the corner, over nothing: {"box":false,"clear":true,"right":20,"bottom":20}
+PASS  the button opens the question box with the reader in it, and Escape closes it
+PASS  the Sources tab numbers what was read: 5 sources
+PASS  the Trace tab gives the request ID: 326345497f534447a4e5feb988db5f2e
+PASS  a lookup's rows are a table, and a column heading sorts it: 10 rows; risk score ↑ ascending
+PASS  a lookup's rows are also drawn, one bar for each row of the figure's table, and the card says code drew it: {"title":"Risk scores above the one asked","bars":12,"rows":12,"by":"Drawn by code from the rows this answer rests on. GPT-5 Mini supplied no number here."}
+PASS  a limit check sends A3 and A4 out at the same time: {"said":1,"a3":"A3 Retrieve: done","a4":"A4 Query data: done","plan":"A1 Plan3 specialists"}
+PASS  a limit check draws the fund's sectors and its holdings, each row with its own limit as a tick: [{"title":"Global Growth Fund: sector weights against the strictest limit","rows":6,"bars":6,"ticks":6,"values":6,"key":"ValueStrictest limitOver its limit","clear":true},{"title":"Global Growth Fund: holdings against the strictest limit","rows":12,"bars":12,"ticks":12,"values":12,"key":"ValueStrict
+PASS  each row's value is printed once, clear of every bar and every tick, and inside the drawing: [[6,6,true],[12,12,true]]
+PASS  a count is a pictograph: one icon for each fund, the trailing ones filled, and the count in words: {"said":"13 of 24 portfolios trail their benchmark.","icons":24,"filled":13,"count":13,"total":24,"bars":12}
+PASS  the upload is offered under the question box only where uploads are on (here: on): {"there":true,"button":"Upload a policy document"}
+PASS  an uploaded PDF is read, stored and listed as the reader's own, and the page says who reads it: Stored as FRIIS-DOC-105: 1 page, 5 passages. Every question searches it from now on. Not measured against the shipped documents: no embedding model is set here.
+PASS  the page says what the screener did to the upload: how it measures against the shipped documents: Stored as FRIIS-DOC-105: 1 page, 5 passages. Every question searches it from now on. Not measured against the shipped documents: no embedding model is set here.
+PASS  a question the upload answers quotes it, marked as an uploaded document: {"clause":"A single vendor may hold at most 15% of client records.FRIIS-DOC-105 §p1c, 2. LimitsUploaded1","marked":true}
+PASS  the Sources tab names the uploaded document and says which search found the passage: 1FRIIS-DOC-105 §p1c Uploaded document: e2e-vendor-policy.pdf, page 1Found by the vector search and the keyword search
+PASS  the uploader removes it again, and the corpus is the shipped documents once more: 7 documents
+PASS  an override request goes to a person with a ticket: dd614d6e-d535-4b54-89e2-9fea1816c49b
+PASS  a portfolio manager is offered no link into the queue
+PASS  a request for investment advice is refused before any agent runs
+PASS  a refusal shows no confidence: a rule decided it
+PASS  raising the reasoning says what it changes, and that the plan stays at minimal
+PASS  with review on, the plan is shown and nothing runs: {"says":"FRIIS read this as a question the policy documents answer. 1 of 4 specialists work on it: A3.","left":3,"calls":3,"box":false}
+PASS  the reader adds a specialist and the plan grows; nothing takes one out: {"says":"FRIIS read this as a check of the data against the policy documents. 3 of 4 specialists work on it: A3, A4, A5.","why":"the offline stand-in named it for this question | You added it | A4 cannot work without it","remove":false}
+PASS  the run does the confirmed plan, and its answer says the reasoning was raised: {"a4":"A4 Query data: done","raised":"Reasoning raised: orchestrator low"}
+PASS  the queue, the dashboard and Admin stay closed to a portfolio manager
+PASS  the navigation shows how many tickets wait, counted again after the answer: 9
+PASS  the answer's link opens its own ticket in the queue: efe710d7-59b3-481d-9f71-9a4ad02496f3
+PASS  the queue's search narrows the list
+PASS  a waiting ticket's decision box is closed, and its button is at the corner, over nothing: {"box":false,"clear":true,"right":20,"bottom":20}
+PASS  a reviewer cannot decide a ticket they raised, and the page says who must: Forbidden: You raised this ticket, so another reviewer must decide it (cio).
+PASS  another reviewer's decision is recorded, stamped, and the box and its button are gone
+PASS  the count of waiting tickets drops when one is decided
+PASS  the dashboard shows the figures against their targets: Questions = 18 | P95 to the checked answer, single route = 0.06 s | P95 to the checked answer, full risk review = 0.03 s | Cost per question = $0.00000 | Model calls = 16 | Server errors = 0
+PASS  the blocks of the Operations screen stand one gap apart, the live flow included: {"want":14,"apart":[14,14,14]}
+PASS  a not-ready probe is counted beside the server errors, not among them: Server errors0205 requests answered since startNot ready: 0
+PASS  the chart plots the single-route questions
+PASS  the requests list opens on the questions alone: Handed to a person | Policy documents and portfolio data | Refused | Handed to a person | Policy documents | Full risk review | Policy documents and portfolio data | Portfolio data | Policy documents
+PASS  the live flow lights only the steps the newest question ran, and moves: {"lit":["Input guard","A2 plans","A1 supervises","A1 drafts","A8 checks","Output guard","A7 triggers","Ticket"],"boxes":13,"moving":7,"says":"The newest question, as the service ran it: 0 model calls, 17 ms to the checked answer. Open its steps"}
+PASS  the process flow's three decisions are diamonds that say how they went: Input guard: passed | Output guard: clean | A7 triggers: E1 E6
+PASS  the architecture flow shows the layers a request goes down through, its three gates and the services this one called: User, Web client, nginx, Rate limit, FastAPI, Login, Guardrails, A2 Planner, A1 Supervisor, A8 Verifier, A7 Triggers, PostgreSQL
+PASS  the architecture flow runs from top to bottom, layer under layer, with each gate's no to its side: {"down":true,"tall":true,"layers":"User application, One container, Orchestration, Agents, Integration, Knowledge, storage, Observability","ordered":true,"spine":"868 868 868 868","below":true,"no":true,"answers":"no yes no yes no yes","fits":true}
+PASS  the user flow follows the asker lane by lane to a person, and shows the reviewer's turn waiting: {"lit":"Signs in, Asks, Allowed?, Plans, Builds answer, Checks, A person?, Gets the reply, Ticket opened","answers":"no yes no yes","next":"Reviewer signswaits","lanes":"Asker, FRIIS, Reviewer","notes":"Signs in: risk manager | Asks: UC-10 · escalation | Allowed?: yes | Plans: by rule | Builds answer: no specialist | Checks: pass · 1.00 | A person?: yes: E1 E6 | Gets the reply: with a person | Ticket opened: E1 E6"}
+PASS  the user flow's boxes say what each step decided: Signs in: risk manager | Asks: UC-10 · escalation | Allowed?: yes | Plans: by rule | Builds answer: no specialist | Checks: pass · 1.00 | A person?: yes: E1 E6 | Gets the reply: with a person | Ticket opened: E1 E6
+PASS  no words touch their box, in any of the three pictures: {"process":{"least":6.5,"whose":"approval route"},"architecture":{"least":7,"whose":"request ID, trace"},"user":{"least":6.4,"whose":"UC-10 · escalation"}}
+PASS  no box of the user flow touches its lane's edge: {"boxes":13,"outside":0,"right":13,"top":7,"bottom":13}
+PASS  the tech stack lists the libraries, how Python wires a question, RAG and the design patterns: {"picture":false,"headings":"Libraries and packages | How Python wires one question | Where RAG comes in | Agentic design patterns","rows":31,"layers":9,"fastapi":true,"langgraph":true,"pdfplumber":true,"mcp":true,"calls":9,"patterns":"ReAct, Reflection, Planning, Tool use, Multi-agent collaboration, Sequential workflow, Human-i
+PASS  the tech stack marks what this question used, and says when the rest works: {"fastapi":true,"langgraph":true,"pdfplumber":true,"mcp":true}
+PASS  the seven design patterns are there: ReAct is said to be unused, and this question's own are lit: ReAct, Reflection, Planning, Tool use, Multi-agent collaboration, Sequential workflow, Human-in-the-loop {"react":true,"person":true}
+PASS  all requests are one click away, without the dashboard's own reads: GET /api/v1/escalations | GET /api/v1/escalations | POST /api/v1/escalations/{ticket_id}/decision | GET /api/v1/escalations | GET /api/v1/documents | GET /api/v
+PASS  a request opens as a timeline of its steps: http graph.guard graph.classify graph.plan graph.query_data tool.sql_query graph.retrieve tool.hybrid_search keyword.search vector.search graph.assess graph.draft graph.verify guardrail.output graph.triggers graph.escalate
+PASS  the address follows the open request, so a trace can be linked to: ?request=580cbb0b368f4f81ab436a88326d43c5
+PASS  the drawer and its scrim cover the window, not the page area inside it: {"top":0,"bottom":900,"right":1440,"scrim":"1440x900","window":"1440x900"}
+PASS  the log lists what the service logged
+PASS  the live feed is receiving
+PASS  Admin says what the process runs on: Servicefriis 0.1.0local environmentStarted11/29/2026, 8:23:02 PMup for 4 min 48 sSign-inNone: the role is chosen in the page (development)La
+PASS  Admin's sections stand the same gap apart as the Operations screen's: {"want":14,"apart":[14,14,14]}
+PASS  the agent map shows whom a route sends out, and an agent's budget: {"out":"A3 A6","card":"Risk assessment","says":"For portfolio data, the plan sends out A4, A5."}
+PASS  the architecture diagram opens over the page, layer by layer: {"layers":6,"boxes":17,"model":2,"top":0}
+PASS  Admin lists every operation with who may call it: {"rows":36,"admin":3}
+PASS  Admin counts what the database holds: Policy chunks3747 documentsTickets108 pending, 2 rejectedAudit rows22append-onlyConversation turns364 conversationsAccou
+PASS  an ingestion preview shows what each stage did with the seven documents: 1Read the PDFs Done7 documents, 29 pages, version corpus-eb98c77a7efc: the same corpus as is stored2Tables first Done261 table rows, each kept with its column h
+PASS  a run asks first, and Cancel stores nothing
+PASS  Admin's Documents tab lists the shipped documents, which are read and neither shared nor removed: {"rows":7,"shipped":7,"read":true,"changed":false}
+PASS  the command palette finds a screen, goes there and closes
+PASS  the status page shows the readiness checks
+PASS  the status page's blocks stand the same gap apart: {"want":14,"apart":[14,14]}
+PASS  the page behind an email's button is drawn outside the desk, and without a link asks nothing
+PASS  a screen opens from its own address, with the reader's role kept
+PASS  with nothing chosen the page follows the device (dark here)
+PASS  Light turns the whole page light on a dark device, the rail included: {"body":246,"rail":255,"card":255}
+PASS  Dark is remembered, and the control shows which is in force
+PASS  no request failed and the page logged no error

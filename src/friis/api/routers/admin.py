@@ -136,6 +136,7 @@ def get_configuration(request: Request, settings: AppSettings, _: ReviewerRole) 
         service=service_facts(request.app.state, settings),
         graph=graph_facts(budgets),
         agents=agent_cards(budgets, prompts),
+        upload_agents=agent_cards(budgets, prompts, of_an_upload=True),
         prompts=prompt_cards(prompts),
         tools=tool_cards(budgets),
         slos=slo_targets(settings),

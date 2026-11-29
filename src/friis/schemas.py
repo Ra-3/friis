@@ -276,6 +276,43 @@ class QueryResponse(BaseModel):
 # ---- The documents a question searches, and uploads (ADR-018) --------------------
 
 
+class DocumentScreening(BaseModel):
+    """What the document screener, A9, did to an upload before it was stored (ADR-019):
+    counts and page numbers, never the document's text."""
+
+    masked: dict[str, int] = Field(
+        description=(
+            "What was replaced by a fixed mark, by kind, with how often: personal data"
+            " (email address, phone number, account number, card number, ID number) and"
+            " keys or passwords"
+        ),
+        examples=[{"email address": 2, "phone number": 1}],
+    )
+    withheld_pages: list[int] = Field(
+        description=(
+            "The pages a passage was taken from because it gave its reader an order; 0"
+            " stands for the file's name. A document that lost a passage is not shared"
+            " until a reviewer shares it"
+        ),
+        examples=[[3]],
+    )
+    measured: int = Field(
+        description=(
+            "Passages measured against the documents that ship with FRIIS; 0 when nothing"
+            " was measured (no embedding model is configured)"
+        ),
+        examples=[24],
+    )
+    related: int = Field(description="Of those, close to a shipped passage", examples=[21])
+    judged_by: Literal["measure", "model", "nobody"] = Field(
+        description=(
+            "Who settled that the document is about the same subject: the measure alone,"
+            " GPT-5 Mini where the measure was between its two lines, or nobody when"
+            " nothing was measured"
+        )
+    )
+
+
 class CorpusDocument(BaseModel):
     """One document a question may search: one that ships with FRIIS, or an upload."""
 
@@ -297,6 +334,10 @@ class CorpusDocument(BaseModel):
     uploaded_role: str | None = None
     uploaded_at: datetime | None = None
     shared_at: datetime | None = None
+    screening: DocumentScreening | None = Field(
+        default=None,
+        description="What the screener did before it was stored; null for a shipped document",
+    )
 
 
 class UploadLimits(BaseModel):

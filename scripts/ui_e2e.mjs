@@ -295,6 +295,8 @@ if (process.env.FRIIS_E2E_UPLOAD === "1" && corpus.uploads === "on") {
   const stored = await js(`({ said: document.querySelector(".docs__said").textContent, mine: [...document.querySelectorAll(".docs__mine li")].map(li => li.textContent).join(" | ") })`);
   const uploadedId = /FRIIS-DOC-\d{3}/.exec(stored.said)[0];
   check("an uploaded PDF is read, stored and listed as the reader's own, and the page says who reads it", /1 page, \d+ passages\. Every question searches it from now on\./.test(stored.said) && stored.mine.includes(NAME) && /Shared with every question/.test(stored.mine), stored.said);
+  // What the document screener did (ADR-019). Offline the stand-in embedder measures nothing.
+  check("the page says what the screener did to the upload: how it measures against the shipped documents", /Not measured against the shipped documents|passages measured are close to the policy documents/.test(stored.said), stored.said);
   await shot("ui-4e-upload", 1100);
 
   await type("#question", "How many client records may a single vendor hold?");

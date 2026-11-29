@@ -21,6 +21,7 @@ from friis.orchestration import compose, graph
 from friis.orchestration.graph import PROMPTS_CALLED
 from friis.orchestration.plan import STEP_AGENT
 from friis.prompts import load_prompts
+from friis.retrieval import screening
 from friis.settings import Settings
 from friis.tools import TOOLS
 
@@ -57,6 +58,18 @@ def test_the_configuration_is_what_the_service_runs_on(client):
     assert agents["a1_supervisor"]["steps"] == ["plan", "draft", "summarise"]
     assert agents["a5_risk_assessment"]["max_llm_calls"] == 0  # code, never the model
 
+    # The ninth works on an upload, not on a question (ADR-019): the same card, listed apart.
+    [screener] = found["upload_agents"]
+    mine = budgets.upload_agents["a9_document_screener"]
+    assert (screener["id"], screener["short"], screener["name"]) == (
+        "a9_document_screener",
+        "A9",
+        "Document screener",
+    )
+    assert screener["tools"] == mine.tools and screener["max_llm_calls"] == mine.max_llm_calls
+    assert screener["steps"] == ["screen_upload"]
+    assert screener["prompts"] == ["a9_document_screener.v1"]
+
     # The graph's switches and its plan, as config/agents.yaml and plan.py have them.
     said = found["graph"]
     assert said["answer_writer"] == budgets.graph.answer_writer
@@ -82,6 +95,8 @@ def test_the_configuration_is_what_the_service_runs_on(client):
     assert {tool["name"] for tool in found["tools"]} == set(TOOLS)
     tools = {tool["name"]: tool["used_by"] for tool in found["tools"]}
     assert tools["hybrid_search"] == ["A3", "A6"] and tools["sql_query"] == ["A4"]
+    assert tools["redact_text"] == ["A9"] and tools["corpus_relevance"] == ["A9"]
+    assert pinned["a9_document_screener"]["called"] == screening.CALLED
 
     # The targets the evaluation and the dashboard read.
     targets = {slo["name"]: slo["target"] for slo in found["slos"]}

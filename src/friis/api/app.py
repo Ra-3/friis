@@ -285,8 +285,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # the request it always was.
     scoped = settings.uploads == "on"
     app.state.retriever = LazyRetriever(pool, scoped=scoped) if pool is not None else None
+    # One model client: a question's graph asks it, and so does the document screener
+    # for an upload whose subject its measure does not settle (ADR-019).
+    app.state.llm = client_from_environment(settings.writer_model)
     graph_deps = GraphDeps(
-        llm=client_from_environment(settings.writer_model),
+        llm=app.state.llm,
         escalations=app.state.escalations,
         pool=pool,
         retriever=app.state.retriever,

@@ -15,8 +15,10 @@ Who may do what:
 
 A PDF arrives as the request's body, as bytes (`application/pdf`), with its name in a
 header (`X-FRIIS-Document-Name`, percent-encoded), never in the address. FRIIS reads it
-in a child process with limits, refuses it whole if any passage gives its reader an
-order, and keeps its passages, never the file.
+in a child process with limits and keeps its passages, never the file. Before anything
+is stored the document screener, A9, takes out every passage that gives its reader an
+order, masks personal data and keys, and refuses a document that is not about what the
+shipped documents are about (ADR-019). What it did is part of the document's record.
 """
 
 import logging
@@ -29,10 +31,10 @@ from fastapi import APIRouter, Header, HTTPException, Path, Request, Response
 from friis.api.deps import ActingReviewer, AppSettings, CallerDep, RequestId
 from friis.api.errors import PROBLEM_RESPONSE
 from friis.auth import Caller
+from friis.retrieval.screening import UploadRefused
 from friis.retrieval.search import HybridRetriever
 from friis.retrieval.upload_reader import MAX_BYTES, MAX_CHUNKS, MAX_PAGES, Unreadable
 from friis.retrieval.uploads import (
-    UploadRefused,
     documents_for,
     passages_of,
     remove_upload,
@@ -45,6 +47,7 @@ from friis.schemas import (
     CorpusDocument,
     DocumentList,
     DocumentPassage,
+    DocumentScreening,
     DocumentText,
     SharedDocument,
     UploadLimits,
@@ -63,11 +66,13 @@ DocId = Annotated[
     str,
     Path(pattern=r"^FRIIS-DOC-\d{3}$", description="A document's ID", examples=["FRIIS-DOC-101"]),
 ]
-# What each refusal is, as a status: a file FRIIS will not read is the sender's to
-# change (422); one it cannot keep because of what is stored already is a conflict.
+# What each refusal is, as a status: a file FRIIS will not read or will not keep (another
+# subject, nothing left of it) is the sender's to change (422); one it cannot keep
+# because of what is stored already is a conflict; one it could not check may be sent again.
 _STATUS = {
     "too_large": 413,
     "busy": 503,
+    "not_screened": 503,
     "already_yours": 409,
     "already_shared": 409,
     "too_many_yours": 409,
@@ -106,6 +111,8 @@ def _document(row: dict[str, Any], caller: Caller) -> CorpusDocument:
         uploaded_role=row["uploaded_role"],
         uploaded_at=row["uploaded_at"],
         shared_at=row["shared_at"],
+        # An upload stored before the screener existed has an empty record.
+        screening=DocumentScreening(**row["screening"]) if row["screening"] else None,
     )
 
 
@@ -197,12 +204,16 @@ async def read_document(request: Request, doc_id: DocId, caller: CallerDep) -> D
         "Every role, and a visitor in a protected view. The body is the PDF's bytes "
         "(`application/pdf`), at most 5 MB, 40 pages and 400 passages; the file's name is "
         "the header `X-FRIIS-Document-Name`, percent-encoded. FRIIS reads it in a process of "
-        "its own with limits on time and memory, takes its text only, and refuses the whole "
-        "document if any passage gives its reader an "
-        "order (422, naming the pages). The passages are embedded and stored beside the "
-        "shipped documents'; the file itself is not kept. An upload by one of the four roles "
-        "is shared with every question at once. A visitor's is private: only that visitor's "
-        "questions read it until a reviewer shares it. 501 unless `FRIIS_UPLOADS=on`."
+        "its own with limits on time and memory and takes its text only. The document "
+        "screener (agent A9) then takes out every passage that gives its reader an order, "
+        "masks personal data and keys with a fixed mark, and measures the document against "
+        "the shipped ones: a document about another subject is refused (422), and so is one "
+        "of which nothing is left. `screening` in the reply says what was done. The passages "
+        "are embedded and stored beside the shipped documents'; the file itself is not kept. "
+        "An upload by one of the four roles is shared with every question at once, unless a "
+        "passage was taken out of it: then, like a visitor's, it is private (only its "
+        "uploader's questions read it) until a reviewer shares it. 503 when the document's "
+        "subject could not be checked. 501 unless `FRIIS_UPLOADS=on`."
     ),
     responses={
         409: PROBLEM_RESPONSE,
@@ -264,6 +275,7 @@ async def upload_document(
             request_id=request_id,
             each=settings.uploads_each,
             in_all=settings.uploads_in_all,
+            llm=request.app.state.llm,
         )
     except (Unreadable, UploadRefused) as problem:
         log.info("upload refused: %s", problem.code)  # the kind only: no name, no text

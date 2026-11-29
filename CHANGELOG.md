@@ -29,11 +29,20 @@ FRIIS is at a public address since Nov 27 (tracker Task 56, open item A7), check
 - **Auth0's post-login Action is a file** with its own tests, `deploy/auth0/post-login.js` (`make action`).
 - `deploy/azure/deploy.py --approval` puts the new keys and settings on the app that exists and touches nothing else.
 
+**Built on Nov 29, not deployed and not switched on** (ADR-019; review log F127; part of uploads, `FRIIS_UPLOADS=on`):
+
+- **A ninth agent, the document screener (A9)**, works on an uploaded document before anything of it is stored. Three tools that are code (`withhold_orders`, `redact_text`, `corpus_relevance`) and one GPT-5 Mini call at most (prompt `a9_document_screener`). It is declared under `upload_agents` in `config/agents.yaml`: no question's path changes.
+- **A passage that gives its reader an order is taken out**, and the rest of the document is kept. Until now the whole document was refused. A document that lost a passage is its uploader's alone until a reviewer shares it, whoever uploaded it.
+- **Personal data and keys are masked** with a fixed mark, `[removed: email address]`, before the text is embedded: email addresses, phone numbers, account, card and ID numbers, keys and passwords.
+- **A document about another subject is refused**: its passages are measured against the seven shipped documents, and GPT-5 Mini gives one of two labels where that measure is undecided. No verdict is no upload (503).
+- **What was done is kept with the document** (`CorpusDocument.screening`, migration 0010) and shown after an upload and on Admin's Documents tab. Admin's Agents tab shows the ninth agent (`upload_agents` in the configuration).
+- The agent rewrites nothing: every stored word is the document's own.
+
 **Built on Nov 28, not deployed and not switched on** (ADR-018; review log F125):
 
 - **Uploaded policy documents**, behind `FRIIS_UPLOADS=on`: a PDF added from the Ask screen joins the corpus, in the same table and the same vector collection as the seven, and every question searches it. Five operations (`listDocuments`, `readDocument`, `uploadDocument`, `shareDocument`, `removeDocument`); the contract has 36.
 - **A visitor's upload is their own** until a reviewer who may act shares it from Admin's new Documents tab; one of the four roles' is shared at once.
-- **Guardrails on a file:** read by a child process with limits on time and memory, no file it may write and no key in its environment, and its reply checked against the limits again; text only; 5 MB, 40 pages, 400 passages; characters a screen does not draw removed, and look-alike letters folded for the guard; the whole document refused if any passage gives its reader an order; the file itself not kept; three uploads a person, which holds when two end at the same moment.
+- **Guardrails on a file:** read by a child process with limits on time and memory, no file it may write and no key in its environment, and its reply checked against the limits again; text only; 5 MB, 40 pages, 400 passages; characters a screen does not draw removed, and look-alike letters folded for the guard; the whole document refused if any passage gives its reader an order (changed on Nov 29, above); the file itself not kept; three uploads a person, which holds when two end at the same moment.
 - **An answer says where each source is from**: a citation carries `uploaded`, `title` and `found_by` (the vector search, the keyword search, or both), and the Sources tab shows it for every source. A ticket marks each quoted clause that comes from an uploaded document and names the document.
 - **A 405 names every method its path has** (found by fuzzing: FastAPI answers for the first route of a path only).
 - An evaluation reads the shipped documents only, and ingesting the seven again leaves uploads alone.

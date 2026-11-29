@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { type Api, ApiProblem } from "../api/client";
 import type { CorpusDocument, DocumentList, DocumentText, Role } from "../api/types";
 import { ROLES } from "../roles";
+import { screeningSaid } from "../screening";
 import { Icon } from "./Icon";
 
 /**
@@ -12,8 +13,9 @@ import { Icon } from "./Icon";
  * the uploads that wait for a reviewer.
  *
  * A visitor's upload answers only that visitor's own questions until a reviewer who
- * may act shares it. So a reviewer reads its passages here first, then shares it with
- * every question, or removes it. Both ask before they act. What a caller may do is the
+ * may act shares it, and so does any upload the document screener took a passage out of
+ * (ADR-019). So a reviewer reads its passages and what the screener did here first, then
+ * shares it with every question, or removes it. Both ask before they act. What a caller may do is the
  * API's decision (`may_share`, `yours`); this draws the buttons it allows, and the API
  * refuses the rest whatever a page shows.
  */
@@ -124,7 +126,7 @@ export function DocumentsPanel({ api, role }: { api: Api; role: Role }) {
           <h2>What every question searches</h2>
           <p className="quiet">
             {list.uploads === "on"
-              ? `The documents that ship with FRIIS, and the PDFs people uploaded from the Ask screen. One of the four roles' upload is shared at once. A visitor's waits here: only that visitor's questions read it until a reviewer shares it.${waiting > 0 ? ` ${waiting} ${waiting === 1 ? "waits" : "wait"}.` : ""}`
+              ? `The documents that ship with FRIIS, and the PDFs people uploaded from the Ask screen. One of the four roles' upload is shared at once, unless a passage was taken out of it. Such an upload, and a visitor's, waits here: only its uploader's questions read it until a reviewer shares it.${waiting > 0 ? ` ${waiting} ${waiting === 1 ? "waits" : "wait"}.` : ""}`
               : "Uploads are off here (FRIIS_UPLOADS). Every question searches the documents that ship with FRIIS, listed below."}
           </p>
         </header>
@@ -175,6 +177,11 @@ export function DocumentsPanel({ api, role }: { api: Api; role: Role }) {
                       {document.uploaded && (
                         <span className="documents__by quiet">{uploadedBy(document.uploaded_role)}</span>
                       )}
+                      {screeningSaid(document.screening).map((sentence) => (
+                        <span key={sentence} className="documents__by quiet">
+                          {sentence}
+                        </span>
+                      ))}
                     </th>
                     <td className="figure">{document.pages}</td>
                     <td className="figure">{document.passages}</td>

@@ -73,6 +73,9 @@ class AgentBudget(BaseModel):
 class Budgets(BaseModel):
     graph: GraphBudget
     agents: dict[str, AgentBudget]
+    # Agents outside a question's run (ADR-019): the document screener, which works on
+    # an upload. Held to the same rules as the eight, and counted in none of their caps.
+    upload_agents: dict[str, AgentBudget] = Field(default_factory=dict)
 
 
 @lru_cache

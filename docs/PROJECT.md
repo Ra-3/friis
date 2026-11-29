@@ -140,7 +140,7 @@ flowchart TB
 | Database | `db/*.py`, `db/migrations/` | Versioned migrations, the connection pool, Neon first and a local failover |
 | Web client | `frontend/src/` | Five screens: Ask, Sign-off queue, Operations, Admin, Service status |
 
-**The eight agents** (`config/agents.yaml`). A1, A2, A7 and A8 run on every question; A3 to A6 are the specialists the plan chooses from.
+**The eight agents** (`config/agents.yaml`). A1, A2, A7 and A8 run on every question; A3 to A6 are the specialists the plan chooses from. A ninth, the document screener (A9), is no step of a question: it works on an uploaded document before it is stored (ADR-019, below).
 
 | Agent | Role | Tools | Model calls at most |
 | --- | --- | --- | --- |
@@ -209,7 +209,7 @@ The wiring is in `build_graph` at the end of `orchestration/graph.py`: every spe
 4. Write the 374 chunks to PostgreSQL (`document_chunks`) with a corpus version, a hash of the PDFs.
 5. Embed each chunk with `text-embedding-3-small` and store the vector in Astra DB. Without Astra DB keys the vectors are built in memory when the API starts.
 
-**Uploaded documents** (Nov 28, ADR-018; off unless `FRIIS_UPLOADS=on`). A person may add a PDF to the corpus from the Ask screen. It is read by a child process with limits (`retrieval/upload_reader.py`), refused whole if any passage gives its reader an order, embedded, and stored in the same table and the same vector collection as the seven, under an ID from `FRIIS-DOC-101`. One of the four roles' upload is searched by every question at once; a visitor's is searched by that visitor's questions only, until a reviewer shares it from Admin. An evaluation leaves uploads out, so its figures describe the seven documents.
+**Uploaded documents** (Nov 28, ADR-018; off unless `FRIIS_UPLOADS=on`). A person may add a PDF to the corpus from the Ask screen. It is read by a child process with limits (`retrieval/upload_reader.py`). Then the document screener, agent A9 (Nov 29, ADR-019; `retrieval/screening.py`), takes out every passage that gives its reader an order, masks personal data and keys with a fixed mark, and refuses a document that is not about what the seven are about: its passages are measured against theirs, and GPT-5 Mini gives one of two labels where that measure is undecided. The agent rewrites nothing. What is left is embedded and stored in the same table and the same vector collection as the seven, under an ID from `FRIIS-DOC-101`. One of the four roles' upload is searched by every question at once; a visitor's, and any upload a passage was taken out of, is searched by its uploader's questions only, until a reviewer shares it from Admin. An evaluation leaves uploads out, so its figures describe the seven documents.
 
 Since Nov 27 a reviewer can start the same pipeline from the Admin screen (`POST /api/v1/ingestions`, `retrieval/ingestion.py`). A **preview** runs steps 1 to 3 on the real documents, reports what each did and shows a clause and a table row as they would be stored; it writes nothing and does not connect to the vector store. A **run** also does steps 4 and 5, with an `audit_log` row that says who started it, and rebuilds the service's search index. Nothing is uploaded: the evaluation's ground truth is tied to these seven documents.
 

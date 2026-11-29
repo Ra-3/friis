@@ -68,6 +68,28 @@ describe("the Admin screen's documents", () => {
     expect(row("FRIIS-DOC-102").queryByRole("button", { name: /Share/ })).not.toBeInTheDocument();
   });
 
+  it("says what the screener did to each upload, so a reviewer shares knowing it", async () => {
+    const held: CorpusDocument = {
+      ...WAITING,
+      uploaded_role: "portfolio_manager",
+      screening: {
+        masked: { "phone number": 1 },
+        withheld_pages: [2],
+        measured: 7,
+        related: 4,
+        judged_by: "measure",
+      },
+    };
+    await panel(fakeApi({ documents: vi.fn(async () => listOf([SHIPPED, held])) }));
+    const mine = row("FRIIS-DOC-101");
+    expect(mine.getByText(/Taken out: text on page 2 that gave its reader an order\./)).toBeInTheDocument();
+    expect(mine.getByText(/Masked: 1 phone number\./)).toBeInTheDocument();
+    expect(mine.getByText(/4 of 7 passages measured are close/)).toBeInTheDocument();
+    // One of the four roles uploaded it, and it still waits: a passage was taken out of it.
+    expect(mine.getByText("Waiting: only its uploader's questions read it")).toBeInTheDocument();
+    expect(screen.getByText(/unless a passage was taken out of it/)).toBeInTheDocument();
+  });
+
   it("shows a document's passages before it is shared, so sharing is never blind", async () => {
     const text: DocumentText = {
       document: WAITING,

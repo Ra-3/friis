@@ -299,8 +299,60 @@ function Technique({ text }: { text: string }) {
   );
 }
 
+/** The agents outside a question's run. An API older than this page lists none: the
+ * page reloads when it changes and the API does not, so the page must not need them. */
+function uploadAgentsOf(configuration: Configuration): Configuration["upload_agents"] {
+  return (configuration as Partial<Configuration>).upload_agents ?? [];
+}
+
+/**
+ * The agents outside a question's run (ADR-019): the document screener, which works on
+ * an uploaded document before anything of it is stored. It has the same card as the
+ * eight, and stands apart from their map because no route sends it out.
+ */
+function UploadAgents({ configuration }: { configuration: Configuration }) {
+  return (
+    <>
+      {uploadAgentsOf(configuration).map((agent) => (
+        <section key={agent.id} className="prompt panel screener" aria-label={`${agent.short} ${agent.name}`}>
+          <p className="prompt__key">
+            <span className="chip">{agent.short}</span>
+            <strong>{agent.name}</strong>
+          </p>
+          <p>
+            Outside a question&apos;s run: it works on an uploaded policy document, before anything of it
+            is stored. It takes out text that gives its reader an order, masks personal data and keys,
+            and measures the document against the ones that ship with FRIIS. Where that measure does
+            not settle the subject it asks GPT-5 Mini once, for one of two labels. It rewrites nothing.
+          </p>
+          <p className="prompt__facts">
+            {agent.tools.map((tool) => (
+              <span key={tool} className="chip mono">
+                {tool}
+              </span>
+            ))}
+          </p>
+          <p className="prompt__facts">
+            <span className="chip chip--model">
+              {agent.max_llm_calls} model call{agent.max_llm_calls === 1 ? "" : "s"} at most
+            </span>
+            <span className="chip">{agent.max_tool_calls} tool calls at most</span>
+            <span className="chip">{agent.max_output_tokens} tokens out at most</span>
+            {agent.prompts.map((prompt) => (
+              <span key={prompt} className="chip mono">
+                {prompt}
+              </span>
+            ))}
+          </p>
+        </section>
+      ))}
+    </>
+  );
+}
+
 function PromptsAndTools({ configuration }: { configuration: Configuration }) {
-  const short = new Map(configuration.agents.map((agent) => [agent.id, agent.short]));
+  const everyAgent = [...configuration.agents, ...uploadAgentsOf(configuration)];
+  const short = new Map(everyAgent.map((agent) => [agent.id, agent.short]));
   return (
     <div className="prompts">
       <section aria-label="Prompts">
@@ -667,7 +719,12 @@ export function AdminView({
 
   const tabs: Tab<TabId>[] = [
     { id: "overview", label: "Overview" },
-    { id: "agents", label: "Agents", count: configuration?.agents.length },
+    {
+      id: "agents",
+      label: "Agents",
+      // The eight of a question, and the one that screens an upload.
+      count: configuration ? configuration.agents.length + uploadAgentsOf(configuration).length : undefined,
+    },
     { id: "prompts", label: "Prompts and tools", count: configuration ? configuration.prompts.length + configuration.tools.length : undefined },
     { id: "policy", label: "Policy" },
     { id: "access", label: "Access", count: configuration?.operations.length },
@@ -726,6 +783,7 @@ export function AdminView({
                 </button>
               </div>
               <AgentMap configuration={configuration} />
+              <UploadAgents configuration={configuration} />
             </>
           )}
           {tab === "prompts" && <PromptsAndTools configuration={configuration} />}

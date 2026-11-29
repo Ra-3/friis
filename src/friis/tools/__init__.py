@@ -7,6 +7,11 @@ Deterministic, in this package:
 - sql_query: allow-listed, parameterised, read-only queries (includes sector_exposure).
 - calculator: safe arithmetic for checking a draft's numbers.
 
+For an uploaded document (ADR-019), all code:
+- withhold_orders: passages that give their reader an order are taken out.
+- redact_text: personal data and keys are masked with a fixed mark.
+- corpus_relevance: how many passages are close to one of the shipped documents'.
+
 External (ADR-008), context only, never authority:
 - benchmark_returns: index returns from Yahoo Finance.
 - web_search: Tavily or Serper with a key, otherwise DuckDuckGo.
@@ -80,5 +85,21 @@ TOOLS = {
         ),
         Tool("confidence", "friis.agents.confidence:confidence", "Deterministic confidence score"),
         Tool("calculator", "friis.tools.calculator:calculate", "Safe arithmetic"),
+        # The document screener's (ADR-019): what an upload goes through before it is stored.
+        Tool(
+            "withhold_orders",
+            "friis.retrieval.screening:withhold_orders",
+            "Passages that give their reader an order, taken out of an upload",
+        ),
+        Tool(
+            "redact_text",
+            "friis.guardrails.redaction:redact_text",
+            "Personal data and keys, masked with a fixed mark",
+        ),
+        Tool(
+            "corpus_relevance",
+            "friis.retrieval.screening:corpus_relevance",
+            "How close an upload is to the shipped documents",
+        ),
     ]
 }

@@ -21,6 +21,7 @@ export type Citation = Schemas["Citation"];
 export type CorpusDocument = Schemas["CorpusDocument"];
 /** Every document the caller's questions search, and whether uploading is switched on. */
 export type DocumentList = Schemas["DocumentList"];
+export type DocumentScreening = Schemas["DocumentScreening"];
 /** One document's passages, as an answer would quote them. */
 export type DocumentText = Schemas["DocumentText"];
 export type SharedDocument = Schemas["SharedDocument"];

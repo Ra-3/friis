@@ -693,6 +693,24 @@ ADMIN_CONFIGURATION: Example = {
             "timeout_s": 0.5,
         },
     ],
+    # The one agent outside a question's run: it screens an uploaded document (ADR-019).
+    "upload_agents": [
+        {
+            "id": "a9_document_screener",
+            "short": "A9",
+            "name": "Document screener",
+            "steps": ["screen_upload"],
+            "tools": ["withhold_orders", "redact_text", "corpus_relevance"],
+            "model_tier": "router",
+            "prompts": ["a9_document_screener.v1"],
+            "max_steps": 4,
+            "max_llm_calls": 1,
+            "max_tool_calls": 3,
+            "max_input_tokens": 1500,
+            "max_output_tokens": 150,
+            "timeout_s": 5.0,
+        },
+    ],
     "prompts": [
         {
             "id": "a1_answer_summary",
@@ -846,7 +864,11 @@ ADMIN_DATA: Example = {
     "users": 0,
 }
 ADMIN_CONFIGURATION_RESPONSES = returns(
-    200, asDeployed=named("Three of the eight agents, and a few of each list", ADMIN_CONFIGURATION)
+    200,
+    asDeployed=named(
+        "Three of the eight agents, the document screener, and a few of each list",
+        ADMIN_CONFIGURATION,
+    ),
 )
 ADMIN_DATA_RESPONSES = returns(
     200, afterTwoTickets=named("finance-v2 and the corpus, two tickets waiting", ADMIN_DATA)

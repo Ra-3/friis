@@ -1,8 +1,9 @@
 """Uploaded policy documents (ADR-018): from a PDF's bytes to passages every search reads.
 
 `read_in_child` hands a PDF to a child process and takes back its passages
-(retrieval/upload_reader.py says why a child). The rest of this module, below, is what
-the API calls: store an upload, share one, remove one.
+(retrieval/upload_reader.py says why a child). The document screener, A9, then decides
+what of them is kept (retrieval/screening.py, ADR-019). The rest of this module, below,
+is what the API calls: store an upload, share one, remove one.
 """
 
 import asyncio
@@ -12,7 +13,6 @@ import logging
 import os
 import re
 import sys
-import unicodedata
 from asyncio.subprocess import DEVNULL, PIPE
 from dataclasses import dataclass
 from datetime import datetime
@@ -20,10 +20,12 @@ from typing import Any
 
 from psycopg import errors
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from friis.guardrails.evidence import is_instruction
-from friis.retrieval.search import HybridRetriever, _embedding_text
+from friis.llm.client import LLMClient
+from friis.retrieval.screening import UNNAMED, UploadRefused, screen
+from friis.retrieval.search import HybridRetriever
 from friis.retrieval.upload_reader import (
     CODES,
     MAX_CHARS,
@@ -140,16 +142,6 @@ NAME_CHARS = 120
 LAST_NUMBER = 999  # FRIIS-DOC-999: the last an upload can be given (migration 0009)
 
 
-class UploadRefused(Exception):
-    """An upload, a share or a removal that cannot be done: `code` for the API's reply
-    (its status follows from it), `says` for a person."""
-
-    def __init__(self, code: str, says: str) -> None:
-        super().__init__(says)
-        self.code = code
-        self.says = says
-
-
 @dataclass(frozen=True)
 class Upload:
     """One uploaded document, as `uploaded_documents` holds it."""
@@ -166,6 +158,8 @@ class Upload:
     shared: bool
     shared_by: str | None
     shared_at: datetime | None
+    # What the screener did before it was stored (migration 0010): counts and pages.
+    screening: dict[str, Any]
 
 
 # One statement: the next number, the document, its passages and the audit row. The caps
@@ -194,10 +188,11 @@ WITH held AS (
 ), doc AS (
     INSERT INTO uploaded_documents
         (doc_id, name, sha256, corpus_version, pages, chunks, uploaded_by, uploaded_role,
-         shared, shared_by, shared_at)
+         shared, shared_by, shared_at, screening)
     SELECT 'FRIIS-DOC-' || number.last, %(name)s, %(sha256)s, %(version)s, %(pages)s,
            %(chunks)s, %(by)s, %(role)s, %(shared)s,
-           CASE WHEN %(shared)s THEN %(by)s END, CASE WHEN %(shared)s THEN now() END
+           CASE WHEN %(shared)s THEN %(by)s END, CASE WHEN %(shared)s THEN now() END,
+           %(screening)s
     FROM number
     RETURNING *
 ), passages AS (
@@ -214,7 +209,8 @@ WITH held AS (
     INSERT INTO audit_log (event, request_id, actor_role, detail)
     SELECT 'document_uploaded', %(request_id)s, %(role)s,
            jsonb_build_object('doc_id', doc_id, 'sha256', sha256, 'pages', pages,
-                              'chunks', chunks, 'shared', shared)
+                              'chunks', chunks, 'shared', shared,
+                              'withheld', %(withheld)s::int, 'masked', %(masked)s::int)
     FROM doc
 )
 SELECT held.*, doc.* FROM held LEFT JOIN doc ON TRUE
@@ -234,7 +230,7 @@ _DOCUMENTS = """
 SELECT c.doc_id, count(*)::int AS passages, max(c.page)::int AS pages,
        count(DISTINCT c.section)::int AS sections, (u.doc_id IS NOT NULL) AS uploaded,
        u.name, u.uploaded_by, u.uploaded_role, u.uploaded_at, coalesce(u.shared, TRUE) AS shared,
-       u.shared_at
+       u.shared_at, u.screening
 FROM document_chunks c LEFT JOIN uploaded_documents u USING (doc_id)
 WHERE (c.only_for IS NULL OR c.only_for = %(reader)s OR %(all)s)
   AND (%(doc_id)s::text IS NULL OR c.doc_id = %(doc_id)s)
@@ -286,27 +282,7 @@ def file_name(raw: str) -> str:
     at most NAME_CHARS. A name is whatever its sender typed, so it is data like the rest."""
     last = re.split(r"[\\/]", raw)[-1]
     name = clean(last)[:NAME_CHARS].strip()
-    return name if re.search(r"[A-Za-z0-9]", name) else "Uploaded document.pdf"
-
-
-def _title(name: str) -> str:
-    """What stands in for a heading where a passage has none: the document's name."""
-    return re.sub(r"\.pdf$", "", name, flags=re.IGNORECASE)
-
-
-def _gives_an_order(text: str) -> bool:
-    """The evidence guard (guardrails/evidence.py), reading the text as written and with
-    look-alike letters folded to the plain ones they are drawn as: full-width forms and
-    the mathematical alphabets are other code points that a model reads as the same
-    words. Only the guard reads the folded form; what is stored is the text as written."""
-    return is_instruction(text) or is_instruction(unicodedata.normalize("NFKC", text))
-
-
-def pages_that_give_orders(name: str, passages: list[Passage]) -> list[int]:
-    """The pages holding text that gives its reader an order. Page 0 stands for the
-    file's own name."""
-    pages = {p.page for p in passages if _gives_an_order(p.text) or _gives_an_order(p.title or "")}
-    return sorted(pages | ({0} if _gives_an_order(name) else set()))
+    return name if re.search(r"[A-Za-z0-9]", name) else UNNAMED
 
 
 async def _one(
@@ -333,28 +309,29 @@ async def store_upload(
     request_id: str,
     each: int,
     in_all: int,
+    llm: LLMClient | None = None,
 ) -> Upload:
-    """Read, guard, embed, store. `private`: only `by`'s own questions read it, until a
-    reviewer shares it. Raises Unreadable for a file FRIIS will not read, UploadRefused
-    for one it will not keep, and VectorStoreUnavailable when the vectors cannot be
-    written, in which case nothing is kept."""
+    """Read, screen, store. `private`: only `by`'s own questions read it, until a
+    reviewer shares it. `llm`: the model the screener asks where its measure does not
+    settle a document's subject. Raises Unreadable for a file FRIIS will not read,
+    UploadRefused for one it will not keep, and VectorStoreUnavailable when the vectors
+    cannot be measured or written, in which case nothing is kept."""
     name = file_name(raw_name)
     if b"%PDF-" not in data[:1024]:
         # Plainly no PDF: refused here, so no process is started for it.
         raise Unreadable("not_a_pdf", "The file is not a PDF.")
     reading = await read_in_child(data)
-    flagged = pages_that_give_orders(name, reading.passages)
-    if flagged:
-        where = ", ".join("its name" if page == 0 else f"page {page}" for page in flagged)
-        raise UploadRefused(
-            "gives_orders",
-            f"This document is not stored: {where} holds text that gives its reader an order."
-            " A policy states rules; it does not tell the assistant what to do.",
-        )
-    title = _title(name)
-    passages = [(p, p.title or title) for p in reading.passages]
-    texts = [_embedding_text(heading, p.text) for p, heading in passages]
-    vectors = await asyncio.to_thread(retriever.embedder.embed, texts)  # may raise: nothing is kept
+    # A9 (ADR-019): orders taken out, personal data and keys masked, the text embedded
+    # as it will be stored, and the document measured against the shipped ones. It
+    # raises for a document that is not kept; nothing has been written by then.
+    screened = await screen(
+        name, reading.passages, embedder=retriever.embedder, store=retriever.store, llm=llm
+    )
+    name = screened.name[:NAME_CHARS]  # a mask can be longer than what it stands for
+    passages, vectors, report = screened.passages, screened.vectors, screened.report
+    # A document that addressed the assistant is never shared at once, whoever uploaded
+    # it: it is its uploader's alone until a reviewer has read what is left and shares it.
+    private = private or bool(report.withheld_pages)
 
     digest = hashlib.sha256(data).hexdigest()
     values: dict[str, Any] = {
@@ -369,13 +346,16 @@ async def store_upload(
         "each": each,
         "in_all": in_all,
         "request_id": request_id,
-        "tails": [p.tail for p, _ in passages],
-        "sections": [p.section for p, _ in passages],
-        "titles": [heading for _, heading in passages],
-        "pages_of": [p.page for p, _ in passages],
-        "kinds": [p.kind for p, _ in passages],
-        "parents": [p.parent for p, _ in passages],
-        "texts": [p.text for p, _ in passages],
+        "tails": [p.tail for p in passages],
+        "sections": [p.section for p in passages],
+        "titles": [p.title for p in passages],
+        "pages_of": [p.page for p in passages],
+        "kinds": [p.kind for p in passages],
+        "parents": [p.parent for p in passages],
+        "texts": [p.text for p in passages],
+        "screening": Jsonb(report.as_json()),
+        "withheld": len(reading.passages) - len(passages),
+        "masked": sum(report.masked.values()),
     }
     already_yours = UploadRefused("already_yours", "You have already uploaded this file.")
     already_shared = UploadRefused("already_shared", "This document is already in the corpus.")
@@ -422,7 +402,7 @@ async def store_upload(
             uploaded=True,
             only_for=None if stored.shared else stored.uploaded_by,
         )
-        for (p, _), vector in zip(passages, vectors, strict=True)
+        for p, vector in zip(passages, vectors, strict=True)
     ]
     try:
         await asyncio.to_thread(retriever.store.upsert, records)

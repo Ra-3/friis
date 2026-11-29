@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from friis.agents.budgets import load_budgets
+from friis.agents.budgets import AgentBudget, load_budgets
 from friis.orchestration.graph import INTENT_ROUTE
 from friis.orchestration.plan import SPECIALISTS, complete, route_of
 from friis.prompts import load_prompts
@@ -24,13 +24,19 @@ DATA_VARIABLES = {
 }
 
 
+def every_agent() -> dict[str, AgentBudget]:
+    """The eight of a question, and the one that screens an upload (ADR-019)."""
+    budgets = load_budgets()
+    return budgets.agents | budgets.upload_agents
+
+
 def test_every_llm_agent_has_a_prompt():
-    llm_agents = {name for name, a in load_budgets().agents.items() if a.max_llm_calls}
+    llm_agents = {name for name, a in every_agent().items() if a.max_llm_calls}
     assert llm_agents == {p.agent for p in load_prompts().values()}
 
 
 def test_prompts_fit_their_agents_budget_and_tier():
-    agents = load_budgets().agents
+    agents = every_agent()
     for p in load_prompts().values():
         assert p.model_tier == agents[p.agent].model_tier, p.key
         assert p.max_output_tokens <= agents[p.agent].max_output_tokens, p.key
