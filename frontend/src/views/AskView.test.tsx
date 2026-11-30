@@ -6,7 +6,7 @@ import { type Api, ApiProblem } from "../api/client";
 import type { PlanPreview, QueryEvent } from "../api/types";
 import { failClosed, summarisedAnswer } from "../test/contract";
 import { EXAMPLES } from "../suggestions";
-import { AskView } from "./AskView";
+import { AskView, type Conversation } from "./AskView";
 
 function fakeApi(overrides: Partial<Api> = {}): Api {
   return {
@@ -430,6 +430,59 @@ describe("AskView", () => {
   });
 });
 
+describe("AskView, a conversation the reader comes back to", () => {
+  /** The desk's part: what is kept while another screen is open. */
+  function desk() {
+    let kept: Conversation | null = null;
+    return {
+      recall: () => kept,
+      keep: vi.fn((conversation: Conversation) => {
+        kept = conversation;
+      }),
+    };
+  }
+
+  async function askFirst(api: Api, held: ReturnType<typeof desk>) {
+    const view = render(<AskView api={api} role="risk_manager" {...held} />);
+    await userEvent.click(screen.getByRole("button", { name: EXAMPLES[2] }));
+    await userEvent.click(screen.getByRole("button", { name: "Ask FRIIS" }));
+    await screen.findByText("With a person");
+    return view;
+  }
+
+  it("shows its answers again, and the next question is asked in the same conversation", async () => {
+    const api = fakeApi();
+    const held = desk();
+    const { unmount } = await askFirst(api, held);
+    const [request] = vi.mocked(api.ask).mock.calls[0]!;
+    unmount(); // to the Documents screen, to add a PDF
+
+    render(<AskView api={api} role="risk_manager" {...held} />);
+    expect(screen.getByText("With a person")).toBeInTheDocument();
+    expect(screen.getByText(EXAMPLES[2]!)).toBeInTheDocument(); // the question that was asked
+    expect(screen.queryByRole("region", { name: "Example questions" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ask a question" }));
+    await userEvent.type(screen.getByLabelText("Your question"), "And its technology exposure?");
+    await userEvent.click(screen.getByRole("button", { name: "Ask FRIIS" }));
+    await waitFor(() => expect(api.ask).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.ask).mock.calls[1]![0].thread_id).toBe(request.thread_id);
+    expect(await screen.findByText("Earlier in this conversation")).toBeInTheDocument();
+  });
+
+  it("is gone once the reader starts a new one", async () => {
+    const api = fakeApi();
+    const held = desk();
+    const { unmount } = await askFirst(api, held);
+    const [request] = vi.mocked(api.ask).mock.calls[0]!;
+    await userEvent.click(screen.getByRole("button", { name: "New conversation" }));
+    unmount();
+    render(<AskView api={api} role="risk_manager" {...held} />);
+    expect(screen.getByRole("region", { name: "Example questions" })).toBeInTheDocument();
+    expect(screen.queryByText("With a person")).not.toBeInTheDocument();
+    expect(held.recall()!.thread).not.toBe(request.thread_id);
+  });
+});
+
 describe("AskView, the documents FRIIS searches", () => {
   const on = {
     uploads: "on" as const,
@@ -438,13 +491,14 @@ describe("AskView, the documents FRIIS searches", () => {
     documents: [],
   };
 
-  it("offers an upload under the question box where uploads are switched on", async () => {
+  it("names the way to the documents under the question box where uploads are switched on", async () => {
     render(<AskView api={fakeApi({ documents: vi.fn(async () => on) })} role="portfolio_manager" />);
-    const strip = within(await screen.findByRole("region", { name: "Documents" }));
-    expect(strip.getByRole("button", { name: "Upload a policy document" })).toBeInTheDocument();
-    // It is part of the question box, and no button of it sends the question.
-    expect(strip.getByRole("button", { name: "Upload a policy document" })).toHaveAttribute("type", "button");
+    const line = within(await screen.findByRole("region", { name: "Documents" }));
+    expect(line.getByRole("link", { name: "See the documents or add one" })).toHaveAttribute("href", "/documents/");
     expect(screen.getByRole("region", { name: "Documents" }).closest("form")).toHaveClass("composer");
+    // A document is added on the Documents screen, and nothing here sends the question.
+    expect(line.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("A PDF to upload")).not.toBeInTheDocument();
   });
 
   it("is the question box it always was where uploads are off", async () => {

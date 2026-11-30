@@ -350,6 +350,28 @@ describe("AnswerSheet, the run behind the answer", () => {
     expect(sources.getByText("FRIIS-DOC-005 §4").closest("li")).toHaveClass("sources__lit");
   });
 
+  it("says so when the summary compares an uploaded document with FRIIS's own policies", () => {
+    const base = summarisedAnswer();
+    const compared: QueryResponse = {
+      ...base,
+      summary: {
+        writer: "gpt-5-mini-2025-08-07",
+        sentences: [
+          { text: "FRIIS's own policies state 8%.", sources: base.summary!.sentences[0]!.sources },
+          { text: "The uploaded document states 10%.", sources: ["FRIIS-DOC-101 §p1b"] },
+        ],
+      },
+    };
+    render(<AnswerSheet question={QUESTION} response={compared} />);
+    const summary = within(screen.getByRole("region", { name: "Summary" }));
+    expect(summary.getByText(/The uploaded document states 10%\./)).toBeInTheDocument();
+    expect(
+      summary.getByText(/Comparison written by GPT-5 Mini: what FRIIS's own policies state beside what an uploaded document states/),
+    ).toBeInTheDocument();
+    expect(summary.getByText(/FRIIS takes no limit from an upload/)).toBeInTheDocument();
+    expect(summary.queryByText(/Summary written by GPT-5 Mini/)).not.toBeInTheDocument();
+  });
+
   it("shows the checked evidence while its summary is still being written", () => {
     const released: QueryResponse = { ...summarisedAnswer(), summary: null };
     const running: QueryEvent[] = [

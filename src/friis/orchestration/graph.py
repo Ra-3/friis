@@ -119,7 +119,12 @@ from friis.orchestration.plan import (
 )
 from friis.orchestration.preview import MODEL, build_preview
 from friis.orchestration.routing import RouteDecision, decide_route, matching_rules
-from friis.orchestration.summary import evidence_lines, rewrite_request, summary_problems
+from friis.orchestration.summary import (
+    compares,
+    evidence_lines,
+    rewrite_request,
+    summary_problems,
+)
 from friis.policy import load_policy
 from friis.prompts import load_prompts
 from friis.retrieval.embeddings import embedder_from_environment
@@ -618,7 +623,12 @@ PROMPTS_CALLED: dict[str, str] = {
     "a3_query_rewriter": "Once, when a search of the documents is weak",
     "a4_template_selector": "When no rule picks a query for the question",
     "a1_answer_summary": "For a released answer from the documents (answer_writer: hybrid)",
+    "a1_upload_comparison": (
+        "In the summary's place, when the answer quotes an uploaded document beside"
+        " FRIIS's own policies"
+    ),
     "a8_answer_verifier": "To check that summary, after code has (summary_critic: model)",
+    "a8_comparison_verifier": "To check that comparison, after code has, in the checker's place",
     "a1_answer_writer": "Only with answer_writer: model, for experiments",
 }
 
@@ -1605,30 +1615,45 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
         attempt = state.get("summary_attempt", 0) + 1
         earlier, review = state.get("summary"), state.get("critique") or {}
         lines, sources = evidence_lines(state["draft"])
+        comparing = compares(state["draft"])
         summary: Summary | None = None
-        with step("summarise", attempt=attempt) as span:
+        with step("summarise", attempt=attempt, comparing=comparing) as span:
             span.content["input"] = {"evidence": lines, "critique": review.get("problems", [])}
             try:
                 if _time_left(state) < MIN_CALL_S:
                     raise TimeoutError("no time left for a summary")
-                reply = await _ask(
-                    "a1_answer_summary",
-                    "a1_supervisor",
-                    {
-                        "question": state["question"],
-                        "user_role": state["role"],
-                        "evidence": lines,
-                        "sources": sources,
-                        "critique": (
-                            rewrite_request(earlier, review["problems"])
-                            if earlier is not None and review.get("problems")
-                            else "(none)"
-                        ),
-                    },
-                    state["usage"],
-                    retry=False,  # the answer is out already: a late summary helps no one
-                    within=_time_left(state),
-                )
+                values = {
+                    "question": state["question"],
+                    "user_role": state["role"],
+                    "evidence": lines,
+                    "sources": sources,
+                    "critique": (
+                        rewrite_request(earlier, review["problems"])
+                        if earlier is not None and review.get("problems")
+                        else "(none)"
+                    ),
+                }
+                # retry=False: the answer is out already, and a late summary helps no one.
+                if comparing:
+                    # An uploaded document is quoted beside FRIIS's own policies: the
+                    # summary says what each states and where they differ (ADR-019).
+                    reply = await _ask(
+                        "a1_upload_comparison",
+                        "a1_supervisor",
+                        values,
+                        state["usage"],
+                        retry=False,
+                        within=_time_left(state),
+                    )
+                else:
+                    reply = await _ask(
+                        "a1_answer_summary",
+                        "a1_supervisor",
+                        values,
+                        state["usage"],
+                        retry=False,
+                        within=_time_left(state),
+                    )
                 sentences = [
                     SummarySentence(
                         text=str(s["text"]).strip(), sources=[str(x) for x in s["sources"]]
@@ -1677,22 +1702,35 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
                 try:
                     if _time_left(state) < MIN_CALL_S:
                         raise TimeoutError("no time left to check the summary")
-                    reply = await _ask(
-                        "a8_answer_verifier",
-                        "a8_answer_verifier",
-                        {
-                            "question": state["question"],
-                            "summary": "\n".join(
-                                f"- {s.text} (sources: {', '.join(s.sources)})"
-                                for s in summary.sentences
-                            ),
-                            "evidence": evidence_lines(written)[0],
-                            "code_checks": CODE_CHECKS_PASSED,
-                        },
-                        state["usage"],
-                        retry=False,
-                        within=_time_left(state),
-                    )
+                    shown = {
+                        "question": state["question"],
+                        "summary": "\n".join(
+                            f"- {s.text} (sources: {', '.join(s.sources)})"
+                            for s in summary.sentences
+                        ),
+                        "evidence": evidence_lines(written)[0],
+                        "code_checks": CODE_CHECKS_PASSED,
+                    }
+                    if compares(written):
+                        # A comparison has a rubric of its own (ADR-019): the plain
+                        # summary's checker sent comparisons back for their wording.
+                        reply = await _ask(
+                            "a8_comparison_verifier",
+                            "a8_answer_verifier",
+                            shown,
+                            state["usage"],
+                            retry=False,
+                            within=_time_left(state),
+                        )
+                    else:
+                        reply = await _ask(
+                            "a8_answer_verifier",
+                            "a8_answer_verifier",
+                            shown,
+                            state["usage"],
+                            retry=False,
+                            within=_time_left(state),
+                        )
                     if reply.data["verdict"] != "pass":
                         said = [str(p).strip() for p in reply.data.get("problems") or []]
                         problems = [p for p in said if p] or ["the checker named no problem"]

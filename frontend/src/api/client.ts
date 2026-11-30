@@ -7,6 +7,7 @@ import type {
   CorpusDocument,
   DataOverview,
   DecisionRequest,
+  DocumentChanges,
   DocumentList,
   DocumentText,
   EscalationTicket,
@@ -103,6 +104,10 @@ export interface Api {
   uploadDocument(role: Role, file: File): Promise<CorpusDocument>;
   /** One document's passages, as an answer would quote them. */
   readDocument(role: Role, docId: string): Promise<DocumentText>;
+  /** The PDF of a policy document that ships with FRIIS; an upload's file is not kept. */
+  documentFile(role: Role, docId: string): Promise<Blob>;
+  /** What was added, shared and removed, and when the policy documents were ingested. */
+  documentChanges(role: Role): Promise<DocumentChanges>;
   /** Share an upload with every question (a reviewer who may act). */
   shareDocument(role: Role, docId: string): Promise<SharedDocument>;
   /** Remove an upload: the caller's own, or any for a reviewer who may act. */
@@ -255,6 +260,16 @@ export function createApi(baseUrl: string, fetcher: Fetch = fetch): Api {
         role,
       ),
     readDocument: (role, docId) => json(`/api/v1/documents/${encodeURIComponent(docId)}`, {}, role),
+    async documentFile(role, docId) {
+      const path = `/api/v1/documents/${encodeURIComponent(docId)}/file`;
+      const bytes = await (await send(path, { headers: { Accept: "application/pdf" } }, role)).arrayBuffer();
+      // It is shown inside this page, so it is taken for a PDF and for nothing else, and
+      // only if it is one: a page of somebody's proxy must not be drawn as FRIIS's own.
+      const starts = new TextDecoder("latin1").decode(bytes.slice(0, 5));
+      if (starts !== "%PDF-") throw new ApiProblem("The file is not a PDF", null, "The API did not answer with a PDF.");
+      return new Blob([bytes], { type: "application/pdf" });
+    },
+    documentChanges: (role) => json("/api/v1/document-changes", {}, role),
     shareDocument: (role, docId) =>
       json(`/api/v1/documents/${encodeURIComponent(docId)}/share`, { method: "POST" }, role),
     removeDocument: (role, docId) =>

@@ -29,6 +29,16 @@ FRIIS is at a public address since Nov 27 (tracker Task 56, open item A7), check
 - **Auth0's post-login Action is a file** with its own tests, `deploy/auth0/post-login.js` (`make action`).
 - `deploy/azure/deploy.py --approval` puts the new keys and settings on the app that exists and touches nothing else.
 
+**Built on Nov 29, not deployed** (ADR-020; review log F129):
+
+- **A Documents screen**, for every role: the seven policy documents by their PDFs' names with when each was last ingested, the uploads, and a history of what was added, shared and removed, with the PDF's name, the time and the role.
+- **A policy document opens in a popup** as its own PDF, with a second tab that shows it as FRIIS reads it. An upload opens with its passages; its file is still not kept.
+- **The upload is there.** Ask keeps one line with a link, and Admin's Documents tab is gone.
+- **Two operations** (`readDocumentFile`, `listDocumentChanges`; 38 in all) and migration 0011 (`document_chunks.ingested_at`, `removed_documents`).
+- **A removed document's name is kept**, and told only to whoever could see the document.
+- **A conversation is still there** when the reader comes back to Ask from another screen.
+- **Fixed:** Admin's Data tab named an upload's version as the corpus's; the smoke test could not read a reply that is not text.
+
 **Built on Nov 29, not deployed and not switched on** (ADR-019; review log F127; part of uploads, `FRIIS_UPLOADS=on`):
 
 - **A ninth agent, the document screener (A9)**, works on an uploaded document before anything of it is stored. Three tools that are code (`withhold_orders`, `redact_text`, `corpus_relevance`) and one GPT-5 Mini call at most (prompt `a9_document_screener`). It is declared under `upload_agents` in `config/agents.yaml`: no question's path changes.
@@ -37,6 +47,7 @@ FRIIS is at a public address since Nov 27 (tracker Task 56, open item A7), check
 - **A document about another subject is refused**: its passages are measured against the seven shipped documents, and GPT-5 Mini gives one of two labels where that measure is undecided. No verdict is no upload (503).
 - **What was done is kept with the document** (`CorpusDocument.screening`, migration 0010) and shown after an upload and on Admin's Documents tab. Admin's Agents tab shows the ninth agent (`upload_agents` in the configuration).
 - The agent rewrites nothing: every stored word is the document's own.
+- **An answer that quotes an uploaded document beside FRIIS's own policies says how they compare**: its summary states what the policies say, what the upload says, and whether they differ (prompts `a1_upload_comparison` and `a8_comparison_verifier`, asked in the summary's and the checker's place; review log F128). Code sends back a comparison that passes over either in silence.
 
 **Built on Nov 28, not deployed and not switched on** (ADR-018; review log F125):
 

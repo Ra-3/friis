@@ -628,6 +628,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{doc_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The PDF of a policy document that ships with FRIIS
+         * @description Every role. The file as it ships, for the page to show. Only a document that ships with FRIIS has one here: an uploaded document's file is never kept, so its ID and an ID no document has are both a 404, told apart by nothing.
+         */
+        get: operations["readDocumentFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{doc_id}/share": {
         parameters: {
             query?: never;
@@ -642,6 +662,26 @@ export interface paths {
          * @description For a reviewer who may act (no visitor in a protected view). The upload's passages are opened to every reader, with an audit row that says who shared it. Sharing a shared document changes nothing, so the call can be made again: `vectors` is false when the vector store did not follow, and true once it has. 409 when the same file is shared already as another document. 501 unless `FRIIS_UPLOADS=on`.
          */
         post: operations["shareDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/document-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What was added to the documents, shared or removed, and when they were ingested
+         * @description Every role, newest first: each document that was added, shared or removed, with its PDF's name, when, and the role of whoever did it, and one line that says when the documents that ship with FRIIS were last ingested. A document that is not shared, or was not when it was removed, is told to its uploader and to a reviewer who may act, and to nobody else. Nobody is named. Told while uploads are off as well: what was added before stays added.
+         */
+        get: operations["listDocumentChanges"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1042,7 +1082,7 @@ export interface components {
             doc_id: string;
             /**
              * Name
-             * @description An upload's file name; null for a shipped document
+             * @description The PDF's file name; null for a shipped document whose file is not on disk
              */
             name?: string | null;
             /** Uploaded */
@@ -1069,6 +1109,11 @@ export interface components {
             uploaded_at?: string | null;
             /** Shared At */
             shared_at?: string | null;
+            /**
+             * Ingested At
+             * @description When its passages were last stored; null for passages stored before FRIIS kept the time (migration 0011)
+             */
+            ingested_at?: string | null;
             /** @description What the screener did before it was stored; null for a shipped document */
             screening?: components["schemas"]["DocumentScreening"] | null;
         };
@@ -1189,6 +1234,70 @@ export interface components {
             outcome: "approved" | "rejected";
             /** Note */
             note: string;
+        };
+        /**
+         * DocumentChange
+         * @description One line of the documents' history (ADR-020): a document that was added, shared or
+         *     removed, or the shipped documents ingested again.
+         */
+        DocumentChange: {
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "added" | "shared" | "removed" | "ingested";
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Doc Id
+             * @description The document; null for the shipped documents, ingested together
+             * @example FRIIS-DOC-101
+             */
+            doc_id?: string | null;
+            /**
+             * Name
+             * @description The PDF's file name; null where `doc_id` is
+             */
+            name?: string | null;
+            /**
+             * Role
+             * @description The role of whoever added or removed it. Null for a share, which is a reviewer's act, and for the shipped documents. Nobody is named
+             * @example portfolio_manager
+             */
+            role?: string | null;
+            /**
+             * Shared
+             * @description Every question searches it, or did when it was removed. False: it is, or was, its uploader's alone, and only they and a reviewer who may act are told this line
+             */
+            shared: boolean;
+            /**
+             * Documents
+             * @description How many documents the line is about
+             */
+            documents: number;
+            /**
+             * Pages
+             * @description Null for the shipped documents together
+             */
+            pages?: number | null;
+            /** Passages */
+            passages: number;
+        };
+        /** DocumentChanges */
+        DocumentChanges: {
+            /**
+             * Changes
+             * @description The newest 100 the caller may read
+             */
+            changes: components["schemas"]["DocumentChange"][];
+            /**
+             * Total
+             * @description How many there are in all that the caller may read
+             */
+            total: number;
         };
         /** DocumentCount */
         DocumentCount: {
@@ -5793,6 +5902,110 @@ export interface operations {
             };
         };
     };
+    readDocumentFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A document's ID */
+                doc_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The PDF's bytes */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     shareDocument: {
         parameters: {
             query?: never;
@@ -5927,6 +6140,77 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    listDocumentChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentChanges"];
+                };
+            };
+            /** @description With login on: no token, or an invalid or expired one; log in again */
+            401: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
                     "X-Request-ID"?: string;

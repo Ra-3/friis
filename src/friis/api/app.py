@@ -348,6 +348,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         admin.router,
         ingestions.router,
         documents.router,
+        documents.changes_router,
         planned.router,
     ):
         app.include_router(router, prefix=settings.api_prefix)

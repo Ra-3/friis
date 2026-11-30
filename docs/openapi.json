@@ -6212,7 +6212,8 @@
                           "model_tier": "writer",
                           "prompts": [
                             "a1_answer_summary.v1",
-                            "a1_answer_writer.v3"
+                            "a1_answer_writer.v3",
+                            "a1_upload_comparison.v1"
                           ],
                           "max_steps": 4,
                           "max_llm_calls": 2,
@@ -8173,6 +8174,238 @@
         }
       }
     },
+    "/api/v1/documents/{doc_id}/file": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "The PDF of a policy document that ships with FRIIS",
+        "description": "Every role. The file as it ships, for the page to show. Only a document that ships with FRIIS has one here: an uploaded document's file is never kept, so its ID and an ID no document has are both a 404, told apart by nothing.",
+        "operationId": "readDocumentFile",
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^FRIIS-DOC-\\d{3}$",
+              "description": "A document's ID",
+              "examples": [
+                "FRIIS-DOC-101"
+              ],
+              "title": "Doc Id"
+            },
+            "description": "A document's ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The PDF's bytes",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Internal Server Error",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Forbidden",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Not Found",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Unprocessable Entity",
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/documents/{doc_id}/share": {
       "post": {
         "tags": [
@@ -8492,6 +8725,160 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/document-changes": {
+      "get": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "What was added to the documents, shared or removed, and when they were ingested",
+        "description": "Every role, newest first: each document that was added, shared or removed, with its PDF's name, when, and the role of whoever did it, and one line that says when the documents that ship with FRIIS were last ingested. A document that is not shared, or was not when it was removed, is told to its uploader and to a reviewer who may act, and to nobody else. Nobody is named. Told while uploads are off as well: what was added before stays added.",
+        "operationId": "listDocumentChanges",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentChanges"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                },
+                "examples": {
+                  "failClosed": {
+                    "summary": "Any unexpected error",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Internal Server Error",
+                      "status": 500,
+                      "detail": "Nothing was answered. Quote the request ID when reporting this.",
+                      "instance": "/api/v1/queries",
+                      "request_id": "6b1e9f0a2c3d"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "With login on: no token, or an invalid or expired one; log in again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "description": "The caller's X-Request-ID if it is safe, otherwise a new one",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Response-Time-ms": {
+                "description": "Time the service took, in milliseconds",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Login": []
+          },
+          {
+            "CallerRole": []
+          },
+          {}
+        ]
       }
     },
     "/api/v1/payments/webhook": {
@@ -9391,7 +9778,7 @@
               }
             ],
             "title": "Name",
-            "description": "An upload's file name; null for a shipped document"
+            "description": "The PDF's file name; null for a shipped document whose file is not on disk"
           },
           "uploaded": {
             "type": "boolean",
@@ -9453,6 +9840,19 @@
               }
             ],
             "title": "Shared At"
+          },
+          "ingested_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingested At",
+            "description": "When its passages were last stored; null for passages stored before FRIIS kept the time (migration 0011)"
           },
           "screening": {
             "anyOf": [
@@ -9721,6 +10121,126 @@
           "note"
         ],
         "title": "DecisionRequest"
+      },
+      "DocumentChange": {
+        "properties": {
+          "change": {
+            "type": "string",
+            "enum": [
+              "added",
+              "shared",
+              "removed",
+              "ingested"
+            ],
+            "title": "Change"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "doc_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Id",
+            "description": "The document; null for the shipped documents, ingested together",
+            "examples": [
+              "FRIIS-DOC-101"
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "The PDF's file name; null where `doc_id` is"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role",
+            "description": "The role of whoever added or removed it. Null for a share, which is a reviewer's act, and for the shipped documents. Nobody is named",
+            "examples": [
+              "portfolio_manager"
+            ]
+          },
+          "shared": {
+            "type": "boolean",
+            "title": "Shared",
+            "description": "Every question searches it, or did when it was removed. False: it is, or was, its uploader's alone, and only they and a reviewer who may act are told this line"
+          },
+          "documents": {
+            "type": "integer",
+            "title": "Documents",
+            "description": "How many documents the line is about"
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pages",
+            "description": "Null for the shipped documents together"
+          },
+          "passages": {
+            "type": "integer",
+            "title": "Passages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "change",
+          "at",
+          "shared",
+          "documents",
+          "passages"
+        ],
+        "title": "DocumentChange",
+        "description": "One line of the documents' history (ADR-020): a document that was added, shared or\nremoved, or the shipped documents ingested again."
+      },
+      "DocumentChanges": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentChange"
+            },
+            "type": "array",
+            "title": "Changes",
+            "description": "The newest 100 the caller may read"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "How many there are in all that the caller may read"
+          }
+        },
+        "type": "object",
+        "required": [
+          "changes",
+          "total"
+        ],
+        "title": "DocumentChanges"
       },
       "DocumentCount": {
         "properties": {

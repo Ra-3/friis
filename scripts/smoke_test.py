@@ -98,6 +98,13 @@ def _uploads_off(response: httpx.Response, _: Context) -> str | None:
     return None if "Uploads are off" in detail else f"unexpected detail: {detail!r}"
 
 
+def _is_a_pdf(response: httpx.Response, _: Context) -> str | None:
+    kind = response.headers.get("content-type", "")
+    if kind != "application/pdf" or not response.content.startswith(b"%PDF-"):
+        return f"not a PDF: {kind}, {len(response.content)} bytes"
+    return None
+
+
 def _login_mode(response: httpx.Response, _: Context) -> str | None:
     """The smoke test runs against header mode, where there is no login to describe."""
     body = response.json()
@@ -352,6 +359,23 @@ CHECKS = [
         role=ANALYST,
         verify=_text("No document you may read"),
     ),
+    # A policy document's own PDF (ADR-020): it ships with the service, database or not.
+    Check(
+        "readDocumentFile",
+        "GET",
+        f"{V1}/documents/FRIIS-DOC-001/file",
+        200,
+        role=ANALYST,
+        verify=_is_a_pdf,
+    ),
+    Check(
+        "listDocumentChanges",
+        "GET",
+        f"{V1}/document-changes",
+        200,
+        role=ANALYST,
+        verify=_json_has("changes", "total"),
+    ),
     Check(
         "uploadDocument",
         "POST",
@@ -432,16 +456,18 @@ def _call(client: httpx.Client, check: Check, ctx: Context) -> Result:
                     text += line + "\n"
                     if line.startswith("data: "):
                         break
+                body = text.encode()
             else:
-                text = response.read().decode()
+                body = response.read()
     except httpx.HTTPError as exc:
         return Result(check.operation_id, check.method, path, None, 0.0, type(exc).__name__)
     ms = (time.perf_counter() - started) * 1000
-    # The replay holds text that is already decoded, so it keeps only the header that
-    # says how to read it. Behind nginx a reply arrives compressed, and a replay that
-    # still said "gzip" would be decompressed a second time (F77).
+    # The replay holds a body that is already decompressed, so it keeps only the header
+    # that says how to read it. Behind nginx a reply arrives compressed, and a replay that
+    # still said "gzip" would be decompressed a second time (F77). It holds bytes: a PDF is
+    # no text.
     kind = response.headers.get("content-type", "application/json")
-    replay = httpx.Response(response.status_code, headers={"content-type": kind}, text=text)
+    replay = httpx.Response(response.status_code, headers={"content-type": kind}, content=body)
     problem = None
     if response.status_code != check.expect:
         problem = f"status {response.status_code}, expected {check.expect}"

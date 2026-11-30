@@ -5,6 +5,7 @@ import { createContext, useContext } from "react";
 import type { Api } from "../api/client";
 import type { Role } from "../api/types";
 import type { Session } from "../auth";
+import type { Conversation } from "../views/AskView";
 
 /** What every screen is given: the API it talks to, and who is asking. */
 export interface DeskValue {
@@ -24,6 +25,10 @@ export interface DeskValue {
   waiting: number | null;
   /** Count the waiting tickets again: after a decision, or an answer that opened one. */
   recount: () => void;
+  /** The conversation on the Ask screen, kept while another screen is open. In this page's
+      memory alone: a reload starts again, and another login is another reader. */
+  recall: () => Conversation | null;
+  keep: (conversation: Conversation) => void;
 }
 
 export const DeskContext = createContext<DeskValue | null>(null);

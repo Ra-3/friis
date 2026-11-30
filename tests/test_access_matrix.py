@@ -60,6 +60,10 @@ ACCESS: dict[str, Any] = {
     # shares. The three that change something answer 501 while uploads are off.
     "listDocuments": EVERY_ROLE,
     "readDocument": EVERY_ROLE,
+    # The Documents screen (ADR-020): a policy document's own PDF, and what was added and
+    # removed. Whose name is told to whom is held in tests/test_document_history.py.
+    "readDocumentFile": EVERY_ROLE,
+    "listDocumentChanges": EVERY_ROLE,
     "uploadDocument": EVERY_ROLE,
     "removeDocument": EVERY_ROLE,
     "shareDocument": REVIEWERS,

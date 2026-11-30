@@ -22,6 +22,7 @@ from friis.access import PROTECTED_ROLE
 from friis.api.app import create_app
 from friis.api.routers import documents
 from friis.retrieval import uploads
+from friis.retrieval.ingest import DOCUMENTS_DIR
 from friis.retrieval.screening import UploadRefused
 from friis.retrieval.vector_store import VectorStoreUnavailable
 from friis.settings import Settings
@@ -96,7 +97,8 @@ def test_off_by_default_nothing_can_be_uploaded_shared_or_removed(no_uploads: st
             f"FRIIS-DOC-00{n}" for n in range(1, 8)
         ]
         assert all(
-            d["shared"] and not d["uploaded"] and d["name"] is None for d in found["documents"]
+            d["shared"] and not d["uploaded"] and d["name"].endswith(".pdf")
+            for d in found["documents"]
         )
         assert found["limits"] == {"megabytes": 5, "pages": 40, "passages": 400, "each": 3}
 
@@ -382,7 +384,136 @@ def test_a_method_a_path_does_not_have_is_told_every_method_it_has(api: TestClie
     assert "DELETE" not in allowed(DOCS)
 
 
-# ---- The five calls, fuzzed from the contract with uploads switched on --------------------------
+# ---- The Documents screen: names, files and the history (ADR-020) ------------------------------
+
+CHANGES = f"{V1}/document-changes"
+SEVEN = [f"FRIIS-DOC-00{n}" for n in range(1, 8)]
+
+
+def told(api: TestClient, by: dict[str, str]) -> list[tuple[str, Any, Any]]:
+    """The history as a caller is told it, without the shipped documents' own line."""
+    found = api.get(CHANGES, headers=by)
+    assert found.status_code == 200
+    return [
+        (c["change"], c["name"], c["role"])
+        for c in found.json()["changes"]
+        if c["change"] != "ingested"
+    ]
+
+
+def test_the_list_names_each_pdf_and_says_when_it_was_last_ingested(api: TestClient):
+    stored = upload(api, MANAGER).json()
+    listed_ = listed(api, VISITOR)
+    # The seven are named by the PDFs that ship with FRIIS, and they all have a time.
+    files = {path.name for path in DOCUMENTS_DIR.glob("*.pdf")}
+    assert {listed_[d]["name"] for d in SEVEN} == files and len(files) == 7
+    assert listed_["FRIIS-DOC-007"]["name"] == "07_Investment_Risk_Assessment_Framework.pdf"
+    assert all(listed_[d]["ingested_at"] for d in SEVEN)
+    # An upload's is the name it came with, and it was ingested when it was uploaded.
+    assert stored["name"] == "Vendor Risk Policy.pdf"
+    assert stored["ingested_at"] == stored["uploaded_at"] == listed_["FRIIS-DOC-101"]["ingested_at"]
+
+
+def test_a_policy_documents_pdf_is_served_as_it_ships(api: TestClient):
+    for doc_id in SEVEN:
+        name = listed(api, VISITOR)[doc_id]["name"]
+        found = api.get(f"{DOCS}/{doc_id}/file", headers=VISITOR)
+        assert found.status_code == 200 and found.headers["content-type"] == "application/pdf"
+        assert found.content == (DOCUMENTS_DIR / name).read_bytes()
+        assert found.headers["content-disposition"] == f'inline; filename="{name}"'
+        # It is shown in a page: the browser may take it for nothing but a PDF, and no
+        # proxy or browser keeps it.
+        assert found.headers["x-content-type-options"] == "nosniff"
+        assert found.headers["cache-control"] == "no-store"
+
+
+def test_an_uploads_file_is_not_kept_so_it_is_never_served(api: TestClient):
+    """Only the files that ship with FRIIS are served. An upload's was never stored, and
+    the answer is the same for an ID that does not exist: it tells nothing about one."""
+    assert upload(api, VISITOR).status_code == 201
+    answers = {
+        (found.status_code, found.json()["detail"])
+        for doc_id in ("FRIIS-DOC-101", "FRIIS-DOC-102", "FRIIS-DOC-008", "FRIIS-DOC-999")
+        for by in (VISITOR, OTHER, REVIEWER)
+        for found in [api.get(f"{DOCS}/{doc_id}/file", headers=by)]
+    }
+    [(status, detail)] = answers
+    assert status == 404 and "keeps an uploaded document's passages, not its file" in detail
+
+
+def test_no_address_reaches_another_file(api: TestClient):
+    """The ID picks one of the files FRIIS listed itself: nothing of the address is a path."""
+    for tried in ("..%2F..%2F.env", "../../.env", "FRIIS-DOC-001%2F..", "01_Investment", "%00"):
+        assert api.get(f"{DOCS}/{tried}/file", headers=REVIEWER).status_code in (404, 405, 422)
+
+
+def test_the_pdf_is_for_a_caller_who_has_logged_in(api: TestClient):
+    for path in (f"{DOCS}/FRIIS-DOC-001/file", CHANGES):
+        assert api.get(path).status_code == 401
+
+
+def test_the_history_says_what_was_added_shared_and_removed_and_by_which_role(api: TestClient):
+    assert upload(api, VISITOR).status_code == 201
+    visitors = ("added", "Vendor Risk Policy.pdf", "cio (protected view)")
+    # Private so far: its name is told to its uploader and to a reviewer who may act.
+    assert told(api, VISITOR) == [visitors] == told(api, REVIEWER)
+    assert told(api, OTHER) == [] == told(api, MANAGER)
+    assert api.post(f"{DOCS}/FRIIS-DOC-101/share", headers=REVIEWER).status_code == 200
+    shared = ("shared", "Vendor Risk Policy.pdf", None)
+    assert told(api, OTHER) == [shared, visitors]  # everybody's now, and so is its history
+    assert api.delete(f"{DOCS}/FRIIS-DOC-101", headers=REVIEWER).status_code == 200
+    removed = ("removed", "Vendor Risk Policy.pdf", "risk_manager")
+    assert told(api, OTHER) == [removed, shared, visitors]
+
+    everything = api.get(CHANGES, headers=OTHER).json()
+    assert everything["total"] == 4 == len(everything["changes"])
+    newest = everything["changes"][0]
+    assert (newest["doc_id"], newest["pages"], newest["passages"], newest["shared"]) == (
+        "FRIIS-DOC-101",
+        2,
+        7,
+        True,
+    )
+    # Nobody is named in it, by address or by the ID of their login.
+    assert "google-oauth2" not in str(everything) and "auth0" not in str(everything)
+    # The seven are one line, with how many they are and what of them is stored.
+    [line] = [c for c in everything["changes"] if c["change"] == "ingested"]
+    assert (line["documents"], line["passages"], line["doc_id"], line["name"]) == (
+        7,
+        374,
+        None,
+        None,
+    )
+
+
+def test_a_long_history_says_how_long_it_is(api: TestClient, monkeypatch):
+    assert upload(api, MANAGER).status_code == 201
+    monkeypatch.setattr(uploads, "CHANGES", 1)
+    cut = api.get(CHANGES, headers=MANAGER).json()
+    assert (len(cut["changes"]), cut["total"]) == (1, 2)
+    assert cut["changes"][0]["change"] == "added"  # the newest
+
+
+def test_the_history_needs_no_switch_and_no_database():
+    """It is told while uploads are off (what was added before stays added), and a service
+    with no database has nothing to tell."""
+    settings = Settings(_env_file=None, **AUTH0)
+    app = create_app(settings)
+    app.state.auth0 = verifier()
+    with TestClient(app) as memory:
+        assert memory.get(CHANGES, headers=VISITOR).json() == {"changes": [], "total": 0}
+        # The files are on disk, so they are read without a database as well.
+        assert memory.get(f"{DOCS}/FRIIS-DOC-001/file", headers=VISITOR).status_code == 200
+
+
+def test_the_history_is_told_while_uploads_are_off(no_uploads: str):
+    with TestClient(app_for(no_uploads, uploads="on")) as on:
+        assert upload(on, MANAGER).status_code == 201
+    with TestClient(app_for(no_uploads)) as off:
+        assert told(off, VISITOR) == [("added", "Vendor Risk Policy.pdf", "portfolio_manager")]
+
+
+# ---- The calls, fuzzed from the contract with uploads switched on -------------------------------
 
 
 @pytest.fixture(scope="module")

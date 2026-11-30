@@ -9,14 +9,15 @@
 // ticket from its answer, sees the reviewer who raised it refused and another reviewer
 // decide it, opens the dashboard and one request's steps, reads the Admin screen
 // (agents and the architecture diagram, access, data, a preview of the ingestion),
-// uses the command palette, loads a screen by its own address, and tries each theme on
-// a device set to dark.
+// reads the Documents screen (the policy documents, one of them in its popup, and the
+// history), uses the command palette, loads a screen by its own address, and tries each
+// theme on a device set to dark.
 // It never confirms an ingestion run: a run writes the vectors wherever the service
 // keeps them, and that may be the Astra DB collection the live service reads.
 // For the same reason it uploads no document unless asked to: with FRIIS_E2E_UPLOAD=1,
 // against a service with FRIIS_UPLOADS=on, it uploads one small PDF, asks a question
-// the PDF answers, reads where the answer came from, and removes the PDF again. Ask for
-// that only where the vectors are in memory.
+// the PDF answers, reads where the answer came from, removes the PDF again, and reads
+// both in the history. Ask for that only where the vectors are in memory.
 // It also fails if any request the page made was refused or the page logged an error.
 // Each step prints PASS or FAIL and saves a screenshot; the exit code is 1 on a failure.
 // To look at one screen by hand instead, use the Playwright MCP server in .mcp.json.
@@ -222,14 +223,15 @@ const counted = await js(`(() => { const f = ${latest}.querySelector(".fig--shar
 check("a count is a pictograph: one icon for each fund, the trailing ones filled, and the count in words", counted.total > 0 && counted.total <= 30 && counted.icons === counted.total && counted.filled === counted.count && counted.bars > 0, JSON.stringify(counted));
 await shot("ui-4d-pictograph", 1500);
 
-// 2e. The documents strip under the question box (ADR-018). It is there only where
-// uploads are switched on, which this script learns from the API itself, not the page.
+// 2e. The line under the question box (ADR-020): what is searched, and the way to the
+// screen that lists it. It is there only where uploads are switched on, which this script
+// learns from the API itself, not the page. A document is added on that screen alone.
 const api = (apiUrl ?? site).replace(/\/+$/, "");
 const corpus = await (await fetch(`${api}/api/v1/documents`, { headers: { "X-FRIIS-Role": "portfolio_manager" } })).json();
 await box();
 await sleep(400);
-const strip = await js(`({ there: !!document.querySelector("form.composer .docs"), button: document.querySelector(".docs__add")?.textContent.trim() ?? null })`);
-check(`the upload is offered under the question box only where uploads are on (here: ${corpus.uploads})`, strip.there === (corpus.uploads === "on") && (!strip.there || strip.button === "Upload a policy document"), JSON.stringify(strip));
+const line = await js(`({ there: !!document.querySelector("form.composer .searched"), link: document.querySelector(".searched a")?.getAttribute("href") ?? null, file: !!document.querySelector("form.composer input[type=file]") })`);
+check(`the way to the documents is named under the question box only where uploads are on (here: ${corpus.uploads}), and nothing is uploaded there`, line.there === (corpus.uploads === "on") && (!line.there || line.link.endsWith("/documents/")) && !line.file, JSON.stringify(line));
 await key("Escape", "Escape");
 await until(`!document.getElementById("question")`, "the closed question box");
 
@@ -284,21 +286,25 @@ if (process.env.FRIIS_E2E_UPLOAD === "1" && corpus.uploads === "on") {
       ],
     ]),
   );
-  await box();
-  // The strip reads the list before it draws: the file input is there a moment later.
+  await go("/documents/");
   await until(`!!document.querySelector("input[aria-label='A PDF to upload']")`, "the upload's file input");
   await send("DOM.enable");
   const { result: tree } = await send("DOM.getDocument", { depth: 0 });
   const { result: found } = await send("DOM.querySelector", { nodeId: tree.root.nodeId, selector: "input[aria-label='A PDF to upload']" });
   await send("DOM.setFileInputFiles", { files: [file], nodeId: found.nodeId });
-  await until(`/Stored as FRIIS-DOC-\\d{3}/.test(document.querySelector(".docs__said")?.textContent ?? "")`, "the upload to be stored", 60000);
-  const stored = await js(`({ said: document.querySelector(".docs__said").textContent, mine: [...document.querySelectorAll(".docs__mine li")].map(li => li.textContent).join(" | ") })`);
+  await until(`/is stored as FRIIS-DOC-\\d{3}/.test(document.querySelector(".add .said")?.textContent ?? "") && !!document.querySelector(".uploads .upload")`, "the upload to be stored and listed", 60000);
+  const stored = await js(`({ said: document.querySelector(".add .said").textContent, mine: [...document.querySelectorAll(".uploads .upload")].map(li => li.textContent).join(" | ") })`);
   const uploadedId = /FRIIS-DOC-\d{3}/.exec(stored.said)[0];
-  check("an uploaded PDF is read, stored and listed as the reader's own, and the page says who reads it", /1 page, \d+ passages\. Every question searches it from now on\./.test(stored.said) && stored.mine.includes(NAME) && /Shared with every question/.test(stored.mine), stored.said);
+  check("an uploaded PDF is read, stored and listed as the reader's own, and the page says who reads it", /1 page, \d+ passages\. Every question searches it from now on\./.test(stored.said) && stored.mine.includes(NAME) && /Shared with every question/.test(stored.mine) && /uploaded by you/.test(stored.mine), stored.said);
   // What the document screener did (ADR-019). Offline the stand-in embedder measures nothing.
   check("the page says what the screener did to the upload: how it measures against the shipped documents", /Not measured against the shipped documents|passages measured are close to the policy documents/.test(stored.said), stored.said);
+  await until(`/Added/.test(document.querySelector(".ledger__line")?.textContent ?? "")`, "the upload in the history");
+  const addedLine = await js(`document.querySelector(".ledger__line").textContent`);
+  check("the history has the PDF's name, the role that added it and its ID", addedLine.includes(NAME) && /by a portfolio manager/.test(addedLine) && addedLine.includes(uploadedId), addedLine);
   await shot("ui-4e-upload", 1100);
 
+  await go("/");
+  await box();
   await type("#question", "How many client records may a single vendor hold?");
   await click("form.composer button[type=submit]");
   await until(`!document.querySelector(".live") && !!document.querySelector(".thread__next") && !document.getElementById("question")`, "the answer from the upload");
@@ -309,16 +315,21 @@ if (process.env.FRIIS_E2E_UPLOAD === "1" && corpus.uploads === "on") {
   check("the Sources tab names the uploaded document and says which search found the passage", source.includes(`Uploaded document: ${NAME}`) && /Found by the (vector|keyword) search/.test(source), source);
   await shot("ui-4f-upload-sources", 1100);
 
-  // Removed again, by its uploader, after the page asked: the corpus is the seven once more.
-  await box();
-  await until(`!!document.querySelector(".docs__mine button[aria-label^='Remove']")`, "the reader's own upload in the strip");
-  await click(".docs__mine button[aria-label^='Remove']");
-  await js(`[...document.querySelectorAll(".docs__ask button")].find(b => b.textContent.trim() === "Remove it")?.click()`);
-  await until(`/is removed\\./.test(document.querySelector(".docs__said")?.textContent ?? "") && !document.querySelector(".docs__mine")`, "the upload to be removed", 30000);
+  // Removed again, by its uploader, after the page asked: the corpus is the seven once more,
+  // and the history keeps the document's name.
+  await go("/documents/");
+  await until(`!!document.querySelector(".uploads button[aria-label^='Remove']")`, "the reader's own upload in the list");
+  await click(".uploads button[aria-label^='Remove']");
+  await until(`!!document.querySelector(".asks")`, "the question before a removal");
+  await js(`[...document.querySelectorAll(".asks button")].find(b => b.textContent.trim() === "Remove it")?.click()`);
+  await until(`/is removed\\./.test(document.querySelector(".documents .said")?.textContent ?? "") && !document.querySelector(".uploads") && /Removed/.test(document.querySelector(".ledger__line")?.textContent ?? "")`, "the upload to be removed", 30000);
+  const removedLine = await js(`document.querySelector(".ledger__line").textContent`);
+  check("a removed document's name stays in the history, and opens nothing", removedLine.includes(NAME) && removedLine.includes(uploadedId) && !(await js(`!!document.querySelector(".ledger__line button")`)), removedLine);
+  await shot("ui-4g-removed", 1100);
   const after = await (await fetch(`${api}/api/v1/documents`, { headers: { "X-FRIIS-Role": "risk_manager" } })).json();
   check("the uploader removes it again, and the corpus is the shipped documents once more", after.documents.every((d) => !d.uploaded) && after.documents.length === corpus.documents.filter((d) => !d.uploaded).length, `${after.documents.length} documents`);
-  await key("Escape", "Escape");
-  await until(`!document.getElementById("question")`, "the closed question box");
+  await go("/");
+  await box();
 }
 
 // 3. An override request goes to a person; 4. an advice request is refused.
@@ -375,6 +386,13 @@ for (const [path, title] of [["/queue/", "Sign-off queue"], ["/operations/", "Op
   await until(`/Only a risk manager/.test(document.querySelector("main").textContent) && document.querySelector("h1").textContent === ${JSON.stringify(title)}`, "the closed " + title);
 }
 check("the queue, the dashboard and Admin stay closed to a portfolio manager", true);
+// Back on Ask the conversation is the one that was left. It is one reader's: the next role
+// starts its own, from the empty screen.
+await go("/");
+await until(`document.querySelectorAll(".thread > .turn > article.answer").length > 0`, "the conversation that was left");
+const left = await answers();
+check("the conversation is still there when the reader comes back from another screen", left > answered && !(await js(`!!document.querySelector(".starts")`)), `${left} exchanges`);
+await go("/status/");
 
 // 6. A reviewer asks and follows the answer's link to its ticket. The API lets another
 // reviewer decide it, never the one who raised it.
@@ -627,13 +645,32 @@ await until(`!!document.querySelector(".ingestion__confirm[role=alertdialog]")`,
 await stageButton("Cancel");
 await until(`!document.querySelector(".ingestion__confirm")`, "the question to close");
 check("a run asks first, and Cancel stores nothing", (await js(`document.querySelectorAll(".ingestion__stage--done").length`)) === 4);
-// Documents: what every question searches (ADR-018). The shipped ones are read, and
-// neither shared nor removed.
-await tab("Documents");
-await until(`!!document.querySelector("table[aria-label=Documents] tbody tr")`, "the documents");
-const documents = await js(`(() => { const rows = [...document.querySelectorAll("table[aria-label=Documents] tbody tr")]; const shipped = rows.filter(r => /Ships with FRIIS/.test(r.textContent)); return { rows: rows.length, shipped: shipped.length, read: shipped.every(r => !!r.querySelector("button[aria-label^='Read']")), changed: shipped.some(r => !!r.querySelector("button[aria-label^='Share'], button[aria-label^='Remove']")) }; })()`);
-check("Admin's Documents tab lists the shipped documents, which are read and neither shared nor removed", documents.shipped === 7 && documents.rows === 7 && documents.read && !documents.changed, JSON.stringify(documents));
-await shot("ui-18-admin-documents", 1100);
+check("Admin has no documents of its own, and names the screen that has them", await js(`![...document.querySelectorAll("main [role=tab]")].some(t => t.textContent.startsWith("Documents")) && !!document.querySelector("main .lede a[href$='/documents/']")`));
+
+// 8b. Documents: what every question searches, and what was added or removed (ADR-020).
+// The policy documents are viewed, and neither shared nor removed.
+await go("/documents/");
+await until(`!!document.querySelector("table[aria-label='Policy documents'] tbody tr") && (!!document.querySelector(".ledger__line") || /Nothing has been added/.test(document.querySelector(".ledger").textContent))`, "the documents and their history");
+const shelf = await js(`(() => { const rows = [...document.querySelectorAll("table[aria-label='Policy documents'] tbody tr")]; return { rows: rows.length, pdfs: rows.filter(r => /0\\d_\\w+\\.pdf/.test(r.textContent)).length, times: rows.filter(r => /\\d{4}|Not recorded/.test(r.querySelector(".documents__when").textContent)).length, views: rows.filter(r => !!r.querySelector("button[aria-label^='View ']")).length, changed: rows.some(r => /Share|Remove/.test(r.textContent)) }; })()`);
+check("the Documents screen lists the seven policy documents by their PDFs, with when each was last ingested, and changes none", shelf.rows === 7 && shelf.pdfs === 7 && shelf.times === 7 && shelf.views === 7 && !shelf.changed, JSON.stringify(shelf));
+const told = await js(`[...document.querySelectorAll(".ledger__line")].map(l => l.textContent).join(" | ")`);
+check("the history says when the policy documents were last ingested, or that nothing was added", /Ingested The 7 policy documents/.test(told) || told === "", told.slice(0, 160));
+const stacked = await gaps(".documents__lists > section");
+check("the Documents screen's blocks stand the same gap apart", even(stacked, 1) && even(await gaps(".view--wide > .add, .view--wide > .documents"), 1), JSON.stringify(stacked));
+await shot("ui-18-documents", 1100);
+// One of them in its popup: its own PDF, then as FRIIS reads it, and back to where it was.
+const viewer = `document.querySelector("button[aria-label='View Investment Risk Assessment Framework']")`;
+await js(`(${viewer}.focus(), ${viewer}.click())`);
+await until(`!!document.querySelector(".reader__pdf iframe")`, "the PDF in its popup");
+const pdfShown = await js(`(async () => { const f = document.querySelector(".reader__pdf iframe"); const bytes = new Uint8Array(await (await fetch(f.src.split("#")[0])).arrayBuffer()); const r = document.querySelector(".reader").getBoundingClientRect(); return { starts: String.fromCharCode(...bytes.slice(0, 5)), size: bytes.length, focus: document.activeElement.getAttribute("aria-label"), inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, behind: getComputedStyle(document.documentElement).overflow }; })()`);
+check("a policy document opens in a popup as its own PDF, over a page that does not scroll", pdfShown.starts === "%PDF-" && pdfShown.size > 10000 && pdfShown.focus === "Close" && pdfShown.inside && pdfShown.behind === "hidden", JSON.stringify(pdfShown));
+await shot("ui-18b-document-popup");
+await js(`[...document.querySelectorAll(".reader [role=tab]")].find(t => t.textContent.startsWith("As FRIIS reads it")).click()`);
+await until(`document.querySelectorAll(".reader__passages li").length > 0`, "the passages in the popup");
+const passages = await js(`document.querySelectorAll(".reader__passages li").length`);
+await key("Escape", "Escape");
+await until(`!document.querySelector(".reader")`, "the popup to close");
+check("the same popup shows the document as FRIIS reads it, and Escape gives the reader back where they were", passages === 46 && (await js(`document.activeElement === ${viewer}`)), `${passages} passages`);
 
 // 9. The command palette, and a screen loaded by its own address.
 await key("k", "KeyK", 2); // Ctrl+K

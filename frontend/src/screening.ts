@@ -48,3 +48,14 @@ export function screeningSaid(screening: DocumentScreening | null | undefined): 
   }
   return said;
 }
+
+/**
+ * Whether one of an answer's sources is a passage of an uploaded document. FRIIS's own
+ * policy documents are numbered below 100 and an upload from 101 (ADR-018), which is how
+ * the API tells them apart as well (`summary.from_upload`).
+ */
+export function fromUpload(source: string): boolean {
+  const found = /^FRIIS-DOC-(\d{3})\b/.exec(source);
+  return found !== null && Number(found[1]) >= 100;
+}
+

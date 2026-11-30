@@ -318,7 +318,8 @@ class CorpusDocument(BaseModel):
 
     doc_id: str = Field(examples=["FRIIS-DOC-101"])
     name: str | None = Field(
-        default=None, description="An upload's file name; null for a shipped document"
+        default=None,
+        description="The PDF's file name; null for a shipped document whose file is not on disk",
     )
     uploaded: bool
     shared: bool = Field(
@@ -334,6 +335,13 @@ class CorpusDocument(BaseModel):
     uploaded_role: str | None = None
     uploaded_at: datetime | None = None
     shared_at: datetime | None = None
+    ingested_at: datetime | None = Field(
+        default=None,
+        description=(
+            "When its passages were last stored; null for passages stored before FRIIS kept"
+            " the time (migration 0011)"
+        ),
+    )
     screening: DocumentScreening | None = Field(
         default=None,
         description="What the screener did before it was stored; null for a shipped document",
@@ -352,6 +360,44 @@ class DocumentList(BaseModel):
     may_share: bool = Field(description="The caller is a reviewer who may share and remove any")
     limits: UploadLimits
     documents: list[CorpusDocument]
+
+
+class DocumentChange(BaseModel):
+    """One line of the documents' history (ADR-020): a document that was added, shared or
+    removed, or the shipped documents ingested again."""
+
+    change: Literal["added", "shared", "removed", "ingested"]
+    at: datetime
+    doc_id: str | None = Field(
+        default=None,
+        description="The document; null for the shipped documents, ingested together",
+        examples=["FRIIS-DOC-101"],
+    )
+    name: str | None = Field(
+        default=None, description="The PDF's file name; null where `doc_id` is"
+    )
+    role: str | None = Field(
+        default=None,
+        description=(
+            "The role of whoever added or removed it. Null for a share, which is a"
+            " reviewer's act, and for the shipped documents. Nobody is named"
+        ),
+        examples=["portfolio_manager"],
+    )
+    shared: bool = Field(
+        description=(
+            "Every question searches it, or did when it was removed. False: it is, or was,"
+            " its uploader's alone, and only they and a reviewer who may act are told this line"
+        )
+    )
+    documents: int = Field(description="How many documents the line is about")
+    pages: int | None = Field(default=None, description="Null for the shipped documents together")
+    passages: int
+
+
+class DocumentChanges(BaseModel):
+    changes: list[DocumentChange] = Field(description="The newest 100 the caller may read")
+    total: int = Field(description="How many there are in all that the caller may read")
 
 
 class DocumentPassage(BaseModel):

@@ -17,11 +17,13 @@
 prompts:
   a1_answer_summary: 1
   a1_answer_writer: 3
+  a1_upload_comparison: 1
   a2_intent_classifier: 5
   a3_query_rewriter: 1
   a4_template_selector: 1
   a6_compliance_check: 1
   a8_answer_verifier: 2
+  a8_comparison_verifier: 1
   a9_document_screener: 1
 
 graph:

@@ -140,6 +140,7 @@ def _held_to_the_limits(reply: dict[str, Any]) -> Reading:
 
 NAME_CHARS = 120
 LAST_NUMBER = 999  # FRIIS-DOC-999: the last an upload can be given (migration 0009)
+CHANGES = 100  # how many lines of the history are told at once; the newest first
 
 
 @dataclass(frozen=True)
@@ -230,7 +231,7 @@ _DOCUMENTS = """
 SELECT c.doc_id, count(*)::int AS passages, max(c.page)::int AS pages,
        count(DISTINCT c.section)::int AS sections, (u.doc_id IS NOT NULL) AS uploaded,
        u.name, u.uploaded_by, u.uploaded_role, u.uploaded_at, coalesce(u.shared, TRUE) AS shared,
-       u.shared_at, u.screening
+       u.shared_at, u.screening, max(c.ingested_at) AS ingested_at
 FROM document_chunks c LEFT JOIN uploaded_documents u USING (doc_id)
 WHERE (c.only_for IS NULL OR c.only_for = %(reader)s OR %(all)s)
   AND (%(doc_id)s::text IS NULL OR c.doc_id = %(doc_id)s)
@@ -261,12 +262,22 @@ SELECT doc.*, TRUE AS changed FROM doc
 UNION ALL
 SELECT u.*, FALSE FROM uploaded_documents u WHERE u.doc_id = %(doc_id)s AND u.shared
 """
+# Removed: the document, its passages and the audit row, and one line of what it was
+# (removed_documents, migration 0011). `was_added` is false for an upload whose vectors
+# could not be written: it was never in the corpus, so nothing of it is told as removed.
 _REMOVE = """
 WITH doc AS (
     DELETE FROM uploaded_documents
     WHERE doc_id = %(doc_id)s AND (%(any)s OR uploaded_by = %(by)s) RETURNING *
 ), passages AS (
     DELETE FROM document_chunks WHERE doc_id IN (SELECT doc_id FROM doc)
+), line AS (
+    INSERT INTO removed_documents
+        (doc_id, name, pages, chunks, uploaded_by, uploaded_role, uploaded_at, shared, shared_at,
+         removed_role)
+    SELECT doc_id, name, pages, chunks, uploaded_by, uploaded_role, uploaded_at, shared, shared_at,
+           %(role)s
+    FROM doc WHERE %(was_added)s
 ), audit AS (
     INSERT INTO audit_log (event, request_id, actor_role, detail)
     SELECT 'document_removed', %(request_id)s, %(role)s,
@@ -274,6 +285,43 @@ WITH doc AS (
     FROM doc
 )
 SELECT * FROM doc
+"""
+# The history (ADR-020): what was added, shared and removed, and when the shipped documents
+# were last ingested. It is read from what is stored, so it is no second record to keep
+# true: an upload's life is its own row while it is here, and its one line afterwards. A
+# document that is not shared, or was not when it was removed, is told to its uploader and
+# to a reviewer who may act, and to nobody else: its name is as private as its text.
+#
+# A share that came with the upload is not told twice. Who shared is not kept by role: a
+# share is a reviewer's act (Risk Manager, Compliance Officer, CIO).
+_CHANGES = """
+WITH life AS (
+    SELECT doc_id, name, pages, chunks, uploaded_by, uploaded_role, uploaded_at, shared, shared_at,
+           NULL::varchar AS removed_role, NULL::timestamptz AS removed_at
+    FROM uploaded_documents
+    UNION ALL
+    SELECT doc_id, name, pages, chunks, uploaded_by, uploaded_role, uploaded_at, shared, shared_at,
+           removed_role, removed_at
+    FROM removed_documents
+), readable AS (
+    SELECT * FROM life WHERE shared OR uploaded_by = %(reader)s OR %(all)s
+), changes AS (
+    SELECT 'added' AS change, uploaded_at AS at, doc_id, name, uploaded_role AS role, shared,
+           1 AS documents, pages::int AS pages, chunks::int AS passages
+    FROM readable
+    UNION ALL
+    SELECT 'shared', shared_at, doc_id, name, NULL, shared, 1, pages, chunks
+    FROM readable WHERE shared_at > uploaded_at
+    UNION ALL
+    SELECT 'removed', removed_at, doc_id, name, removed_role, shared, 1, pages, chunks
+    FROM readable WHERE removed_at IS NOT NULL
+    UNION ALL
+    SELECT 'ingested', max(ingested_at), NULL, NULL, NULL, TRUE, count(DISTINCT doc_id)::int, NULL,
+           count(*)::int
+    FROM document_chunks WHERE doc_id < 'FRIIS-DOC-100' HAVING max(ingested_at) IS NOT NULL
+)
+SELECT *, (count(*) OVER ())::int AS total FROM changes
+ORDER BY at DESC, doc_id DESC NULLS LAST, change LIMIT %(most)s
 """
 
 
@@ -430,6 +478,7 @@ async def store_upload(
                 "role": role,
                 "request_id": request_id,
                 "why": "its vectors could not be written",
+                "was_added": False,
             },
         )
         raise
@@ -467,6 +516,19 @@ async def passages_of(
     async with pool.connection() as conn:
         cur = await conn.cursor(row_factory=dict_row).execute(
             _PASSAGES, {"doc_id": doc_id, "reader": reader, "all": everything}
+        )
+        return list(await cur.fetchall())
+
+
+async def changes_for(
+    pool: AsyncConnectionPool, reader: str | None, everything: bool
+) -> list[dict[str, Any]]:
+    """What was added to the corpus, shared or removed, and when the shipped documents were
+    last ingested: the newest `CHANGES` a reader may read, each with how many there are in
+    all (`total`). Every one of them for a reviewer who may act."""
+    async with pool.connection() as conn:
+        cur = await conn.cursor(row_factory=dict_row).execute(
+            _CHANGES, {"reader": reader, "all": everything, "most": CHANGES}
         )
         return list(await cur.fetchall())
 
@@ -530,6 +592,7 @@ async def remove_upload(
             "why": "removed by a reviewer"
             if found["uploaded_by"] != by
             else "removed by its uploader",
+            "was_added": True,
         },
     )
     if row is None:  # removed by somebody else between the two statements

@@ -1,8 +1,10 @@
-"""The documents a question searches, and uploading one (ADR-018).
+"""The documents a question searches, what was added to them or removed, and uploading one
+(ADR-018, ADR-020).
 
-Five operations. Two read: the list of documents (the seven that ship with FRIIS and the
-uploads the caller may read), and one document's passages as an answer would quote
-them. Three change something, and answer 501 unless uploads are switched on
+Seven operations. Four read: the list of documents (the seven that ship with FRIIS and the
+uploads the caller may read), one document's passages as an answer would quote them, the
+PDF of a document that ships with FRIIS, and the history of what was added, shared and
+removed. Three change something, and answer 501 unless uploads are switched on
 (`FRIIS_UPLOADS=on`): upload a PDF, share an upload with every question, remove one.
 
 Who may do what:
@@ -21,7 +23,9 @@ order, masks personal data and keys, and refuses a document that is not about wh
 shipped documents are about (ADR-019). What it did is part of the document's record.
 """
 
+import asyncio
 import logging
+from pathlib import Path as FilePath
 from typing import Annotated, Any
 from urllib.parse import unquote
 
@@ -33,8 +37,10 @@ from friis.api.errors import PROBLEM_RESPONSE
 from friis.auth import Caller
 from friis.retrieval.screening import UploadRefused
 from friis.retrieval.search import HybridRetriever
+from friis.retrieval.shipped import shipped_files
 from friis.retrieval.upload_reader import MAX_BYTES, MAX_CHUNKS, MAX_PAGES, Unreadable
 from friis.retrieval.uploads import (
+    changes_for,
     documents_for,
     passages_of,
     remove_upload,
@@ -45,6 +51,8 @@ from friis.retrieval.vector_store import VectorStoreUnavailable
 from friis.schemas import (
     REVIEWER_ROLES,
     CorpusDocument,
+    DocumentChange,
+    DocumentChanges,
     DocumentList,
     DocumentPassage,
     DocumentScreening,
@@ -55,6 +63,8 @@ from friis.schemas import (
 
 log = logging.getLogger("friis.documents")
 router = APIRouter(prefix="/documents", tags=["documents"], responses={403: PROBLEM_RESPONSE})
+# The history has an address of its own: below `/documents/` every word is a document's ID.
+changes_router = APIRouter(tags=["documents"], responses={403: PROBLEM_RESPONSE})
 
 OFF = "Uploads are off here. FRIIS answers from the documents that ship with it."
 # Where an upload's file name travels. Not in the address: a server's access log writes
@@ -62,6 +72,11 @@ OFF = "Uploads are off here. FRIIS answers from the documents that ship with it.
 NAME_HEADER = "X-FRIIS-Document-Name"
 NOT_READY = "The search index is not ready. Try again in a moment."
 NOT_KEPT = "The vector store did not answer, so nothing was kept. Try again in a moment."
+# The same words for an upload and for an ID no document has: they tell nothing about one.
+NO_FILE = (
+    "No policy document that ships with FRIIS has this ID. FRIIS keeps an uploaded"
+    " document's passages, not its file."
+)
 DocId = Annotated[
     str,
     Path(pattern=r"^FRIIS-DOC-\d{3}$", description="A document's ID", examples=["FRIIS-DOC-101"]),
@@ -98,10 +113,12 @@ def _as(caller: Caller) -> str:
     return f"{caller.role.value} (protected view)" if caller.protected else caller.role.value
 
 
-def _document(row: dict[str, Any], caller: Caller) -> CorpusDocument:
+def _document(row: dict[str, Any], caller: Caller, files: dict[str, FilePath]) -> CorpusDocument:
+    """`files`: the PDFs that ship with FRIIS, which name the documents they are."""
+    shipped = files.get(row["doc_id"])
     return CorpusDocument(
         doc_id=row["doc_id"],
-        name=row["name"],
+        name=shipped.name if shipped is not None and not row["uploaded"] else row["name"],
         uploaded=row["uploaded"],
         shared=row["shared"],
         yours=row["uploaded"] and row["uploaded_by"] == _uploader(caller),
@@ -111,6 +128,7 @@ def _document(row: dict[str, Any], caller: Caller) -> CorpusDocument:
         uploaded_role=row["uploaded_role"],
         uploaded_at=row["uploaded_at"],
         shared_at=row["shared_at"],
+        ingested_at=row["ingested_at"],
         # An upload stored before the screener existed has an empty record.
         screening=DocumentScreening(**row["screening"]) if row["screening"] else None,
     )
@@ -140,7 +158,7 @@ async def _one(request: Request, doc_id: str, caller: Caller) -> CorpusDocument:
     rows = await documents_for(request.app.state.db_pool, caller.user_id, _acts(caller), doc_id)
     if not rows:
         raise HTTPException(404, "No document you may read has this ID.")
-    return _document(rows[0], caller)
+    return _document(rows[0], caller, shipped_files())
 
 
 @router.get(
@@ -159,6 +177,7 @@ async def list_documents(
 ) -> DocumentList:
     pool = request.app.state.db_pool
     rows = [] if pool is None else await documents_for(pool, caller.user_id, _acts(caller))
+    files = shipped_files()
     return DocumentList(
         uploads=settings.uploads,
         may_share=_acts(caller),
@@ -168,7 +187,7 @@ async def list_documents(
             passages=MAX_CHUNKS,
             each=settings.uploads_each,
         ),
-        documents=[_document(row, caller) for row in rows],
+        documents=[_document(row, caller, files) for row in rows],
     )
 
 
@@ -192,6 +211,65 @@ async def read_document(request: Request, doc_id: DocId, caller: CallerDep) -> D
     passages = await passages_of(pool, doc_id, caller.user_id, _acts(caller))
     return DocumentText(
         document=document, passages=[DocumentPassage(**passage) for passage in passages]
+    )
+
+
+@router.get(
+    "/{doc_id}/file",
+    operation_id="readDocumentFile",
+    summary="The PDF of a policy document that ships with FRIIS",
+    description=(
+        "Every role. The file as it ships, for the page to show. Only a document that ships "
+        "with FRIIS has one here: an uploaded document's file is never kept, so its ID and an "
+        "ID no document has are both a 404, told apart by nothing."
+    ),
+    response_class=Response,
+    responses={
+        200: {
+            "description": "The PDF's bytes",
+            "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
+        },
+        404: PROBLEM_RESPONSE,
+        422: PROBLEM_RESPONSE,
+    },
+)
+async def read_document_file(doc_id: DocId, caller: CallerDep) -> Response:
+    path = shipped_files().get(doc_id)
+    if path is None:
+        raise HTTPException(404, NO_FILE)
+    return Response(
+        await asyncio.to_thread(path.read_bytes),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{path.name}"',
+            # It is shown inside a page: the browser may take it for nothing but a PDF.
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@changes_router.get(
+    "/document-changes",
+    operation_id="listDocumentChanges",
+    summary="What was added to the documents, shared or removed, and when they were ingested",
+    description=(
+        "Every role, newest first: each document that was added, shared or removed, with its "
+        "PDF's name, when, and the role of whoever did it, and one line that says when the "
+        "documents that ship with FRIIS were last ingested. A document that is not shared, or "
+        "was not when it was removed, is told to its uploader and to a reviewer who may act, "
+        "and to nobody else. Nobody is named. Told while uploads are off as well: what was "
+        "added before stays added."
+    ),
+)
+async def list_document_changes(request: Request, caller: CallerDep) -> DocumentChanges:
+    pool = request.app.state.db_pool
+    rows = [] if pool is None else await changes_for(pool, caller.user_id, _acts(caller))
+    return DocumentChanges(
+        changes=[
+            DocumentChange(**{name: row[name] for name in DocumentChange.model_fields})
+            for row in rows
+        ],
+        total=rows[0]["total"] if rows else 0,
     )
 
 

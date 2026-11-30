@@ -352,7 +352,9 @@ async def data_overview(pool: AsyncConnectionPool | None, database: str | None) 
         raise RuntimeError("the data overview returned no row")
     documents = _plain(row["documents"])
     dataset = _plain(row["dataset"])
-    versions = sorted({d["version"] for d in documents})
+    # The corpus version is the shipped documents': an upload has a version of its own,
+    # which sorts after it and is no hash of the PDFs the corpus was cut from.
+    versions = sorted({d["version"] for d in documents if d["doc_id"] < "FRIIS-DOC-100"})
     return DataOverview(
         database=database,
         migrations=Migrations(applied=row["applied"], on_disk=len(discover())),

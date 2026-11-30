@@ -120,3 +120,15 @@ def test_a_file_over_the_limit_is_refused_in_the_apis_own_error_shape():
     assert "application/problem+json" in refusal
     assert '"status":413' in refusal and '"title":"Content Too Large"' in refusal
     assert "5 MB" in refusal  # what the limit is, for the one call that can be this large
+
+
+def test_no_screen_of_the_web_client_is_passed_to_the_api():
+    """A screen is a folder of static files. nginx passes a path to the API by how it
+    begins, and `/documents/` begins nearly as `/docs` does (ADR-020)."""
+    [pattern] = re.findall(r"location ~ (\^/\(api/\|\S+) \{", TEMPLATE)
+    to_the_api = re.compile(pattern)
+    assert to_the_api.search("/docs") and to_the_api.search("/api/v1/document-changes")
+    source = SINGLE.parents[1] / "frontend" / "src" / "screens.ts"
+    screens = re.findall(r'href: "(/[a-z]*/?)"', source.read_text())
+    assert "/documents/" in screens and len(screens) == 6
+    assert [screen for screen in screens if to_the_api.search(screen)] == []

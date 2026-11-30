@@ -1,49 +1,66 @@
 /*
- * The documents a question searches, and uploads (ADR-018): the strip under the
- * question box on Ask, and the Documents tab of Admin.
+ * The documents a question searches: the line under the question box on Ask, and the
+ * Documents screen (ADR-018, ADR-020).
  *
  * An uploaded document is marked in amber wherever it is named (.chip--upload, base.css):
  * it is not one of the documents that ship with FRIIS. Amber is a caution, never a fault,
  * and it always stands beside the words that say why.
  */
 
-/* ---- The strip under the question box ------------------------------------------------ */
+/* ---- The line under the question box -------------------------------------------------- */
 
-.docs {
-  display: grid;
-  gap: 6px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-
-.docs__row {
+.searched {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 14px;
-}
-
-.docs__what {
-  display: flex;
-  align-items: center;
-  gap: 7px;
+  gap: 6px 14px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
   color: var(--ink-2);
   font-size: 13px;
 }
 
-.docs__what .icon {
+.searched p {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.searched .icon {
+  flex: none;
   color: var(--ink-3);
 }
 
-.docs__limits {
-  max-width: 78ch;
-  font-size: 12.5px;
+/* ---- Where a document is added ---------------------------------------------------------- */
+
+.add__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 32px;
+}
+
+.add__row > div {
+  display: grid;
+  flex: 1 1 420px;
+  gap: 4px;
+}
+
+.add__row h2 {
+  font-size: 16px;
+}
+
+.add__row p {
+  max-width: 92ch;
+  font-size: 13px;
+  text-wrap: pretty;
 }
 
 /* What became of an upload, a share or a removal: in words, with its icon. */
-.docs__said {
+.said {
   display: flex;
   align-items: flex-start;
   gap: 7px;
@@ -52,84 +69,54 @@
   line-height: 1.45;
 }
 
-.docs__said .icon {
+.said .icon {
   flex: none;
   margin-top: 2px;
 }
 
-.docs__said--problem {
+.said--problem {
   color: var(--bad);
 }
 
-.docs__mine {
-  display: grid;
-  gap: 6px;
-  margin: 4px 0 0;
-  padding: 0;
-  list-style: none;
+.add .said {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
 }
 
-.docs__mine li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-2);
-  font-size: 13px;
-}
-
-.docs__name {
-  color: var(--ink);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.docs__mine li > .icon-button,
-.docs__mine li > .docs__ask {
-  margin-left: auto;
-}
-
-/* What the screener did to an upload (ADR-019): a line of its own under the upload's
-   name and its button, whatever the row's width. */
-.docs__screened {
-  order: 1;
-  flex-basis: 100%;
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-
-/* The question before something is shared or removed, where the button was. */
-.docs__ask {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  color: var(--ink-2);
-  font-size: 13px;
-  white-space: normal;
-}
-
-/* ---- Admin, the Documents tab ---------------------------------------------------------- */
+/* ---- The lists, and the history beside them ---------------------------------------------- */
 
 .documents {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  align-items: start;
+  gap: var(--gap);
+  margin-top: var(--gap);
+}
+
+.documents__lists {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a table wider than the window scrolls in its own frame */
   gap: var(--gap);
 }
 
 .documents__head {
   display: grid;
   gap: 4px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
+}
+
+.documents__head h2 {
+  font-size: 16px;
 }
 
 .documents__head p {
-  max-width: 86ch;
+  max-width: 78ch;
+  font-size: 13px;
+  text-wrap: pretty;
 }
 
 .documents__table th[scope="row"] {
-  text-align: left;
   font-weight: 400;
 }
 
@@ -139,15 +126,31 @@
   overflow-wrap: anywhere;
 }
 
-.documents__by {
+.documents__file {
   display: block;
   margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.documents__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  margin-top: 3px;
+  color: var(--ink-3);
   font-size: 12.5px;
 }
 
-/* A chip inside the table stands at the cell's start, not after a name. */
-.documents__table .chip--upload {
-  margin-left: 0;
+.documents__id {
+  color: var(--ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.documents__when {
+  width: 146px;
 }
 
 .documents__actions {
@@ -155,17 +158,20 @@
   white-space: nowrap;
 }
 
-.documents__actions .icon-button + .icon-button {
-  margin-left: 6px;
+/* The button's words stand on the line of the document's name. */
+.documents__actions .icon-button {
+  margin: -5px 0;
 }
 
-.documents__actions .docs__ask {
-  justify-content: flex-end;
-  max-width: 46ch;
-  text-align: left;
+.documents__note {
+  max-width: 78ch;
+  margin-top: 12px;
+  font-size: 13px;
 }
 
-.documents__passages {
+/* ---- Uploads ----------------------------------------------------------------------------- */
+
+.uploads {
   display: grid;
   gap: 8px;
   margin: 0;
@@ -173,7 +179,254 @@
   list-style: none;
 }
 
-.documents__passages li {
+.said + .uploads {
+  margin-top: 12px;
+}
+
+.upload {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.upload__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding-top: 3px;
+  font-size: 13.5px;
+}
+
+.upload__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+/* Everything else an upload says takes the row's whole width, under its name and buttons. */
+.upload__what {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 5px;
+  line-height: 1.45;
+}
+
+.upload__what .chip {
+  margin-left: 0;
+}
+
+/* The question before something is shared or removed. */
+.asks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.asks > span {
+  flex: 1 1 260px;
+}
+
+/* ---- What was added and removed: a line for each, a day at a time ----------------------- */
+
+.ledger {
+  position: sticky;
+  top: var(--gap);
+  max-height: calc(100vh - 2 * var(--gap));
+  overflow-y: auto;
+}
+
+.ledger__days {
+  display: grid;
+  gap: 18px;
+}
+
+.ledger h3 {
+  margin-bottom: 10px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ledger ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ledger__line {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 2px 11px;
+  padding-bottom: 14px;
+}
+
+/* The thread from one line's sign to the next of the same day. */
+.ledger__line:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 26px;
+  bottom: 2px;
+  left: 11.5px;
+  width: 1px;
+  background: var(--line-strong);
+}
+
+.ledger__line:last-child {
+  padding-bottom: 0;
+}
+
+.ledger__sign {
+  display: grid;
+  grid-row: 1 / span 2;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--ink-2);
+}
+
+/* What joined what every question searches. What left it keeps the quiet sign. */
+:is(.ledger__line--added, .ledger__line--shared) .ledger__sign {
+  background: var(--code-soft);
+  color: var(--code);
+}
+
+.ledger__what {
+  padding-top: 2px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.ledger__what .link {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.ledger__how {
+  grid-column: 2;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* ---- One document, over the page ---------------------------------------------------------- */
+
+.reader {
+  position: fixed;
+  inset: 24px 0;
+  z-index: 45;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 14px;
+  width: min(1040px, calc(100vw - 32px));
+  max-height: 1000px;
+  margin: auto;
+  padding: 20px 22px 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-4);
+  background: var(--surface);
+  box-shadow: 0 30px 90px -20px var(--shadow-deep);
+  animation: rise 0.3s var(--ease) backwards;
+}
+
+.reader__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.reader__head h2 {
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
+.reader__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 5px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
+.reader__file {
+  overflow-wrap: anywhere;
+}
+
+.reader__body,
+.reader__body > .tabs {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.reader__body > .tabs {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.reader__body--text {
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 12px;
+}
+
+.reader__body .tabs__panel {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.reader__body .tabs__inner {
+  height: 100%;
+}
+
+.reader__pdf {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 10px;
+  height: 100%;
+}
+
+.reader__pdf iframe {
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--surface-3);
+}
+
+.reader__pdf .link {
+  justify-self: start;
+  font-size: 13px;
+}
+
+.reader__passages {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  margin: 0;
+  padding: 0 4px 0 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.reader__passages li {
   display: grid;
   gap: 3px;
   padding: 10px 12px;
@@ -181,13 +434,101 @@
   border-radius: var(--r-2);
 }
 
-.documents__where {
+.reader__where {
+  color: var(--ink-3);
   font-size: 12.5px;
 }
 
 /* A passage is a quoted policy text: in the serif face, like a clause in an answer. */
-.documents__text {
+.reader__text {
   max-width: 84ch;
   font-family: var(--font-serif);
   line-height: 1.55;
+}
+
+/* ---- Narrower windows ------------------------------------------------------------------------ */
+
+@media (max-width: 1400px) {
+  .documents {
+    grid-template-columns: minmax(0, 1fr) 290px;
+  }
+
+  .documents__table :is(th, td) {
+    padding-inline: 11px;
+  }
+
+  .documents__when {
+    width: 122px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .documents {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ledger {
+    position: relative;
+    top: auto;
+    max-height: none;
+  }
+}
+
+@media (max-width: 620px) {
+  /* A row is stacked: the document, then when it was ingested and the button beside it.
+     The heading of a column that is no longer one stands before what it headed. */
+  .documents__table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .documents__table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .documents__table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .documents__table tbody tr > * {
+    padding: 2px 14px;
+    border-bottom: 0;
+  }
+
+  .documents__table th[scope="row"] {
+    grid-column: 1 / -1;
+  }
+
+  .documents__when {
+    width: auto;
+    color: var(--ink-3);
+    font-size: 12.5px;
+  }
+
+  .documents__when::before {
+    content: "Last ingested ";
+  }
+
+  .reader {
+    inset: 8px 0;
+    width: calc(100vw - 16px);
+    padding: 14px;
+  }
+
+  .upload {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .upload__actions {
+    grid-row: 3;
+    justify-content: flex-start;
+    margin-left: -9px; /* the first button's words stand under the text above them */
+  }
 }

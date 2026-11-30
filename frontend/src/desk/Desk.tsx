@@ -13,6 +13,7 @@ import { isRole, REVIEWERS } from "../roles";
 import { remember, useRemembered } from "../storage";
 import { Motion } from "../ui/motion";
 import { ToastProvider } from "../ui/Toasts";
+import type { Conversation } from "../views/AskView";
 import { DeskContext, type DeskValue, OutsideContext } from "./context";
 import { Shell } from "./Shell";
 
@@ -263,6 +264,20 @@ function Door({
   const inside = stage.is === "in" || stage.is === "open";
   const [waiting, recount] = useWaiting(api, role, reviewer && inside);
 
+  // The conversation on the Ask screen while another screen is open. It is one reader's:
+  // it goes with the login (in development, with the role), and is never shown to the next.
+  const conversation = useRef<Conversation | null>(null);
+  const recall = useCallback(() => conversation.current, []);
+  const keep = useCallback((left: Conversation) => {
+    conversation.current = left;
+  }, []);
+  useEffect(
+    () => () => {
+      conversation.current = null;
+    },
+    [session, role],
+  );
+
   const desk = useMemo<DeskValue>(
     () => ({
       api,
@@ -274,8 +289,10 @@ function Door({
       chooseRole: (value) => remember(ROLE_KEY, value),
       waiting,
       recount,
+      recall,
+      keep,
     }),
-    [api, apiUrl, role, reviewer, session, waiting, recount],
+    [api, apiUrl, role, reviewer, session, waiting, recount, recall, keep],
   );
 
   if (stage.is === "loading") return <Opening />;

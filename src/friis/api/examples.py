@@ -654,7 +654,7 @@ ADMIN_CONFIGURATION: Example = {
             "steps": ["plan", "draft", "summarise"],
             "tools": [],
             "model_tier": "writer",
-            "prompts": ["a1_answer_summary.v1", "a1_answer_writer.v3"],
+            "prompts": ["a1_answer_summary.v1", "a1_answer_writer.v3", "a1_upload_comparison.v1"],
             "max_steps": 4,
             "max_llm_calls": 2,
             "max_tool_calls": 0,

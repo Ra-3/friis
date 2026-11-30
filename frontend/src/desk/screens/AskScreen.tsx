@@ -15,7 +15,15 @@ function Ask() {
   const prefill = useSearchParams().get("ask");
   const taken = useCallback(() => router.replace("/"), [router]);
   return (
-    <AskView api={desk.api} role={desk.role} prefill={prefill} onPrefilled={taken} onEscalated={desk.recount} />
+    <AskView
+      api={desk.api}
+      role={desk.role}
+      prefill={prefill}
+      onPrefilled={taken}
+      onEscalated={desk.recount}
+      recall={desk.recall}
+      keep={desk.keep}
+    />
   );
 }
 

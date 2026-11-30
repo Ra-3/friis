@@ -50,3 +50,29 @@ def test_a_compressed_reply_is_read_like_any_other():
     with httpx.Client(base_url="http://friis.test", transport=transport) as client:
         result = smoke._call(client, check, smoke.Context())
     assert (result.status, result.problem) == (200, None)
+
+
+def test_a_reply_that_is_no_text_is_checked_by_its_bytes():
+    """A policy document's own PDF (ADR-020) is the one reply that is not text. Behind
+    nginx it may arrive compressed as well; a truncated or wrong file is a failure."""
+    smoke = smoke_module()
+    pdf = b"%PDF-1.4\n%\x93\x8c\x8b\x9e and the rest"
+
+    def asked(body: bytes, kind: str) -> Any:
+        def served(_: httpx.Request) -> httpx.Response:
+            headers = {
+                "Content-Encoding": "gzip",
+                "Content-Type": kind,
+                "X-Request-ID": "smoke-test",
+            }
+            return httpx.Response(200, headers=headers, content=gzip.compress(body))
+
+        check = smoke.Check("readDocumentFile", "GET", "/file", 200, verify=smoke._is_a_pdf)
+        with httpx.Client(
+            base_url="http://friis.test", transport=httpx.MockTransport(served)
+        ) as client:
+            return smoke._call(client, check, smoke.Context()).problem
+
+    assert asked(pdf, "application/pdf") is None
+    assert "not a PDF" in asked(pdf, "text/html")
+    assert "not a PDF" in asked(b"<html>", "application/pdf")

@@ -205,6 +205,7 @@ def no_uploads(corpus_database: str) -> str:
     with psycopg.connect(corpus_database, autocommit=True) as conn:
         conn.execute("DELETE FROM document_chunks WHERE doc_id >= 'FRIIS-DOC-100'")
         conn.execute("DELETE FROM uploaded_documents")
+        conn.execute("DELETE FROM removed_documents")
         conn.execute("UPDATE upload_numbers SET last = 100")
         conn.execute("TRUNCATE escalations, audit_log RESTART IDENTITY")
     return corpus_database

@@ -14,7 +14,7 @@ import type {
   TriggerRule,
 } from "../api/types";
 import { AnswerSheet, stateOf } from "../components/AnswerSheet";
-import { DocumentsBar } from "../components/DocumentsBar";
+import { DocumentsLine } from "../components/DocumentsLine";
 import { Icon } from "../components/Icon";
 import { Pipeline } from "../components/Pipeline";
 import { PlanReview } from "../components/PlanReview";
@@ -43,6 +43,12 @@ function reasoningOf(kept: string | null): { orchestrator: Effort; specialists: 
 const LONGEST = 2000;
 const COUNT_FROM = 1600;
 
+/** A conversation: its thread at the API, and what was asked and answered in it. */
+export interface Conversation {
+  thread: string;
+  exchanges: Exchange[];
+}
+
 interface Exchange {
   id: number;
   question: string;
@@ -63,6 +69,8 @@ export function AskView({
   prefill = null,
   onPrefilled,
   onEscalated,
+  recall,
+  keep,
 }: {
   api: Api;
   role: Role;
@@ -73,7 +81,12 @@ export function AskView({
   onPrefilled?: () => void;
   /** An answer went to a person: a ticket was opened. */
   onEscalated?: () => void;
+  /** The conversation this reader left here, and where it is kept while they are on
+      another screen: the way to the documents leads off this one. */
+  recall?: () => Conversation | null;
+  keep?: (conversation: Conversation) => void;
 }) {
+  const [left] = useState(() => recall?.() ?? null);
   const [question, setQuestion] = useState(prefill ?? "");
   const [taken, setTaken] = useState(prefill);
   const [asking, setAsking] = useState<string | null>(null); // the question being answered
@@ -82,7 +95,7 @@ export function AskView({
   // The checked answer, sent ahead of its summary: shown at once, completed when it ends.
   const [released, setReleased] = useState<QueryResponse | null>(null);
   const [problem, setProblem] = useState<ApiProblem | null>(null);
-  const [exchanges, setExchanges] = useState<Exchange[]>([]);
+  const [exchanges, setExchanges] = useState<Exchange[]>(left?.exchanges ?? []);
   const [open, setOpen] = useState<Set<number>>(new Set()); // earlier answers shown in full
   const [triggers, setTriggers] = useState<TriggerRule[]>([]);
   // Review first: the plan is shown and nothing runs until the reader says so. Off is
@@ -95,7 +108,7 @@ export function AskView({
   const [plan, setPlan] = useState<PlanPreview | null>(null);
   const [planning, setPlanning] = useState(false);
   const [also, setAlso] = useState<SpecialistName[]>([]); // specialists the reader added
-  const thread = useRef(newThread()); // one conversation, so follow-ups share memory
+  const thread = useRef(left?.thread ?? newThread()); // one conversation, so follow-ups share memory
   const end = useRef<HTMLDivElement>(null);
   const newest = useRef<HTMLDivElement>(null);
   const planned = useRef<HTMLDivElement>(null); // the plan card, while one is shown
@@ -120,6 +133,10 @@ export function AskView({
     onPrefilled?.();
     box.current?.focus();
   }, [prefill, onPrefilled]);
+
+  useEffect(() => {
+    keep?.({ thread: thread.current, exchanges });
+  }, [keep, exchanges]);
 
   useEffect(() => {
     // Opening the popup puts the reader in the box.
@@ -353,9 +370,9 @@ export function AskView({
           {running ? "Asking…" : planning ? "Planning…" : reviewing ? "See the plan" : "Ask FRIIS"}
         </button>
       </div>
-      {/* What FRIIS searches, and the way to add a policy document to it (ADR-018). It
-          draws nothing unless uploads are switched on at the API. */}
-      <DocumentsBar api={api} role={role} />
+      {/* What FRIIS searches, and the way to the screen that lists it and adds to it
+          (ADR-020). It draws nothing unless uploads are switched on at the API. */}
+      <DocumentsLine api={api} role={role} />
     </form>
   );
 

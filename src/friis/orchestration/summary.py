@@ -14,6 +14,13 @@ reader what to do, or a runaway length. The
 model judges only a summary that passed them. A dropped summary changes nothing else:
 the route, the evidence, the confidence and the triggers were all settled before it
 was written, so no model's wording and no model's verdict can change a fact.
+
+An answer that quotes an uploaded document beside FRIIS's own policies gets a comparison
+in the summary's place (ADR-019): what the policies state, what the upload states, and
+where they differ. The writer is shown which lines are from an upload, and code holds
+the result to naming both kinds of source before any model judges it. Asked live on
+Nov 29 without this, GPT-5 Mini summarised such an answer with the policies' figure and
+not a word of the uploaded document's.
 """
 
 import re
@@ -43,12 +50,44 @@ def instructs(sentence: str) -> bool:
     return bool(_INSTRUCTS.search(sentence))
 
 
+# A source that is a passage of a document, with the document's number. FRIIS's own
+# policies are numbered below 100; an uploaded document from 101 (ADR-018).
+_DOCUMENT = re.compile(r"FRIIS-DOC-(\d{3})\b")
+UPLOADED = "[uploaded document]"  # how a line from an upload is marked for the writer
+
+
+def from_upload(source: str) -> bool:
+    """Whether a source is a passage of an uploaded document."""
+    found = _DOCUMENT.match(source)
+    return found is not None and int(found.group(1)) >= 100
+
+
+def _own(source: str) -> bool:
+    """Whether a source is a passage of one of FRIIS's own policy documents."""
+    return _DOCUMENT.match(source) is not None and not from_upload(source)
+
+
+def _sources(written: Draft) -> list[str]:
+    return list(dict.fromkeys(s for c in written.claims for s in c.sources))
+
+
+def compares(written: Draft) -> bool:
+    """Whether the answer quotes an uploaded document beside FRIIS's own policies. Its
+    summary is then a comparison of the two (prompt a1_upload_comparison)."""
+    sources = _sources(written)
+    return any(from_upload(s) for s in sources) and any(_own(s) for s in sources)
+
+
 def evidence_lines(written: Draft) -> tuple[str, str]:
     """What the writer and the checker are shown: the answer's claims, one a line with
-    its sources, and the list of sources a sentence may name."""
-    lines = [f"- {c.text} (sources: {', '.join(c.sources)})" for c in written.claims]
-    sources = dict.fromkeys(s for c in written.claims for s in c.sources)
-    return "\n".join(lines), "\n".join(sources)
+    its sources, and the list of sources a sentence may name. A line from an uploaded
+    document says so; every other line is as it always was."""
+    lines = [
+        f"- {UPLOADED + ' ' if any(from_upload(s) for s in c.sources) else ''}{c.text}"
+        f" (sources: {', '.join(c.sources)})"
+        for c in written.claims
+    ]
+    return "\n".join(lines), "\n".join(_sources(written))
 
 
 def summary_text(summary: Summary) -> str:
@@ -82,6 +121,22 @@ def summary_problems(summary: Summary, written: Draft, question: str) -> list[st
     ]
     if len(summary.sentences) > MAX_SENTENCES or len(text.split()) > MAX_WORDS:
         problems.append("Shorten it: at most 3 sentences and 70 words.")
+    if compares(written):
+        # A comparison names both: an uploaded document that the summary passes over in
+        # silence would be read as agreeing with the policies, and so would the reverse.
+        cited = {s for sentence in summary.sentences for s in sentence.sources}
+        uploads = [s for s in _sources(written) if from_upload(s)]
+        own = [s for s in _sources(written) if _own(s)]
+        if not any(from_upload(s) for s in cited):
+            problems.append(
+                "Say what the uploaded document states, in a sentence of its own that"
+                f" names its source: {', '.join(uploads[:3])}."
+            )
+        if not any(_own(s) for s in cited):
+            problems.append(
+                "Say what FRIIS's own policies state, in a sentence that names a source:"
+                f" {', '.join(own[:3])}."
+            )
     return problems
 
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DocumentScreening } from "./api/types";
-import { screeningSaid } from "./screening";
+import { fromUpload, screeningSaid } from "./screening";
 
 const CLEAN: DocumentScreening = {
   masked: {},
@@ -50,5 +50,14 @@ describe("what the document screener did, in words", () => {
       "The file's own name gave an order and is not kept.",
       "Taken out: text on page 4 that gave its reader an order.",
     ]);
+  });
+});
+
+describe("which of an answer's sources is an uploaded document's", () => {
+  it("tells by the document's number: FRIIS's own are below 100", () => {
+    expect(fromUpload("FRIIS-DOC-101 §p1b")).toBe(true);
+    expect(fromUpload("FRIIS-DOC-250 §p3")).toBe(true);
+    expect(fromUpload("FRIIS-DOC-007 §2")).toBe(false);
+    expect(fromUpload("sql_query: portfolio_returns_monthly")).toBe(false);
   });
 });

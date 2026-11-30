@@ -2,7 +2,7 @@ import type { IconName } from "./components/Icon";
 
 /** The screens of the web client. Each is a real address (a folder with its own
     index.html in the static export), so a link to one can be shared and reloaded. */
-type View = "ask" | "queue" | "operations" | "admin" | "status";
+type View = "ask" | "documents" | "queue" | "operations" | "admin" | "status";
 
 interface Screen {
   view: View;
@@ -19,6 +19,14 @@ interface Screen {
 
 export const SCREENS: Screen[] = [
   { view: "ask", href: "/", label: "Ask", icon: "ask", hint: "Ask a question, read the cited answer", key: "a" },
+  {
+    view: "documents",
+    href: "/documents/",
+    label: "Documents",
+    icon: "doc",
+    hint: "What is searched, what was added or removed, upload a policy",
+    key: "p",
+  },
   {
     view: "queue",
     href: "/queue/",

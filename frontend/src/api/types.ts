@@ -22,6 +22,9 @@ export type CorpusDocument = Schemas["CorpusDocument"];
 /** Every document the caller's questions search, and whether uploading is switched on. */
 export type DocumentList = Schemas["DocumentList"];
 export type DocumentScreening = Schemas["DocumentScreening"];
+/** One line of the documents' history, and the newest of them (ADR-020). */
+export type DocumentChange = Schemas["DocumentChange"];
+export type DocumentChanges = Schemas["DocumentChanges"];
 /** One document's passages, as an answer would quote them. */
 export type DocumentText = Schemas["DocumentText"];
 export type SharedDocument = Schemas["SharedDocument"];

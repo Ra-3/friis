@@ -55,6 +55,8 @@ function fakeApi(mode: LoginConfig["mode"] = "header"): Api {
     })),
     uploadDocument: vi.fn(),
     readDocument: vi.fn(),
+    documentFile: vi.fn(),
+    documentChanges: vi.fn(async () => ({ changes: [], total: 0 })),
     shareDocument: vi.fn(),
     removeDocument: vi.fn(),
     listTickets: vi.fn(async () => []),
@@ -131,7 +133,18 @@ describe("Desk", () => {
   });
 
   it("gives every screen a real address, and reads the screen from it", () => {
-    expect(SCREENS.map((screen) => screen.href)).toEqual(["/", "/queue/", "/operations/", "/admin/", "/status/"]);
+    expect(SCREENS.map((screen) => screen.href)).toEqual([
+      "/",
+      "/documents/",
+      "/queue/",
+      "/operations/",
+      "/admin/",
+      "/status/",
+    ]);
+    // Every role opens the documents: whoever may ask may see what is searched, and upload.
+    expect(SCREENS.find((screen) => screen.view === "documents")!.reviewers).toBeUndefined();
+    expect(new Set(SCREENS.map((screen) => screen.key)).size).toBe(SCREENS.length); // one key each
+    expect(screenOf("/documents/")).toBe("documents");
     expect(screenOf("/queue/")).toBe("queue");
     expect(screenOf("/admin")).toBe("admin");
     expect(screenOf("/")).toBe("ask");
@@ -340,6 +353,66 @@ describe("The command palette and the keys", () => {
 
     expect(screen.getByLabelText("Your question")).toHaveFocus();
     expect(screen.getByLabelText("Your question")).toHaveValue(""); // the key itself is not typed
+  });
+});
+
+describe("Desk, a conversation while another screen is open", () => {
+  async function askOne(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(await screen.findByLabelText("Your question"), "What is the drawdown limit?");
+    await user.click(screen.getByRole("button", { name: "Ask FRIIS" }));
+    await screen.findByText("With a person");
+  }
+
+  it("is there again when the reader comes back", async () => {
+    const user = userEvent.setup();
+    const api = fakeApi();
+    const at = (page: ReactNode) => (
+      <Desk api={api} apiUrl="http://friis.test">
+        {page}
+      </Desk>
+    );
+    const { rerender } = render(at(<AskScreen />));
+    await askOne(user);
+    rerender(at(<StatusScreen />)); // as the rail's link does: the desk stays, the screen changes
+    expect(await screen.findByText("Ready to answer questions.")).toBeInTheDocument();
+    expect(screen.queryByText("With a person")).not.toBeInTheDocument();
+    rerender(at(<AskScreen />));
+    expect(await screen.findByText("With a person")).toBeInTheDocument();
+    expect(api.ask).toHaveBeenCalledOnce(); // shown again, never asked again
+  });
+
+  it("is one reader's: another role in development starts a conversation of its own", async () => {
+    const user = userEvent.setup();
+    const api = fakeApi();
+    const at = (page: ReactNode) => (
+      <Desk api={api} apiUrl="http://friis.test">
+        {page}
+      </Desk>
+    );
+    const { rerender } = render(at(<AskScreen />));
+    await askOne(user);
+    rerender(at(<StatusScreen />));
+    await user.selectOptions(await screen.findByLabelText("Your role"), "cio");
+    rerender(at(<AskScreen />));
+    expect(await screen.findByRole("region", { name: "Example questions" })).toBeInTheDocument();
+    expect(screen.queryByText("With a person")).not.toBeInTheDocument();
+  });
+
+  it("is never shown to the next person who logs in on the same page", async () => {
+    const user = userEvent.setup();
+    const api = fakeApi("jwt");
+    show(<AskScreen />, api);
+    const signIn = async () => {
+      await user.type(await screen.findByLabelText("Email"), "risk@example.com");
+      await user.type(screen.getByLabelText("Password"), "a long enough password");
+      await user.click(screen.getByRole("button", { name: "Sign in" }));
+    };
+    await signIn();
+    await askOne(user);
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await signIn(); // the same address or another: another login is another reader
+    expect(await screen.findByRole("region", { name: "Example questions" })).toBeInTheDocument();
+    expect(screen.queryByText("With a person")).not.toBeInTheDocument();
   });
 });
 

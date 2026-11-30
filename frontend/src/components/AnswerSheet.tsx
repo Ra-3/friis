@@ -6,6 +6,7 @@ import { type CSSProperties, useState } from "react";
 import { readAnswer, type Block } from "../answer";
 import type { Citation, QueryEvent, QueryResponse, Summary, TriggerRule } from "../api/types";
 import { ROUTE_LABELS } from "../roles";
+import { fromUpload } from "../screening";
 import { useToast } from "../ui/Toasts";
 import { Figures } from "./Figures";
 import { Icon, type IconName } from "./Icon";
@@ -335,7 +336,10 @@ function SummaryBlock({
         </p>
         <p className="summary__by">
           <Icon name="spark" size={14} />
-          Summary written by GPT-5 Mini from the evidence below, and checked against it.
+          {summary.sentences.some((sentence) => sentence.sources.some(fromUpload))
+            ? // The answer quotes an uploaded document beside FRIIS's own (ADR-019).
+              "Comparison written by GPT-5 Mini: what FRIIS's own policies state beside what an uploaded document states, checked against the evidence below. FRIIS takes no limit from an upload."
+            : "Summary written by GPT-5 Mini from the evidence below, and checked against it."}
         </p>
       </section>
     );

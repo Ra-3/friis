@@ -430,23 +430,10 @@ describe("AdminView, for a visitor in the protected view", () => {
   });
 });
 
-describe("AdminView, the documents a question searches", () => {
-  it("has a Documents tab that lists them, with what waits for a reviewer", async () => {
-    const documents = vi.fn(async () => ({
-      uploads: "on" as const,
-      may_share: true,
-      limits: { megabytes: 5, pages: 40, passages: 400, each: 3 },
-      documents: [
-        { doc_id: "FRIIS-DOC-007", name: null, uploaded: false, shared: true, yours: false, pages: 6, sections: 8, passages: 61 },
-        { doc_id: "FRIIS-DOC-101", name: "Vendor Risk Policy.pdf", uploaded: true, shared: false, yours: false, pages: 2, sections: 4, passages: 7, uploaded_role: "cio (protected view)" },
-      ],
-    }));
-    await open(/^Documents/, fakeApi({ documents }));
-    const table = within(await screen.findByRole("table", { name: "Documents" }));
-    expect(documents).toHaveBeenCalledWith("compliance_officer");
-    expect(table.getByText("Ships with FRIIS")).toBeInTheDocument();
-    expect(table.getByText("Vendor Risk Policy.pdf")).toBeInTheDocument();
-    expect(table.getByRole("button", { name: "Share Vendor Risk Policy.pdf" })).toBeInTheDocument();
-    expect(screen.getByText(/1 waits\./)).toBeInTheDocument();
+describe("AdminView and the documents", () => {
+  it("has no documents of its own: they are on their own screen, for every role", async () => {
+    await open(/^Overview/);
+    expect(screen.queryByRole("tab", { name: /Documents/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Documents" })).toHaveAttribute("href", "/documents/");
   });
 });

@@ -331,6 +331,34 @@ describe("the documents a question searches, and uploads", () => {
     expect(headers.get("X-FRIIS-Role")).toBe("portfolio_manager");
   });
 
+  it("takes a policy document's file for a PDF and for nothing else", async () => {
+    const pdf = "%PDF-1.4 the policy";
+    // Whatever the reply says it is, the page shows it as a PDF: never as a page of its own.
+    const fetcher = vi.fn(async () => new Response(pdf, { headers: { "Content-Type": "text/html" } }));
+    const api = createApi("http://friis.test", fetcher);
+    api.useToken("the-login");
+    const file = await api.documentFile("cio", "FRIIS-DOC-007");
+    expect(file.type).toBe("application/pdf");
+    expect(file.size).toBe(pdf.length);
+    const [[url, sent]] = fetcher.mock.calls as unknown as [[string, RequestInit]];
+    expect(url).toBe("http://friis.test/api/v1/documents/FRIIS-DOC-007/file");
+    expect(new Headers(sent.headers).get("Authorization")).toBe("Bearer the-login");
+  });
+
+  it("shows nothing that only says it is a PDF", async () => {
+    const page = "<html><script>alert(1)</script></html>";
+    const fetcher = vi.fn(async () => new Response(page, { headers: { "Content-Type": "application/pdf" } }));
+    const asked = createApi("http://friis.test", fetcher).documentFile("cio", "FRIIS-DOC-007");
+    await expect(asked).rejects.toThrow("The file is not a PDF");
+  });
+
+  it("reads the documents' history", async () => {
+    const fetcher = vi.fn(async () => json({ changes: [], total: 0 }));
+    const found = await createApi("http://friis.test", fetcher).documentChanges("portfolio_manager");
+    expect(found).toEqual({ changes: [], total: 0 });
+    expect((fetcher.mock.calls as unknown as [string][])[0]![0]).toBe("http://friis.test/api/v1/document-changes");
+  });
+
   it("lists, reads, shares and removes by the document's ID", async () => {
     const fetcher = vi.fn(async () => json({}));
     const api = createApi("http://friis.test", fetcher);
