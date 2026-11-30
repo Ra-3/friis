@@ -1,7 +1,7 @@
 # ADR-020: The Documents screen
 
 - Date: Nov 29, 2026
-- Status: Implemented on Nov 29 at the owner's decision D30. Checked on the laptop: in tests, and in a browser with uploads off and on. **Not deployed.** The screen itself needs no switch; the upload on it needs `FRIIS_UPLOADS=on`, as before (open item A17). Not seen by any check: a real Auth0 login on this screen, and the one-container image with this code
+- Status: Implemented on Nov 29 at the owner's decision D30. Checked on the laptop: in tests, and in a browser with uploads off and on. **On the live site since Nov 30** (revision `friis--0000009`, image `friis:8111a04-202611301622`), where the upload on it was switched on the same day (`FRIIS_UPLOADS=on`, open item A17). The seven say "Not recorded" there until they are ingested again. The one-container image was checked with this code on Nov 30. Not seen by any check: a real Auth0 login on this screen
 - Related: ADR-018 (uploaded policy documents, which this changes in three places), ADR-019 (the document screener), ADR-014 (the web client is a static export), ADR-016 (the protected view), FR-13 (ingestion)
 
 ## Context

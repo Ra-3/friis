@@ -65,4 +65,4 @@ npm install pptxgenjs                                                           
 NODE_PATH=<that folder>/node_modules node presentation/src/build_deck.js                 # the ten slides
 ```
 
-Every figure in the kit is from a named run: the judged run of the 129 golden questions on the final code (`eval/reports/sprint9-2026-11-27/live-golden-129-final-code-judged.md`) and the measurement on the deployed service (`cloud-deployment-2026-11-27.md`). After a new run, change the figures in the brief, the deck's script and the diagrams' script together.
+Every figure in the kit is from a named run: the judged run of the 129 golden questions on the final code (`eval/reports/sprint9-2026-11-27/live-golden-129-final-code-judged.md`) the deployed latency with uploads on (`eval/reports/sprint9-2026-11-30/slo4-uploads-on-2026-11-30.md`) and, for the figures under load, the measurement on the deployed service of Nov 27 (`cloud-deployment-2026-11-27.md`). After a new run, change the figures in the brief, the deck's script and the diagrams' script together.

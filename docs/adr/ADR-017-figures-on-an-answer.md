@@ -1,7 +1,7 @@
 # ADR-017: Figures on an answer, drawn by code
 
 - Date: Nov 28, 2026
-- Status: Implemented on Nov 28 at the owner's decision D26. Checked on the laptop, in tests and in a browser. **Not deployed**
+- Status: Implemented on Nov 28 at the owner's decision D26. Checked on the laptop, in tests and in a browser. **On the live site since Nov 30** (revision `friis--0000009`, image `friis:8111a04-202611301622`)
 - Related: ADR-013 (the answer is the evidence), ADR-012 (nothing cached), ADR-014 (static web client), ADR-015 (a portfolio manager's own portfolios), FR-21 (cited answers)
 
 ## Context

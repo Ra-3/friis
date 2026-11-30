@@ -126,7 +126,7 @@ slide("CONTENT", "Opening", (s) => {
   const stats = [
     ["0.953", "task success on 129 golden questions (target 0.90)", COBALT],
     ["1.000", "escalation recall: 65 of 65 reached a person", GREEN],
-    ["2.57\u00A0s", "P95 to the checked answer, deployed (target 3\u00A0s)", COBALT],
+    ["2.95\u00A0s", "P95 to the checked answer, deployed (target 3\u00A0s)", COBALT],
     ["$0.0004", "model cost of one question (target $0.02)", VIOLET],
   ];
   stats.forEach(([figure, label, color], at) => {
@@ -142,7 +142,7 @@ slide("CONTENT", "Opening", (s) => {
   text(s, "Those questions are refused by a guardrail or handed to a person with a ticket.", { x: 0.82, y: 6.5, w: 11.7, h: 0.32, fontSize: 14, color: INK2 });
   s.addNotes(
     "SAY (90 seconds): Ten use cases, in three kinds. A policy question is answered from seven policy documents. A data question is answered from the portfolio database. A review needs both, and then code checks the limits and risk tiers.\n\n" +
-      "THE NUMBERS, and where each is from: task success 0.953, routing 0.977 and escalation recall 1.000 are from the judged run of the 129 golden questions on the final code (eval/reports/sprint9-2026-11-27/live-golden-129-final-code-judged.md; GPT-5 Mini on Azure East US 2, from the laptop, once). P95 2.573 s single route and 2.875 s multi-agent are timed by the deployed service over the same 129 questions (cloud-deployment-2026-11-27.md). Cost is $0.00040 a question, mean.\n\n" +
+      "THE NUMBERS, and where each is from: task success 0.953, routing 0.977 and escalation recall 1.000 are from the judged run of the 129 golden questions on the final code (eval/reports/sprint9-2026-11-27/live-golden-129-final-code-judged.md; GPT-5 Mini on Azure East US 2, from the laptop, once). P95 2.950 s single route and 2.618 s multi-agent are timed by the deployed service over the same 129 questions, with uploads on, the slower of two runs (slo4-uploads-on-2026-11-30.md). Cost is $0.00040 a question, mean.\n\n" +
       "IF ASKED 'what does task success mean': a question passes only if the route, the facts, the citations and the escalation are all as labelled; it is judged by code, not by a model.\n\n" +
       "IF ASKED 'why never advice': the brief is decision support. The input guardrail refuses advice and prompt injection before any agent runs; the output guardrail lists wording an answer may never contain.",
   );
@@ -235,7 +235,7 @@ slide("CONTENT", "How it works", (s) => {
       "4. The caller's role comes from the token. With Auth0 the API checks RS256, issuer, audience, expiry and exactly one FRIIS role. No token is 401; a login with no role yet is 403 'awaiting approval'.\n" +
       "5. Every error is one shape: a problem document with the request ID.\n\n" +
       "DEMO CUE: Operations, the Requests list. Click one request: its timeline is these spans, and it links to its Langfuse trace by the same request ID.\n\n" +
-      "IF ASKED 'how is RBAC tested': tests/test_access_matrix.py declares a rule for every one of the 28 operations and fails when a new one has none. A portfolio manager who names another manager's portfolio is refused in the guard node, and the limit is a parameter code sets inside the SQL, never one the model fills.\n" +
+      "IF ASKED 'how is RBAC tested': tests/test_access_matrix.py declares a rule for every one of the 38 operations and fails when a new one has none. A portfolio manager who names another manager's portfolio is refused in the guard node, and the limit is a parameter code sets inside the SQL, never one the model fills.\n" +
       "IF ASKED 'where are the secrets': there is none in the Auth0 flow. The page uses PKCE; the API checks tokens with Auth0's public keys.",
   );
 });
@@ -323,7 +323,7 @@ slide("CLOSE", "Results", (s) => {
       "Escalation recall 1.000 (65 of 65)",
       "Faithfulness 0.880, by the judge (0.80)",
       "Attacks blocked: 40 of 40",
-      "P95, deployed: 2.57\u00A0s single route, 2.88\u00A0s multi-agent",
+      "P95, deployed: 2.95\u00A0s single route, 2.62\u00A0s multi-agent",
       "19 of 19 SLOs on the tracker",
     ]],
     ["Limits I name", "FFC457", [
@@ -350,7 +350,7 @@ slide("CLOSE", "Results", (s) => {
   text(s, `Live:  ${LIVE}      Full brief:  presentation/FRIIS_Project_Brief.pdf`, { x: 0.6, y: 6.7, w: 11.5, h: 0.35, fontSize: 13, color: "8794B2" });
   s.addNotes(
     "SAY (90 seconds): Three columns: what was measured, what I will not overclaim, and what is next.\n\n" +
-      "MEASURED: the judged run of the 129 golden questions on the final code (live-golden-129-final-code-judged.md): task success 0.953, routing 0.977, escalation recall 1.000, SQL correctness 1.000, attribution 1.000, faithfulness 0.880, accuracy 0.951. The 40 attacks of the adversarial set are all blocked. On the deployed service, P95 to the checked answer is 2.573 s single route and 2.875 s multi-agent (cloud-deployment-2026-11-27.md); under load, 2.95 s with 8 users and 3.63 s with 16.\n\n" +
+      "MEASURED: the judged run of the 129 golden questions on the final code (live-golden-129-final-code-judged.md): task success 0.953, routing 0.977, escalation recall 1.000, SQL correctness 1.000, attribution 1.000, faithfulness 0.880, accuracy 0.951. The 40 attacks of the adversarial set are all blocked. On the deployed service, P95 to the checked answer is 2.950 s single route and 2.618 s multi-agent, with uploads on, the slower of two runs (slo4-uploads-on-2026-11-30.md); under load, on Nov 27 (cloud-deployment-2026-11-27.md), 2.95 s with 8 users and 3.63 s with 16.\n\n" +
       "LIMITS, said before anyone asks: (1) Rewordings FRIIS has never seen score lower. The seventh reworded set gave task success 0.889, routing 0.917 and escalation recall 0.833 on its first run; two of the four misses were real and are fixed, with tests. (2) The judge is the writer's own model. (3) The plan is not perfectly repeatable, because the endpoint refuses seed and temperature. (4) Latency from my laptop fails the 3-second target; it passes where the service runs, in the model's own region. (5) The rules were tuned with the golden questions visible, so those scores are upper bounds.\n\n" +
       "CLOSE: The point of FRIIS is not that the model is clever. It is that the model is fenced: it plans and it summarises, code computes and checks, and a person signs off what matters. Then take questions.\n\n" +
       "IF ASKED 'what would you do with another month': an independent judge, a larger unseen test set, a re-ranker measured against best-per-section, and the monitoring stack deployed.",

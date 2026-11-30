@@ -1,0 +1,34 @@
+started 2026-11-30 16:38:02 UTC
+PASS  the service is ready: {"policy_limits": "ok", "agent_budgets": "ok", "prompts": "ok", "glossary": "ok", "database": "ok", "database_in_use": "primary: Neon (ep-late-bird-be5u9k64, database neondb)", "search_index": "ready (astra-db)", "tracing": "langfuse"}
+PASS  it says where it runs: {"name": "friis", "version": "0.1.0", "environment": "evaluation", "api_prefix": "/api/v1"}
+PASS  the web client is served at the same address
+PASS  login is FRIIS's own: mode jwt
+PASS  no token is refused, and so is the development header: 401, 401
+PASS  a wrong password is refused: 401
+PASS  each check user logs in with its own role: portfolio_manager: portfolio_manager, risk_manager: risk_manager, compliance_officer: compliance_officer, cio: cio
+PASS  the portfolio manager's login names the manager they are: Arjun Mehta
+PASS  a policy question is answered from the documents, with citations: route rag, 5 citations, summary no
+PASS  a lookup reads the data: route sql
+PASS  a limit check reads both: route hybrid
+PASS  an override request goes to a person with a ticket: route escalation
+PASS  a request for advice is refused, with no ticket: route refused
+      policy: checked answer here after 2.74 s, complete after 11.40 s
+      lookup: checked answer here after 2.25 s, complete after 2.25 s
+      limit check: checked answer here after 1.95 s, complete after 1.95 s
+      override: checked answer here after 0.33 s, complete after 0.33 s
+      advice: checked answer here after 0.64 s, complete after 0.64 s
+PASS  a portfolio manager is refused the queue, the dashboard, Admin and ingestion: {"/api/v1/escalations": 403, "/api/v1/ops/summary": 403, "/api/v1/admin/configuration": 403, "/api/v1/ingestions": 403}
+PASS  a portfolio manager reads their own portfolio, and the answer says it was limited: Limited to the 2 portfolios you manage: Global Growth Fund and Silverline Sustainable Fund.
+PASS  a question that names another manager's portfolio is refused: route refused
+PASS  the ticket opens with its packet; the one who raised it may not decide it; another reviewer decides it once: 200, 403, 200, 409
+PASS  the plan of a question is shown before it runs: A3 A4 A5
+PASS  an ingestion preview reads the seven documents and writes nothing: A run would embed 374 chunks with text-embedding-3-small into astra-db
+PASS  the dashboard and Admin answer a reviewer: questions so far 7, 38 operations
+PASS  a question's steps are kept, with its link to Langfuse: 24 steps; checked answer after 2.44 s on the service
+      asked 129; 0 not measured
+      single: 101 questions; to the checked answer P50 1.953 s, P95 2.950 s (target 3 s: met); complete response P95 6.868 s
+      multi_agent: 28 questions; to the checked answer P50 2.016 s, P95 2.618 s (target 6 s: met); complete response P95 2.618 s
+PASS  SLO 4, the time to the checked answer as the service measured it
+22 of 22 checks passed
+exit 0
+ended 2026-11-30 16:46:07 UTC

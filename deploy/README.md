@@ -373,7 +373,29 @@ FRIIS_CHECK_PASSWORD="$CHECK_PASSWORD" uv run python scripts/cloud_check.py --ur
 - **`--latency` is SLO 4 where the service runs:** it asks every question of the set once and reads the time to the checked answer from each request's own timeline on the service (the start of the summary, or the whole request when none was written), so the network between the caller and the service is not in the figure.
 - `scripts/load_test.py --login check-risk_manager@friis.test` logs in the same way. Raise `FRIIS_ASKS_PER_MINUTE` for it: an answer of 429 is counted as an error of the run, not as a fast answer.
 - It opens tickets and decides one. Run it before anyone else uses the deployment's database, and remove the check users afterwards if they should not stay.
-- **Both scripts need FRIIS's own login.** While a deployment's login is at Auth0, `POST /api/v1/auth/token` answers 501 and neither gets in: set `FRIIS_AUTH_MODE=jwt` on the app for the check and put `auth0` back afterwards ("As deployed on Nov 27", above). No script logs in through Auth0: that login is a person's, in a browser.
+- **Both scripts need FRIIS's own login.** While a deployment's login is at Auth0, `POST /api/v1/auth/token` answers 501 and neither gets in: set `FRIIS_AUTH_MODE=jwt` on the app for the check and put `auth0` back afterwards ("As deployed on Nov 27", above), **or measure beside the live site, as on Nov 30** (next). No script logs in through Auth0: that login is a person's, in a browser.
+
+**Beside the live site** (review log F133). The live site keeps its login, its database and its traffic, and the check's tickets go into another database (a run of the golden set opens about 70, and the audit log gives up no row). A second revision of the app runs the same image at the same size with no traffic, at an address of its own:
+
+```bash
+az containerapp revision set-mode -n friis -g friis-demo --mode multiple
+az containerapp ingress traffic set -n friis -g friis-demo --revision-weight <the live revision>=100   # first, or the next revision takes the traffic
+az containerapp secret set -n friis -g friis-demo --secrets check-database-url='<the direct address of neondb>'
+az containerapp update -n friis -g friis-demo --set-env-vars FRIIS_AUTH_MODE=jwt FRIIS_ENVIRONMENT=evaluation \
+  FRIIS_DATABASE_URL=secretref:check-database-url                                  # the check revision
+# users of each role on neondb, then cloud_check.py --url https://<the check revision>.<the environment's domain>
+az containerapp update -n friis -g friis-demo --set-env-vars FRIIS_AUTH_MODE=auth0 FRIIS_ENVIRONMENT=azure \
+  FRIIS_DATABASE_URL=secretref:database-url                                        # the live settings again
+# ask that revision's own address (/ready, /api/v1/auth/config) before it takes the traffic
+az containerapp ingress traffic set -n friis -g friis-demo --revision-weight latest=100
+az containerapp revision set-mode -n friis -g friis-demo --mode single                                 # stops the other two
+az containerapp secret remove -n friis -g friis-demo --secret-names check-database-url
+```
+
+- **Pin the traffic before anything else, and never go back to `single` while the check revision is the newest:** in that mode the newest revision is the live site.
+- `FRIIS_ENVIRONMENT=evaluation` files the traces in Langfuse's environment `evaluation`, which the live rules leave out.
+- Write the app's settings down before and compare them after. Azure writes the empty value of a setting that points at a secret as `''` or as null: the same thing.
+- Remove the check users from `neondb` afterwards.
 
 #### How many questions one address may ask
 
@@ -403,6 +425,8 @@ uv run python deploy/azure/deploy.py --image-only --build local          # build
 - **As it stood in the night of Nov 27:** the image with that night's changes (the live flow, the output guardrail as its own step, SLO scores on each trace, three attempts at most) was built in full and passed all three ([log](../eval/reports/sprint9-2026-11-27/predeploy-one-container-live-flow-2026-11-27.log): 32 of 32, 52 of 52, 7 of 7, no error in its log, 164 MiB). The session's own safety check refused to replace the code on the live site without the owner's word. **Deployed on Nov 28**, when the owner said yes: `--image-only --build local`, revision `friis--0000006`, image `friis:c79d489-202611271915`. Read back there: the revision is healthy and serves all traffic; GET /ready answers ready on the friis database with Astra DB and Langfuse; the login mode is still auth0, and no token and the development header are answered 401; the Operations page's scripts hold the live flow; the container's log shows no warning and no error since it started ([log](../eval/reports/sprint9-2026-11-27/azure-image-only-deploy-2026-11-28.log)). The image before it: `friisf7c6a19f51.azurecr.io/friis:6fec6d6-202611271416`. A second image went the same way that morning, with the web client's changes of F106 and F107: revision `friis--0000007`, image `friis:c3acac7-202611280408`, after the full image had passed the three checks ([log](../eval/reports/sprint9-2026-11-27/predeploy-one-container-diamonds-popup-2026-11-28.log)). It was deployed before its commit, at the owner's word, so its tag names the commit before it; the image before that one is `friisf7c6a19f51.azurecr.io/friis:c79d489-202611271915`.
 
 - **The third image of Nov 28** (the top-to-bottom architecture flow, the user flow in lanes, the Tech stack tab, even spacing; review log F109 to F116): committed as `4569932`, then deployed the same way at the owner's word. Revision `friis--0000008`, image `friis:4569932-202611280621`; the one before it is `friis:c3acac7-202611280408` ([log](../eval/reports/sprint9-2026-11-27/azure-image-only-deploy-2026-11-28.log)).
+
+- **Nov 30** (figures on an answer, uploads with the document screener, the Documents screen, the code of open seats, and F130): committed as `8111a04`, checked as a full image with the live keys, then deployed the same way at the owner's word. Revision `friis--0000009`, image `friis:8111a04-202611301622`; migrations 0008 to 0011 were applied on the `friis` database by its start. Then, at the owner's word, `FRIIS_UPLOADS=on`: revision `friis--0000010`; since SLO 4 was measured beside it that evening (review log F133) the same image with the same settings runs as `friis--0000012`. The login mode, the database and every other setting are as they were ([log](../eval/reports/sprint9-2026-11-30/azure-image-only-deploy-2026-11-30.log)). Approval by email stays off. The image before it is `friis:4569932-202611280621`, and going back to it takes the undo script below.
 
 #### Going back to the version before
 

@@ -22,14 +22,20 @@ FRIIS is at a public address since Nov 27 (tracker Task 56, open item A7), check
 - **An agent's call is tried three times at most.**
 - The dashboard times the checked answer, the figure SLO 4 measures (F101).
 
-**Built on Nov 28, not deployed and not switched on** (ADR-016; review log F121 to F123):
+**Nov 30, found by the checks before that deployment** (review log F130 to F132):
+
+- **Fixed:** the Operations summary could answer 500 when a request ended while it was read.
+- **The way back across a migration:** `deploy/undo-0008-0011.sql`, and the runbook says when an older image alone is not enough.
+- **SLO 4 measured with uploads on**, twice, beside the live site (F133): 2.950 s and 2.431 s on a single route (3 s), 2.618 s and 2.559 s multi-agent (6 s).
+
+**On the live site since Nov 30, not switched on** (built on Nov 28; ADR-016; review log F121 to F123):
 
 - **Open seats and approval by email**, behind `FRIIS_ACCESS_APPROVAL=email`: the first five Google logins get in by themselves, and for every later account the owner gets an email with Approve and Deny. Three operations (`askAccess`, `readAccessRequest`, `decideAccessRequest`), migration 0008, and a page outside the login, `/access/`.
 - **The protected view:** whoever gets in this way is a Chief Investment Officer who reads and asks, and may not decide a ticket or run the ingestion (`cio_protected` in the token, `CallerInfo.protected`).
 - **Auth0's post-login Action is a file** with its own tests, `deploy/auth0/post-login.js` (`make action`).
 - `deploy/azure/deploy.py --approval` puts the new keys and settings on the app that exists and touches nothing else.
 
-**Built on Nov 29, not deployed** (ADR-020; review log F129):
+**On the live site since Nov 30** (built on Nov 29; ADR-020; review log F129):
 
 - **A Documents screen**, for every role: the seven policy documents by their PDFs' names with when each was last ingested, the uploads, and a history of what was added, shared and removed, with the PDF's name, the time and the role.
 - **A policy document opens in a popup** as its own PDF, with a second tab that shows it as FRIIS reads it. An upload opens with its passages; its file is still not kept.
@@ -39,7 +45,7 @@ FRIIS is at a public address since Nov 27 (tracker Task 56, open item A7), check
 - **A conversation is still there** when the reader comes back to Ask from another screen.
 - **Fixed:** Admin's Data tab named an upload's version as the corpus's; the smoke test could not read a reply that is not text.
 
-**Built on Nov 29, not deployed and not switched on** (ADR-019; review log F127; part of uploads, `FRIIS_UPLOADS=on`):
+**On the live site since Nov 30, switched on with uploads** (built on Nov 29; ADR-019; review log F127; part of uploads, `FRIIS_UPLOADS=on`):
 
 - **A ninth agent, the document screener (A9)**, works on an uploaded document before anything of it is stored. Three tools that are code (`withhold_orders`, `redact_text`, `corpus_relevance`) and one GPT-5 Mini call at most (prompt `a9_document_screener`). It is declared under `upload_agents` in `config/agents.yaml`: no question's path changes.
 - **A passage that gives its reader an order is taken out**, and the rest of the document is kept. Until now the whole document was refused. A document that lost a passage is its uploader's alone until a reviewer shares it, whoever uploaded it.
@@ -49,7 +55,7 @@ FRIIS is at a public address since Nov 27 (tracker Task 56, open item A7), check
 - The agent rewrites nothing: every stored word is the document's own.
 - **An answer that quotes an uploaded document beside FRIIS's own policies says how they compare**: its summary states what the policies say, what the upload says, and whether they differ (prompts `a1_upload_comparison` and `a8_comparison_verifier`, asked in the summary's and the checker's place; review log F128). Code sends back a comparison that passes over either in silence.
 
-**Built on Nov 28, not deployed and not switched on** (ADR-018; review log F125):
+**On the live site and switched on since Nov 30** (built on Nov 28; ADR-018; review log F125):
 
 - **Uploaded policy documents**, behind `FRIIS_UPLOADS=on`: a PDF added from the Ask screen joins the corpus, in the same table and the same vector collection as the seven, and every question searches it. Five operations (`listDocuments`, `readDocument`, `uploadDocument`, `shareDocument`, `removeDocument`); the contract has 36.
 - **A visitor's upload is their own** until a reviewer who may act shares it from Admin's new Documents tab; one of the four roles' is shared at once.
@@ -58,7 +64,7 @@ FRIIS is at a public address since Nov 27 (tracker Task 56, open item A7), check
 - **A 405 names every method its path has** (found by fuzzing: FastAPI answers for the first route of a path only).
 - An evaluation reads the shipped documents only, and ingesting the seven again leaves uploads alone.
 
-**Built on Nov 28, not deployed** (ADR-017; review log F124):
+**On the live site since Nov 30** (built on Nov 28; ADR-017; review log F124):
 
 - **Figures on an answer** (`QueryResponse.figures`): the answer's numbers, drawn. Code builds each figure beside the finding it illustrates, from the rows the question read; no model call and no query is added. Bars and lines are drawn by Recharts, which the page fetches when an answer has a chart; two pictographs (so many of so many, and a marked step) are FRIIS's own.
 

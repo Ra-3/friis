@@ -1,7 +1,7 @@
 # ADR-019: The document screener, an agent for uploads
 
 - Date: Nov 29, 2026
-- Status: Implemented on Nov 29 at the owner's decision D28. Part of uploads, so off unless `FRIIS_UPLOADS=on`. Checked on the laptop: in tests, in a browser, and once live against GPT-5 Mini and text-embedding-3-small with vectors in memory. **Not deployed, and not switched on anywhere.** Decision 10, the comparison in an answer, was added the same day and asked live eleven times. The measure was read back from Astra DB the same day, with no write. Not seen by any check: an upload's vectors written to Astra DB, and the one-container image with this code (open item A17)
+- Status: Implemented on Nov 29 at the owner's decision D28. Part of uploads, so off unless `FRIIS_UPLOADS=on`. Checked on the laptop: in tests, in a browser, and once live against GPT-5 Mini and text-embedding-3-small with vectors in memory. **On the live site since Nov 30** (revision `friis--0000009`, image `friis:8111a04-202611301622`), and switched on there with uploads the same day (revision `friis--0000010`). Decision 10, the comparison in an answer, was added the same day and asked live eleven times. The measure was read back from Astra DB the same day, with no write. On Nov 30 the one-container image was checked with uploads on and the real models, at half a processor and 1 GiB, vectors in memory. Not seen by any check: an upload's vectors written to Astra DB (open item A17)
 - Related: ADR-018 (uploaded policy documents, which this changes in one place), ADR-013 (the answer is the evidence), ADR-008 (2 to 3 tools for an agent), ADR-012 (nothing cached), ADR-004 (the model), FR-26 (retrieved text is data)
 
 ## Context

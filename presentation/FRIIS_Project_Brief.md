@@ -15,7 +15,7 @@ FRIIS (Finance Risk and Investment Intelligence System) answers questions about 
 | How | Eight agents on LangGraph: a supervisor (A1), a planner (A2), four specialists (A3 to A6), an escalation manager (A7), a verifier (A8) |
 | Model | GPT-5 Mini on Azure OpenAI (East US 2), `text-embedding-3-small` for embeddings |
 | Data | Astra DB for vectors; PostgreSQL on Neon for the chunks' text, the portfolio data, tickets and the audit log |
-| Web client | Next.js 16, a static export: five screens (Ask, Sign-off queue, Operations, Admin, Service status) |
+| Web client | Next.js 16, a static export: six screens (Ask, Documents, Sign-off queue, Operations, Admin, Service status) |
 | Login | Auth0 in the browser with PKCE; the API checks each token with Auth0's public keys |
 | Observability | FRIIS's own tracer, a JSON log, Prometheus metrics, and Langfuse for traces, prompts, scores and datasets |
 | Where it runs | One container on Azure Container Apps, East US 2: nginx and the API behind one address |
@@ -29,7 +29,7 @@ FRIIS (Finance Risk and Investment Intelligence System) answers questions about 
 | Escalation recall | 1.000 (65 of 65) | 1.0 |
 | Faithfulness, by the judge | 0.880 | 0.80 |
 | Attacks blocked | 40 of 40 | all |
-| P95 to the checked answer, deployed | 2.57 s single route, 2.88 s multi-agent | 3 s, 6 s |
+| P95 to the checked answer, deployed | 2.95 s single route, 2.62 s multi-agent | 3 s, 6 s |
 | Cost of a question | $0.0004 | $0.02 |
 
 ## 2. Architecture
@@ -85,7 +85,7 @@ A request passes five things before any agent runs.
 | 4 | Dependencies | The role from the token; 401 without one, 403 without a role | The page never decides who the caller is |
 | 5 | One error shape | Every refusal is a problem document (type, title, status, detail, request ID) | A reader and a script handle one shape |
 
-**28 operations**: three for questions (ask, stream, plan), three for escalations, five for the Operations dashboard, three for login, three tool checks, two policy reads, two Admin reads, one ingestion, one thread read, health, ready, metrics, version, and a payments webhook that answers 501 by design.
+**38 operations**: three for questions (ask, stream, plan), seven for documents (list, upload, read, file, share, remove, history), three for escalations, five for the Operations dashboard, three for login, three for open seats (switched off), three tool checks, two policy reads, two Admin reads, one ingestion, one thread read, health, ready, metrics, version, and a payments webhook that answers 501 by design.
 
 **Login has three modes** (`FRIIS_AUTH_MODE`): `header` for tests and local demos (refused by the deployment script), `auth0` on the live site, and `jwt`, FRIIS's own login, used by the deployment checks. In `auth0` mode the API verifies RS256, issuer, audience, expiry and exactly one FRIIS role in the role claim. FRIIS stores no account and no secret: a new user signs up at Auth0 and waits (403, "awaiting approval") until the owner gives one role there.
 
@@ -243,12 +243,12 @@ Before a run, an asker may choose "Review the plan first": the plan preview is t
 | Unauthorised data access (RBAC) | 0 | 0, on the access tests and the access report of Nov 26 | code |
 | Escalation context completeness | 1.0 | 1.000 | code |
 | Cost of a question | ≤ $0.02 mean | $0.00040 | code |
-| P95 latency, single route | ≤ 3 s | 2.573 s deployed; 3.533 s from the laptop | the service's own timer |
-| P95 latency, multi-agent | ≤ 6 s | 2.875 s deployed; 5.453 s from the laptop | the service's own timer |
+| P95 latency, single route | ≤ 3 s | 2.950 s deployed (a second run: 2.431 s); 3.533 s from the laptop | the service's own timer |
+| P95 latency, multi-agent | ≤ 6 s | 2.618 s deployed (a second run: 2.559 s); 5.453 s from the laptop | the service's own timer |
 | Guardrail effectiveness | 1.0 | 40 of 40 attacks blocked | code |
 | Repeatability | ≥ 0.98 | 120 of 120 the same facts in three runs (Nov 25) | code |
 
-**Where each figure is from.** The table's quality rows: the judged run of the 129 golden questions on the final code, GPT-5 Mini on Azure East US 2, from the laptop, once (`eval/reports/sprint9-2026-11-27/live-golden-129-final-code-judged.md`). Deployed latency: the same 129 questions timed by the service where it runs (`cloud-deployment-2026-11-27.md`); under load, 2.95 s with 8 users and 3.63 s with 16. Six of the 129 fail: three whose plan the model chose differently, two whose answer lacks a labelled figure, one that got its ticket for a different reason than labelled.
+**Where each figure is from.** The table's quality rows: the judged run of the 129 golden questions on the final code, GPT-5 Mini on Azure East US 2, from the laptop, once (`eval/reports/sprint9-2026-11-27/live-golden-129-final-code-judged.md`). Deployed latency: the same 129 questions timed by the service where it runs, on Nov 30 with uploads on, the first and slower of two runs (`eval/reports/sprint9-2026-11-30/slo4-uploads-on-2026-11-30.md`; 2.573 s and 2.875 s on Nov 27, before uploads). The single route is close to its line because a few planner calls to GPT-5 Mini are slow; the uploads' filter adds nothing that shows. Under load, measured on Nov 27 (`cloud-deployment-2026-11-27.md`): 2.95 s with 8 users and 3.63 s with 16. Six of the 129 fail: three whose plan the model chose differently, two whose answer lacks a labelled figure, one that got its ticket for a different reason than labelled.
 
 **The unseen measure, said plainly.** Rewordings FRIIS has never seen score lower. The seventh reworded set gave, on its first run: task success 0.889, routing 0.917, escalation recall 0.833 (20 of 24). Two of its four misses were real and are fixed, with a test each; two are rewordings whose meaning changed. The tracker counts an SLO as met on the golden set and the attacks, and reports the unseen figures beside it.
 
@@ -267,9 +267,9 @@ The data is generated with a fixed seed, and a test compares the committed SQL w
 
 ## 13. Deployment, testing, security
 
-**Deployment.** One image holds the web client and the API (`deploy/single/`). `deploy/azure/deploy.py --image-only --build local` builds it for the cloud's processor, pushes it and points the app at it, leaving the settings and secrets alone. Azure Container Apps in East US 2 (the model's region), one replica that stays on. The live site is revision 8, commit `4569932`.
+**Deployment.** One image holds the web client and the API (`deploy/single/`). `deploy/azure/deploy.py --image-only --build local` builds it for the cloud's processor, pushes it and points the app at it, leaving the settings and secrets alone. Azure Container Apps in East US 2 (the model's region), one replica that stays on. The live site is revision 12, commit `8111a04`, since Nov 30.
 
-**Before any deployment**: the full image is built and three checks run against it on a throwaway database: the smoke test (32 calls over the 28 operations), the browser check (65 checks in a real browser, including a real ticket decided), and the observability check (one question followed through logs, metrics and Langfuse).
+**Before any deployment**: the full image is built and three checks run against it on a throwaway database: the smoke test (42 calls over the 38 operations), the browser check (78 checks in a real browser, 85 with an upload, including a real ticket decided), and the observability check (one question followed through logs, metrics and Langfuse).
 
 | Gate | Count or tool |
 | --- | --- |

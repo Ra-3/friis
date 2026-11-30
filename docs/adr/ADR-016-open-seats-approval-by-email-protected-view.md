@@ -1,7 +1,7 @@
 # ADR-016: Five open seats, approval by email, and the protected view
 
 - Date: Nov 28, 2026
-- Status: Implemented on Nov 28 at the owner's decision (the first five Google logins get in by themselves; after that an email with Approve and Deny; whoever gets in this way is a Chief Investment Officer in a protected view). Tested with stand-ins for Auth0 and for the mail service, and in the one-container image. **Not deployed, and not switched on anywhere:** nothing on the live site or at Auth0 has changed, no real Google login has gone through it, and no real email has been sent
+- Status: Implemented on Nov 28 at the owner's decision (the first five Google logins get in by themselves; after that an email with Approve and Deny; whoever gets in this way is a Chief Investment Officer in a protected view). Tested with stand-ins for Auth0 and for the mail service, and in the one-container image. **On the live site since Nov 30 and not switched on** (`FRIIS_ACCESS_APPROVAL` is not set there; migration 0008 is applied): nothing at Auth0 has changed, no real Google login has gone through it, and no real email has been sent
 - Related: ADR-011 (login with Auth0, which this changes in three places), ADR-005 (what may be stored), ADR-009 (no vendor named in a route), ADR-014 (static web client), FR-27 and SLO 13 (role-based access)
 
 ## Context

@@ -1,0 +1,31 @@
+# The live site on Nov 30, 2026: a new image, then uploads switched on
+# At the owner's word ("move this to live"; "Commit, push, deploy"; "Switch on").
+
+Site      https://friis.wittysmoke-3a8ad5e0.eastus2.azurecontainerapps.io/
+Command   uv run python deploy/azure/deploy.py --image-only --build local   (1 min 49 s)
+Image     friisf7c6a19f51.azurecr.io/friis:8111a04-202611301622
+Revisions (name, active, traffic, created, image)
+friis--odazaei	False	0	2026-11-27T13:53:04+00:00	friisf7c6a19f51.azurecr.io/friis:6fec6d6-202611271348
+friis--0000008	False	0	2026-11-28T06:21:42+00:00	friisf7c6a19f51.azurecr.io/friis:4569932-202611280621
+friis--0000009	False	0	2026-11-30T16:23:50+00:00	friisf7c6a19f51.azurecr.io/friis:8111a04-202611301622
+friis--0000010	True	100	2026-11-30T16:25:28+00:00	friisf7c6a19f51.azurecr.io/friis:8111a04-202611301622
+
+Revision friis--0000009, the new image, the settings as they were
+  container log: applied: 0008_access_requests, 0009_uploaded_documents, 0010_upload_screening, 0011_document_history
+  healthy, running, 100% of the traffic; no warning and no error in its log
+  GET /ready: ready; Neon (database friis); search_index ready (astra-db); tracing langfuse
+  GET /api/v1/auth/config: mode auth0
+  the 18 settings before and after: identical
+  with no token and with the development header, each: GET /documents 401, /document-changes 401, /documents/FRIIS-DOC-001/file 401, /ops/summary 401
+  /, /documents/, /queue/, /operations/, /admin/, /status/: 200; the Documents screen's code is served
+
+Revision friis--0000010, the same image with FRIIS_UPLOADS=on (az containerapp update --set-env-vars FRIIS_UPLOADS=on)
+  container log: applied: nothing (up to date); no warning and no error
+  healthy, running, 100% of the traffic; GET /ready: ready, with Astra DB
+  settings: one added (FRIIS_UPLOADS=on), none removed, none changed
+  without a login: POST /documents 401, DELETE /documents/FRIIS-DOC-101 401, POST /documents/FRIIS-DOC-101/share 401
+  Astra DB, read through MCP: 374 records in friis_chunks, none of an upload
+
+Langfuse  python -m friis.prompts publish: a1_upload_comparison.v1 and a8_comparison_verifier.v1; 18 versions are as their files
+
+Not done: anything behind a login on the live site, an upload there, SLO 4 with uploads on.
