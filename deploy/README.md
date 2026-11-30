@@ -413,7 +413,18 @@ az acr repository show-tags --name <registry> --repository friis --orderby time_
 az containerapp update --name friis --resource-group friis-demo --image <registry>.azurecr.io/friis:<the tag before>
 ```
 
-The settings and the secrets stay as they are; only the image changes. A migration is never undone by this: FRIIS's migrations only add, so the version before runs on the newer schema. **Drilled on Nov 27** on the deployed app: back to the first image and forward again, each switch accepted in 16 s with the address answering throughout ([log](../eval/reports/sprint9-2026-11-27/rollback-drill-2026-11-27.log)).
+The settings and the secrets stay as they are; only the image changes. **This works between two images with the same migrations, and not across one:** the container applies migrations before it serves, and an image refuses a database that holds a migration it does not have (`migration 8 is applied but missing on disk`; review log F131). Until Nov 30 this paragraph said otherwise.
+
+**Back across migrations 0008 to 0011** (to `friis:4569932-202611280621` or older), as long as no account ever asked for access and no document was ever uploaded there:
+
+```bash
+psql "<the database's direct address>" -v ON_ERROR_STOP=1 -f deploy/undo-0008-0011.sql
+az containerapp update --name friis --resource-group friis-demo --image <registry>.azurecr.io/friis:4569932-202611280621
+```
+
+The script is one transaction. It refuses, and changes nothing, where it would lose an account or an upload; from then on a fault is cured by a newer image, not by an older one. Run it and the image change one after the other: questions fail for the seconds in between, and the new image's container applies the four migrations again if it restarts before the old one serves. Tried on Nov 30 on a throwaway database, back and forward again, with the two images themselves; not on the live database.
+
+**Drilled on Nov 27**, with no migration between the two, on the deployed app: back to the first image and forward again, each switch accepted in 16 s with the address answering throughout ([log](../eval/reports/sprint9-2026-11-27/rollback-drill-2026-11-27.log)).
 
 Any host that runs one container works the same way (Fly.io, Google Cloud Run): give it the same variables, and add its address at Auth0.
 

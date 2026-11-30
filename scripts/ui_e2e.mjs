@@ -240,7 +240,7 @@ await until(`!document.getElementById("question")`, "the closed question box");
 // Run it against a service whose vectors are in memory: this script must stay safe to
 // run against one that reads the Astra DB collection the live service reads.
 if (process.env.FRIIS_E2E_UPLOAD === "1" && corpus.uploads === "on") {
-  const NAME = "e2e-vendor-policy.pdf";
+  const NAME = "e2e-frontier-bond-policy.pdf";
   const pdf = (pages) => {
     // A small real PDF, written by hand: a correct cross-reference table and only text.
     const objects = ["", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
@@ -269,20 +269,22 @@ if (process.env.FRIIS_E2E_UPLOAD === "1" && corpus.uploads === "on") {
     text += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((at) => `${String(at).padStart(10, "0")} 00000 n \n`).join("")}`;
     return Buffer.from(`${text}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`, "latin1");
   };
+  // On the subject of the seven: with the real embedding model the document screener
+  // refuses a document about another one (a vendor policy here was refused, F132).
   const file = `${out}/${NAME}`;
   writeFileSync(
     file,
     pdf([
       [
-        "Vendor Risk Policy",
+        "Frontier Bond Risk Policy",
         "",
         "1. Scope and purpose",
-        "This policy sets how the firm takes on a vendor that holds client data. It applies",
-        "to every business unit and to each contract signed after its date.",
+        "This policy sets the risk limits for frontier market bonds in an investment portfolio.",
+        "It applies to every portfolio manager and to each investment decision after its date.",
         "",
         "2. Limits",
-        "- A single vendor may hold at most 15% of client records.",
-        "- A vendor rated below B is not taken on without the Risk Committee.",
+        "- The maximum position size for a frontier market bond is 4% of a portfolio.",
+        "- A frontier market bond above that limit is escalated to the Risk Committee.",
       ],
     ]),
   );
@@ -305,11 +307,11 @@ if (process.env.FRIIS_E2E_UPLOAD === "1" && corpus.uploads === "on") {
 
   await go("/");
   await box();
-  await type("#question", "How many client records may a single vendor hold?");
+  await type("#question", "What is the maximum position size for a frontier market bond?");
   await click("form.composer button[type=submit]");
   await until(`!document.querySelector(".live") && !!document.querySelector(".thread__next") && !document.getElementById("question")`, "the answer from the upload");
   const quoted = await js(`(() => { const c = ${latest}; const clause = [...c.querySelectorAll("figure.clause")].find(f => f.textContent.includes(${JSON.stringify(uploadedId)})); return { clause: clause?.textContent.slice(0, 160) ?? null, marked: !!clause?.querySelector(".chip--upload") }; })()`);
-  check("a question the upload answers quotes it, marked as an uploaded document", !!quoted.clause && /15% of client records/.test(quoted.clause) && quoted.marked, JSON.stringify(quoted));
+  check("a question the upload answers quotes it, marked as an uploaded document", !!quoted.clause && /4% of a portfolio/.test(quoted.clause) && quoted.marked, JSON.stringify(quoted));
   await tab("Sources");
   const source = await js(`[...${latest}.querySelectorAll("section.sources li")].find(li => li.textContent.includes(${JSON.stringify(uploadedId)}))?.textContent ?? ""`);
   check("the Sources tab names the uploaded document and says which search found the passage", source.includes(`Uploaded document: ${NAME}`) && /Found by the (vector|keyword) search/.test(source), source);
@@ -654,7 +656,9 @@ await until(`!!document.querySelector("table[aria-label='Policy documents'] tbod
 const shelf = await js(`(() => { const rows = [...document.querySelectorAll("table[aria-label='Policy documents'] tbody tr")]; return { rows: rows.length, pdfs: rows.filter(r => /0\\d_\\w+\\.pdf/.test(r.textContent)).length, times: rows.filter(r => /\\d{4}|Not recorded/.test(r.querySelector(".documents__when").textContent)).length, views: rows.filter(r => !!r.querySelector("button[aria-label^='View ']")).length, changed: rows.some(r => /Share|Remove/.test(r.textContent)) }; })()`);
 check("the Documents screen lists the seven policy documents by their PDFs, with when each was last ingested, and changes none", shelf.rows === 7 && shelf.pdfs === 7 && shelf.times === 7 && shelf.views === 7 && !shelf.changed, JSON.stringify(shelf));
 const told = await js(`[...document.querySelectorAll(".ledger__line")].map(l => l.textContent).join(" | ")`);
-check("the history says when the policy documents were last ingested, or that nothing was added", /Ingested The 7 policy documents/.test(told) || told === "", told.slice(0, 160));
+// Passages stored before migration 0011 have no time: the list says so, and the history has no line for them.
+const timed = corpus.documents.some((d) => !d.uploaded && d.ingested_at);
+check("the history says when the policy documents were last ingested, and makes up no time that was not recorded", /Ingested The 7 policy documents/.test(told) === timed, `${timed ? "recorded" : "not recorded"}: ${told.slice(0, 160)}`);
 const stacked = await gaps(".documents__lists > section");
 check("the Documents screen's blocks stand the same gap apart", even(stacked, 1) && even(await gaps(".view--wide > .add, .view--wide > .documents"), 1), JSON.stringify(stacked));
 await shot("ui-18-documents", 1100);

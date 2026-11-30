@@ -87,8 +87,15 @@ class RecentLogs(logging.Handler):
         )
 
     def lines(self, limit: int, minimum: int = logging.INFO) -> list[LogLine]:
-        """The newest lines first, at or above a level."""
-        found = [line for line in self._lines if logging.getLevelName(line.level) >= minimum]
+        """The newest lines first, at or above a level. Read from a copy, under the lock
+        `logging` holds around `emit`: a line that arrives meanwhile would otherwise break
+        the read (F130)."""
+        self.acquire()
+        try:
+            lines = list(self._lines)
+        finally:
+            self.release()
+        found = [line for line in lines if logging.getLevelName(line.level) >= minimum]
         return found[::-1][:limit]
 
 

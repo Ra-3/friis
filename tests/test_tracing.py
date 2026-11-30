@@ -2,6 +2,7 @@
 
 import json
 import logging
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -32,6 +33,33 @@ def test_spans_nest_inside_one_trace_named_after_the_request():
     assert child.parent_id == root.span_id and root.parent_id is None
     assert child.duration_ms is not None and child.status == "ok"
     assert [s.name for s in tracer.trace("req-123")] == ["http", "query.escalate"]
+
+
+@pytest.mark.parametrize("read", [lambda t: t.roots(), lambda t: t.trace("req-1")])
+def test_a_step_that_ends_while_the_buffer_is_read_does_not_break_the_read(read):
+    """F130: the dashboard reads in a worker thread while requests end in the event loop."""
+    tracer = Tracer(sinks=[])
+
+    class EndsAnotherWhenRead:
+        started_at = datetime.now(UTC)
+
+        @property
+        def parent_id(self) -> None:
+            with tracer.span("another request"):
+                pass
+
+        @property
+        def trace_id(self) -> str:
+            with tracer.span("another request"):
+                pass
+            return "req-1"
+
+    with tracer.span("before"):
+        pass
+    tracer._done.append(EndsAnotherWhenRead())
+    with tracer.span("after"):
+        pass
+    assert len(read(tracer)) >= 1
 
 
 def test_a_failing_step_is_marked_and_the_error_still_raises():

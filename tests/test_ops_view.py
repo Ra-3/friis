@@ -156,6 +156,24 @@ def test_the_log_buffer_is_bounded():
     assert RECENT_LOGS is not logs  # the app's own buffer is separate
 
 
+def test_a_line_that_arrives_while_the_log_is_read_does_not_break_the_read():
+    """F130: lines are written in the event loop and read in a worker thread."""
+    logs = RecentLogs()
+    record = logging.LogRecord("friis.x", logging.INFO, __file__, 1, "arrives", (), None)
+
+    class ArrivesWhenRead:
+        message = "read"
+
+        @property
+        def level(self) -> str:
+            logs.handle(record)
+            return "INFO"
+
+    logs._lines.append(ArrivesWhenRead())
+    assert [line.message for line in logs.lines(10)] == ["read"]
+    assert [line.message for line in logs.lines(10)][0] == "arrives"
+
+
 def test_a_request_row_sums_its_model_and_embedding_spend():
     tracer = Tracer(sinks=[])
     with tracer.span("http", method="POST") as root:

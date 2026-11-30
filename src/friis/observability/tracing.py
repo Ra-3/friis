@@ -18,6 +18,7 @@ fields, so logs can be searched by request.
 import json
 import logging
 import sys
+import threading
 from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -129,6 +130,7 @@ class Tracer:
         observers: list[Observer] | None = None,
     ) -> None:
         self._done: deque[Span] = deque(maxlen=keep)
+        self._lock = threading.Lock()  # a step ends in one thread while another reads
         self._sinks = [log_span] if sinks is None else sinks
         self._observers = observers or []
 
@@ -161,7 +163,8 @@ class Tracer:
             _current_tracer.reset(tracer_token)
             if root_token is not None:
                 _root_span.reset(root_token)
-            self._done.append(span)
+            with self._lock:
+                self._done.append(span)
             for observer in self._observers:
                 observer.end(span)
             for sink in self._sinks:
@@ -169,11 +172,18 @@ class Tracer:
 
     def roots(self) -> list[Span]:
         """The finished root spans still in the buffer (one per request), newest first."""
-        return [span for span in reversed(self._done) if span.parent_id is None]
+        return [span for span in reversed(self._finished()) if span.parent_id is None]
 
     def trace(self, trace_id: str) -> list[Span]:
         """The finished spans of one trace, in the order they started."""
-        return sorted((s for s in self._done if s.trace_id == trace_id), key=lambda s: s.started_at)
+        found = (span for span in self._finished() if span.trace_id == trace_id)
+        return sorted(found, key=lambda span: span.started_at)
+
+    def _finished(self) -> list[Span]:
+        """The buffer as it is at this moment. It is read from a copy: a step that ends
+        meanwhile would otherwise break the read (F130)."""
+        with self._lock:
+            return list(self._done)
 
 
 @contextmanager
