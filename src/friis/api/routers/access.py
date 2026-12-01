@@ -11,7 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from friis.access.desk import AccessDesk, NoSuchRequest, View
+from friis.access.desk import AccessDesk, NoPlace, NoSuchRequest, View
 from friis.access.links import BadLink, EndedLink
 from friis.api import examples
 from friis.api.errors import PROBLEM_RESPONSE
@@ -154,11 +154,14 @@ async def read_access_request(
         "Approve lets the account in, at its next login, as a Chief Investment Officer in "
         "a protected view; no other role can be given here. Deny refuses it, or removes "
         "an account that was in. Pressing the same button twice changes nothing the "
-        "second time, and within the link's seven days the decision may be changed."
+        "second time, and within the link's seven days the decision may be changed. 409 for "
+        "an approval while as many visitors are in as may be (`FRIIS_VISITORS_MAX`): "
+        "removing one makes room."
     ),
     responses={
         **examples.ACCESS_DECIDED,
         404: PROBLEM_RESPONSE,
+        409: PROBLEM_RESPONSE,
         410: PROBLEM_RESPONSE,
         422: PROBLEM_RESPONSE,
     },
@@ -170,3 +173,9 @@ async def decide_access_request(
         return _shown(await desk.decide(body.token, body.decision))
     except (BadLink, NoSuchRequest) as problem:
         raise _refused(problem) from None
+    except NoPlace as full:
+        raise HTTPException(
+            409,
+            f"{full.most} visitors are in, which is the most FRIIS lets in. Remove one first:"
+            " the button is in the email about that account.",
+        ) from None

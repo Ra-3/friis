@@ -12,6 +12,7 @@ import json
 import os
 import re
 from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -26,7 +27,7 @@ from pydantic import ValidationError
 from test_auth0 import ROLE_CLAIM, V1, bearer, token, verifier
 
 from friis.access import PROTECTED_ROLE, links, mail
-from friis.access.desk import AccessDesk, Answer, NoSuchRequest
+from friis.access.desk import AccessDesk, Answer, NoPlace, NoSuchRequest
 from friis.access.store import (
     AccessRequest,
     AccessStore,
@@ -69,6 +70,11 @@ def settings(**changes: Any) -> Settings:
 def test_approval_by_email_is_off_unless_it_is_asked_for():
     default = Settings(_env_file=None)
     assert (default.access_approval, default.open_seats) == ("dashboard", 5)
+    # However they get in, no more than five visitors are in at once (ADR-021).
+    assert default.visitors_max == 5
+    for wrong in (0, 101):
+        with pytest.raises(ValidationError, match="visitors_max"):
+            Settings(_env_file=None, visitors_max=wrong)
 
 
 def test_switched_on_with_everything_it_needs_the_service_starts():
@@ -186,7 +192,7 @@ def google(n: int) -> str:
 
 
 async def login(
-    store: AccessStore, subject: str, *, seats: int = 5, may_seat: bool = True
+    store: AccessStore, subject: str, *, seats: int = 5, may_seat: bool = True, most: int = 100
 ) -> AccessRequest:
     return await store.ask(
         subject,
@@ -195,6 +201,7 @@ async def login(
         "google-oauth2",
         seats=seats,
         may_seat=may_seat,
+        most=most,
     )
 
 
@@ -220,7 +227,7 @@ async def test_logging_in_again_changes_nothing(store: AccessStore):
 async def test_a_seat_is_never_given_back(store: AccessStore):
     for n in range(1, 6):
         await login(store, google(n))
-    removed = await store.decide(google(2), State.DENIED)
+    removed = await store.decide(google(2), State.DENIED, most=100)
     assert removed is not None and (removed.state, removed.seat) == (State.DENIED, 2)
     assert removed.decided_at is not None and not removed.admitted
     # Removing a stranger opens no seat for the next one.
@@ -258,12 +265,36 @@ async def test_logins_at_the_same_moment_never_share_a_seat_or_make_a_sixth(stor
 @pytest.mark.anyio
 async def test_the_owner_decides_and_may_change_their_mind(store: AccessStore):
     await login(store, PASSWORD, may_seat=False)
-    approved = await store.decide(PASSWORD, State.APPROVED)
+    approved = await store.decide(PASSWORD, State.APPROVED, most=100)
     assert approved is not None and approved.admitted and approved.decided_at is not None
-    denied = await store.decide(PASSWORD, State.DENIED)
+    denied = await store.decide(PASSWORD, State.DENIED, most=100)
     assert denied is not None and not denied.admitted
-    assert await store.decide("auth0|nobody", State.APPROVED) is None  # no such account
+    assert await store.decide("auth0|nobody", State.APPROVED, most=100) is None  # no such account
     assert await store.get("auth0|nobody") is None
+
+
+@pytest.mark.anyio
+async def test_no_more_visitors_are_in_than_the_cap_however_they_got_in(store: AccessStore):
+    """The owner's word of Dec 1: "max hard cap on users is 5 only" (ADR-021)."""
+    await login(store, PASSWORD, may_seat=False, most=3)
+    for n in (1, 2):  # two seats taken, and one account approved: three are in
+        assert (await login(store, google(n), most=3)).state == State.SEATED
+    approved = await store.decide(PASSWORD, State.APPROVED, most=3)
+    assert approved is not None and approved.admitted
+
+    # Seats 3 to 5 were never given, and no login takes one; nor can the owner let one in.
+    waits = await login(store, google(3), most=3)
+    assert (waits.state, waits.seat) == (State.ASKED, None)
+    assert await store.decide(google(3), State.APPROVED, most=3) is None
+    assert (await store.get(google(3))).state == State.ASKED  # type: ignore[union-attr]
+    # Refusing and removing need no place.
+    assert (await store.decide(google(3), State.DENIED, most=3)) is not None
+
+    # One is removed: the owner may let somebody else in, and again nobody after that.
+    assert (await store.decide(google(1), State.DENIED, most=3)) is not None
+    back = await store.decide(google(3), State.APPROVED, most=3)
+    assert back is not None and back.admitted
+    assert await store.decide(google(1), State.APPROVED, most=3) is None
 
 
 @pytest.mark.anyio
@@ -418,7 +449,7 @@ def clock() -> Clock:
     return Clock()
 
 
-def desk_of(outbox: Outbox, clock: Clock, seats: int = 5) -> AccessDesk:
+def desk_of(outbox: Outbox, clock: Clock, seats: int = 5, most: int = 100) -> AccessDesk:
     return AccessDesk(
         InMemoryAccessStore(),
         outbox,
@@ -427,6 +458,7 @@ def desk_of(outbox: Outbox, clock: Clock, seats: int = 5) -> AccessDesk:
         public_url=SITE,
         owner_email=OWNER,
         seats=seats,
+        most=most,
         now=clock,
     )
 
@@ -548,6 +580,21 @@ async def test_pressing_a_button_twice_is_harmless_and_a_mind_may_be_changed(out
 
 
 @pytest.mark.anyio
+async def test_approving_with_no_place_left_changes_nothing_and_says_so(outbox, clock):
+    desk = desk_of(outbox, clock, seats=2, most=2)
+    for n in (1, 2, 3):
+        await arrives(desk, google(n))
+    first, _, third = (link_in(message) for message in outbox.sent)
+    with pytest.raises(NoPlace) as full:
+        await desk.decide(third, "approve")
+    assert full.value.most == 2
+    assert (await desk.read(third)).choices == ("approve", "deny")  # still waiting, as it was
+    assert (await desk.decide(first, "approve")).state == "seated"  # in already: no place taken
+    await desk.decide(first, "deny")
+    assert (await desk.decide(third, "approve")).state == "approved"
+
+
+@pytest.mark.anyio
 async def test_a_link_that_is_bad_ended_or_about_nobody_decides_nothing(outbox, clock):
     desk = desk_of(outbox, clock, seats=0)
     await arrives(desk, google(1))
@@ -660,6 +707,19 @@ ACCESS = f"{V1}/access-requests"
 @pytest.fixture
 def by_email(database_url: str, outbox: Outbox) -> Iterator[TestClient]:
     """The API with approval by email on, two open seats, and the stand-in mail service."""
+    with with_seats(database_url, outbox, most=100) as client:
+        yield client
+
+
+@pytest.fixture
+def by_email_full(database_url: str, outbox: Outbox) -> Iterator[TestClient]:
+    """The same, where no more than the two in those seats may be in."""
+    with with_seats(database_url, outbox, most=2) as client:
+        yield client
+
+
+@contextmanager
+def with_seats(database_url: str, outbox: Outbox, most: int) -> Iterator[TestClient]:
     with psycopg.connect(database_url, autocommit=True) as conn:
         conn.execute("TRUNCATE access_requests")
     app = create_app(settings(database_url=database_url))
@@ -673,6 +733,7 @@ def by_email(database_url: str, outbox: Outbox) -> Iterator[TestClient]:
         public_url=SITE,
         owner_email=OWNER,
         seats=2,
+        most=most,
     )
     with TestClient(app) as client:
         yield client
@@ -751,6 +812,22 @@ def test_after_the_seats_a_login_waits_until_the_owner_approves(by_email, outbox
     )
     assert approved.json()["state"] == "approved" and approved.json()["choices"] == ["deny"]
     assert action(by_email, google(3)).json() == {"state": "approved", "role": "cio_protected"}
+
+
+def test_the_owner_is_told_when_no_place_is_left(by_email_full, outbox):
+    for n in (1, 2, 3):
+        action(by_email_full, google(n))
+    third = link_in(outbox.sent[2])
+    full = by_email_full.post(f"{ACCESS}/decision", json={"token": third, "decision": "approve"})
+    assert full.status_code == 409
+    assert "2 visitors are in" in full.json()["detail"] and "Remove one" in full.json()["detail"]
+    assert action(by_email_full, google(3)).json() == {"state": "asked", "role": None}
+    first = link_in(outbox.sent[0])
+    assert (
+        by_email_full.post(f"{ACCESS}/decision", json={"token": first, "decision": "deny"})
+    ).status_code == 200
+    let_in = by_email_full.post(f"{ACCESS}/decision", json={"token": third, "decision": "approve"})
+    assert let_in.json()["state"] == "approved"
 
 
 def test_an_unconfirmed_address_and_a_password_login_take_no_seat(by_email, outbox):
@@ -833,6 +910,7 @@ def access_server(database_url: str, server_for: Any) -> Iterator[Any]:
         public_url=SITE,
         owner_email=OWNER,
         seats=2,
+        most=100,
     )
     with server_for(app) as live:
         yield live
@@ -896,6 +974,32 @@ async def test_a_login_that_loses_its_seat_to_another_in_the_same_instant_takes_
             await other.commit()
         taken = await second
         assert (taken.state, taken.seat) == (State.SEATED, 2)
+    finally:
+        await pool.close()
+
+
+@pytest.mark.anyio
+async def test_a_login_that_loses_the_last_place_in_the_same_instant_asks(database_url: str):
+    """One place is left and two logins find it free, with seats to spare. Both look for the
+    lowest seat, so the second is refused that seat, counts again and waits for the owner
+    (ADR-021). Forced as above: the first holds its seat in a transaction not yet ended."""
+    with psycopg.connect(database_url, autocommit=True) as conn:
+        conn.execute("TRUNCATE access_requests")
+    pool = make_pool(Settings(_env_file=None, database_url=database_url, db_pool_min=1))
+    await pool.open(wait=True)
+    try:
+        store = PostgresAccessStore(pool)
+        async with await psycopg.AsyncConnection.connect(database_url) as other:
+            await other.execute(
+                "INSERT INTO access_requests (subject, email, connection, state, seat)"
+                " VALUES ('google-oauth2|first', 'first@example.com', 'google-oauth2', 'seated', 1)"
+            )
+            second = asyncio.create_task(login(store, google(2), seats=5, most=1))
+            await asyncio.sleep(0.3)
+            assert not second.done()  # it counted nobody in, and waits on the other's row
+            await other.commit()
+        asked = await second
+        assert (asked.state, asked.seat) == (State.ASKED, None)
     finally:
         await pool.close()
 

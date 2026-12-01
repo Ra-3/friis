@@ -42,17 +42,26 @@ class AccessRequest:
 
 class AccessStore(Protocol):
     async def ask(
-        self, subject: str, email: str, name: str, connection: str, *, seats: int, may_seat: bool
+        self,
+        subject: str,
+        email: str,
+        name: str,
+        connection: str,
+        *,
+        seats: int,
+        may_seat: bool,
+        most: int,
     ) -> AccessRequest:
         """The account's row. A new account takes the lowest seat never given, when it
-        may take one and one of the `seats` is left; otherwise it asks. An account
-        already known is returned as it stands."""
+        may take one, one of the `seats` is left and fewer than `most` accounts are in;
+        otherwise it asks. An account already known is returned as it stands."""
         ...
 
     async def get(self, subject: str) -> AccessRequest | None: ...
 
-    async def decide(self, subject: str, state: State) -> AccessRequest | None:
-        """Set what the owner decided; None when there is no such account."""
+    async def decide(self, subject: str, state: State, *, most: int) -> AccessRequest | None:
+        """Set what the owner decided. None when there is no such account, and when it
+        would be let in and `most` accounts are in already (ADR-021): nothing is changed."""
         ...
 
     async def mark_notified(self, subject: str, *, hourly: int) -> bool:
@@ -70,15 +79,27 @@ class InMemoryAccessStore:
         self._rows: dict[str, AccessRequest] = {}
         self._lock = Lock()
 
+    def _in(self) -> int:
+        return sum(row.admitted for row in self._rows.values())
+
     async def ask(
-        self, subject: str, email: str, name: str, connection: str, *, seats: int, may_seat: bool
+        self,
+        subject: str,
+        email: str,
+        name: str,
+        connection: str,
+        *,
+        seats: int,
+        may_seat: bool,
+        most: int,
     ) -> AccessRequest:
         with self._lock:
             known = self._rows.get(subject)
             if known is not None:
                 return known
             given = {row.seat for row in self._rows.values() if row.seat is not None}
-            free = [n for n in range(1, seats + 1) if n not in given] if may_seat else []
+            may = may_seat and self._in() < most
+            free = [n for n in range(1, seats + 1) if n not in given] if may else []
             seat = free[0] if free else None
             state = State.ASKED if seat is None else State.SEATED
             row = AccessRequest(subject, email, name, connection, state, seat, datetime.now(UTC))
@@ -89,10 +110,12 @@ class InMemoryAccessStore:
         with self._lock:
             return self._rows.get(subject)
 
-    async def decide(self, subject: str, state: State) -> AccessRequest | None:
+    async def decide(self, subject: str, state: State, *, most: int) -> AccessRequest | None:
         with self._lock:
             known = self._rows.get(subject)
             if known is None:
+                return None
+            if state is State.APPROVED and not known.admitted and self._in() >= most:
                 return None
             self._rows[subject] = replace(known, state=state, decided_at=datetime.now(UTC))
             return self._rows[subject]
@@ -119,9 +142,14 @@ class InMemoryAccessStore:
 
 
 # Each statement is plain text: every value is a parameter, and nothing is built.
-# One statement: the lowest seat number never given, if the account may take one, and
-# the row with it. An account already known conflicts on its ID, and the update that
-# changes nothing returns the row as it stands.
+# One statement: the lowest seat number never given, if the account may take one and fewer
+# than `most` accounts are in, and the row with it. An account already known conflicts on
+# its ID, and the update that changes nothing returns the row as it stands.
+#
+# The cap holds for logins at the same moment, because they look for the same lowest seat:
+# the unique number lets one have it, and the other counts again. An approval takes no seat
+# number, so an approval and a first login would have to end in the same instant to pass
+# the cap together. The owner alone approves, and that is left.
 _ASK = """
 INSERT INTO access_requests (subject, email, name, connection, state, seat)
 SELECT %(subject)s, %(email)s, %(name)s, %(connection)s,
@@ -131,6 +159,7 @@ FROM (
     FROM generate_series(1, %(seats)s::int) AS n
     WHERE %(may_seat)s
       AND n NOT IN (SELECT seat FROM access_requests WHERE seat IS NOT NULL)
+      AND (SELECT count(*) FROM access_requests WHERE state IN ('seated', 'approved')) < %(most)s
 ) AS free
 ON CONFLICT (subject) DO UPDATE SET subject = access_requests.subject
 RETURNING subject, email, name, connection, state, seat, asked_at, decided_at, notified_at
@@ -142,6 +171,8 @@ FROM access_requests WHERE subject = %s
 _DECIDE = """
 UPDATE access_requests SET state = %(state)s, decided_at = now()
 WHERE subject = %(subject)s
+  AND (%(state)s <> 'approved' OR state IN ('seated', 'approved')
+       OR (SELECT count(*) FROM access_requests WHERE state IN ('seated', 'approved')) < %(most)s)
 RETURNING subject, email, name, connection, state, seat, asked_at, decided_at, notified_at
 """
 _MARK = """
@@ -172,7 +203,15 @@ class PostgresAccessStore:
             return _row(await cur.fetchone())
 
     async def ask(
-        self, subject: str, email: str, name: str, connection: str, *, seats: int, may_seat: bool
+        self,
+        subject: str,
+        email: str,
+        name: str,
+        connection: str,
+        *,
+        seats: int,
+        may_seat: bool,
+        most: int,
     ) -> AccessRequest:
         values = {
             "subject": subject,
@@ -181,6 +220,7 @@ class PostgresAccessStore:
             "connection": connection,
             "seats": seats,
             "may_seat": may_seat,
+            "most": most,
         }
         for attempt in range(TRIES):
             try:
@@ -194,8 +234,8 @@ class PostgresAccessStore:
     async def get(self, subject: str) -> AccessRequest | None:
         return await self._one(_GET, (subject,))
 
-    async def decide(self, subject: str, state: State) -> AccessRequest | None:
-        return await self._one(_DECIDE, {"subject": subject, "state": state.value})
+    async def decide(self, subject: str, state: State, *, most: int) -> AccessRequest | None:
+        return await self._one(_DECIDE, {"subject": subject, "state": state.value, "most": most})
 
     async def mark_notified(self, subject: str, *, hourly: int) -> bool:
         async with self._pool.connection() as conn:

@@ -2,6 +2,7 @@
 
 - Date: Nov 29, 2026
 - Status: Implemented on Nov 29 at the owner's decision D30. Checked on the laptop: in tests, and in a browser with uploads off and on. **On the live site since Nov 30** (revision `friis--0000009`, image `friis:8111a04-202611301622`), where the upload on it was switched on the same day (`FRIIS_UPLOADS=on`, open item A17). The seven say "Not recorded" there until they are ingested again. The one-container image was checked with this code on Nov 30. Not seen by any check: a real Auth0 login on this screen
+- Changed on Dec 1 by [ADR-021](ADR-021-visitors-kept-apart-documents-ingested-together.md): up to five PDFs are chosen together, checked and then ingested, and each upload says until when it is kept
 - Related: ADR-018 (uploaded policy documents, which this changes in three places), ADR-019 (the document screener), ADR-014 (the web client is a static export), ADR-016 (the protected view), FR-13 (ingestion)
 
 ## Context

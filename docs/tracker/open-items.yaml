@@ -377,6 +377,14 @@ items:
     how: "The owner's words on Nov 29: 'can we create a seperate tab where we can see which documents are added or removed whats the name of the pdf and when it was last ingested in the UI, keep the 7 policy documents as it is, so that we can view in a popup,keep the upload over there'. Built the same day: ADR-020, migration 0011, two operations. Read by Claude, each recorded in ADR-020 and said to the owner: the screen is in the rail and for every role; the upload is there, and Ask keeps a line with a link; the popup shows the PDF itself and, beside it, the passages; a removed document's name is kept, and told only to whoever could see the document; Admin's Documents tab moved there. What it does not replace: a rule for how long a removed document's name stays, which nobody has set"
     task: "16, 30"
 
+  - id: D31
+    kind: Decision
+    status: Decided
+    item: "F134: visitors kept apart, up to five documents together, and how many visitors there may be"
+    unblocks: "Letting external reviewers in with their own documents, so that none of them sees anything of another's"
+    how: "The owner's words on Dec 1: 'i want to upload document and run ingestion ... allowing to add maximum of 5 pdfs ingested it together with a button by giving a validation to prompt the ingestion button after uploading of document. how do i make sure the other documents are removed for other users so that it stays multi tenant , for POC it will work for 2 to 3 users', and after the proposal 'switch it on today , let them upload max hard cap on users is 5 only'. Built the same day: ADR-021, no migration. Said to the owner before building, with the leaks found, and not objected to: every upload private until a reviewer shares it (this replaces D27's 'shared at once'), a private upload removed after 24 hours, a visitor's own conversations and tickets only, a visitor's text kept out of Langfuse. Decided by Claude within that, each recorded in ADR-021: the files wait in the browser between the check and the ingestion; a check runs the upload's own first half; a refused file stops none of the others; the cap counts visitors who are in, however they got in, and the four roles are not counted. What it does not replace: row-level security in the database, organisations with several logins, and erasing what a ticket quoted"
+    task: "16, 43, 44"
+
   - id: A17
     kind: Action
     status: Open
@@ -390,7 +398,7 @@ items:
     status: Open
     item: "Switch approval by email on: a mail service's key, two keys of the owner's own, the Action's new code and its two secrets at Auth0, and the settings on the Azure app; then one login with a second Google account"
     unblocks: "Open seats and approval by email on the live site (F122). Until then the live site works as before: a new account waits until the owner gives it a role in the Auth0 dashboard"
-    how: "deploy/README.md, 'Open seats and approval by email', five steps. The owner's own: an account at Resend under the address the emails go to; pasting deploy/auth0/post-login.js over the Action at Auth0 with FRIIS_URL and FRIIS_ACTION_KEY as its secrets; their word for the settings (deploy.py --approval); the new image is there since Nov 30. Recommended first, at Auth0: the owner's own Google OAuth client in place of the development keys, or a reload logs a Google user out (F121). Not seen by any check: a real Google login and a real email, so the first of each is the test"
+    how: "deploy/README.md, 'Open seats and approval by email', six steps. The code of Dec 1 first (ADR-021): before it one visitor could read another's conversation and tickets (F134). In .env since Dec 1: the address, the seats, the cap and the two keys. The owner's own: an account at Resend under the address the emails go to, its key and the address in .env; pasting deploy/auth0/post-login.js over the Action at Auth0 with FRIIS_URL and FRIIS_ACTION_KEY as its secrets; their word for the settings (FRIIS_ACCESS_APPROVAL=email uv run python deploy/azure/deploy.py --approval, the switch named there and never in .env, F136). Recommended first, at Auth0: the owner's own Google OAuth client in place of the development keys, or a reload logs a Google user out (F121). Not seen by any check: a real Google login and a real email, so the first of each is the test"
     task: "43, 56"
 
   # ---- Reviews the owner fixes -----------------------------------------------------------

@@ -49,9 +49,15 @@ _CREATE = sql.SQL(
     " SELECT 'ticket_opened', %(request_id)s, %(actor_role)s, ticket_id, %(detail)s FROM ticket"
     ") SELECT {columns} FROM ticket"
 ).format(columns=_COLUMNS)
-_GET = sql.SQL("SELECT {} FROM escalations WHERE ticket_id = %s").format(_COLUMNS)
+# `raised_by` keeps a visitor to the tickets their own questions opened (ADR-021). It is
+# part of the statement, so a ticket of somebody else's never leaves the database for them.
+_GET = sql.SQL(
+    "SELECT {} FROM escalations WHERE ticket_id = %(ticket_id)s"
+    " AND (%(raised_by)s::text IS NULL OR context ->> 'user_id' = %(raised_by)s)"
+).format(_COLUMNS)
 _LIST = sql.SQL(
-    "SELECT {} FROM escalations WHERE %(status)s::text IS NULL OR status = %(status)s"
+    "SELECT {} FROM escalations WHERE (%(status)s::text IS NULL OR status = %(status)s)"
+    " AND (%(raised_by)s::text IS NULL OR context ->> 'user_id' = %(raised_by)s)"
     " ORDER BY created_at DESC, ticket_id DESC LIMIT %(limit)s"
 ).format(_COLUMNS)
 # The decision and its 'ticket_decided' audit row, in one statement. It always returns
@@ -123,20 +129,30 @@ class PostgresEscalationRepository:
             raise RuntimeError("the ticket insert returned no row")
         return _ticket(row)
 
-    async def get(self, ticket_id: str) -> EscalationTicket:
+    async def get(self, ticket_id: str, raised_by: str | None = None) -> EscalationTicket:
         async with self._pool.connection() as conn:
-            cur = await conn.cursor(row_factory=dict_row).execute(_GET, (_uuid(ticket_id),))
+            cur = await conn.cursor(row_factory=dict_row).execute(
+                _GET, {"ticket_id": _uuid(ticket_id), "raised_by": raised_by}
+            )
             row = await cur.fetchone()
         if row is None:
             raise TicketNotFoundError(ticket_id)
         return _ticket(row)
 
     async def list_tickets(
-        self, status: TicketStatus | None = None, limit: int | None = None
+        self,
+        status: TicketStatus | None = None,
+        limit: int | None = None,
+        raised_by: str | None = None,
     ) -> list[EscalationTicket]:
         async with self._pool.connection() as conn:
             cur = await conn.cursor(row_factory=dict_row).execute(
-                _LIST, {"status": status.value if status else None, "limit": limit}
+                _LIST,
+                {
+                    "status": status.value if status else None,
+                    "limit": limit,
+                    "raised_by": raised_by,
+                },
             )
             rows = await cur.fetchall()
         return [_ticket(row) for row in rows]

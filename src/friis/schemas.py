@@ -346,13 +346,35 @@ class CorpusDocument(BaseModel):
         default=None,
         description="What the screener did before it was stored; null for a shipped document",
     )
+    kept_until: datetime | None = Field(
+        default=None,
+        description=(
+            "When an upload that is not shared is removed by itself (ADR-021); null for a"
+            " document that stays until somebody removes it"
+        ),
+    )
+
+
+class DocumentCheck(BaseModel):
+    """What an upload of this file would store (ADR-021). Nothing was stored, and a file an
+    upload would refuse is refused here in the same words."""
+
+    name: str = Field(examples=["Vendor Risk Policy.pdf"])
+    pages: int
+    passages: int
+    screening: DocumentScreening
 
 
 class UploadLimits(BaseModel):
     megabytes: int
     pages: int
     passages: int
-    each: int = Field(description="How many uploads one person may hold")
+    each: int = Field(
+        description="How many uploads one person may hold: so many may be ingested together"
+    )
+    keep_hours: int = Field(
+        description="How long an upload that is not shared is kept; 0: until it is removed"
+    )
 
 
 class DocumentList(BaseModel):

@@ -189,7 +189,7 @@ export interface paths {
         put?: never;
         /**
          * Approve or deny the one account a link names
-         * @description Approve lets the account in, at its next login, as a Chief Investment Officer in a protected view; no other role can be given here. Deny refuses it, or removes an account that was in. Pressing the same button twice changes nothing the second time, and within the link's seven days the decision may be changed.
+         * @description Approve lets the account in, at its next login, as a Chief Investment Officer in a protected view; no other role can be given here. Deny refuses it, or removes an account that was in. Pressing the same button twice changes nothing the second time, and within the link's seven days the decision may be changed. 409 for an approval while as many visitors are in as may be (`FRIIS_VISITORS_MAX`): removing one makes room.
          */
         post: operations["decideAccessRequest"];
         delete?: never;
@@ -267,7 +267,7 @@ export interface paths {
         };
         /**
          * A conversation's history and what the next prompt will see
-         * @description Every question and answer asked with this `thread_id`, oldest first. `in_prompt` and `omitted` show the memory window: the next answer sees the latest 5 exchanges, cut to about 1,500 tokens, and counts the rest as omitted (docs/architecture.md, section 7). With login (JWT mode) a thread is read only by the user who started it or a reviewer; anyone else gets 404, as if it did not exist (review log F42). Header mode (development) has no users, so no owner check.
+         * @description Every question and answer asked with this `thread_id`, oldest first. `in_prompt` and `omitted` show the memory window: the next answer sees the latest 5 exchanges, cut to about 1,500 tokens, and counts the rest as omitted (docs/architecture.md, section 7). With login a thread is read only by the user who started it or a reviewer; anyone else gets 404, as if it did not exist (review log F42). A visitor in a protected view reads their own alone (ADR-021). Header mode (development) has no users, so no owner check.
          */
         get: operations["getThread"];
         put?: never;
@@ -287,7 +287,7 @@ export interface paths {
         };
         /**
          * List escalation tickets, newest first
-         * @description At most `limit` tickets, newest first. Bounded because an unbounded list grew with every question: under load it serialised every ticket on each call and slowed every other request (found by the step 4 load test).
+         * @description At most `limit` tickets, newest first. Bounded because an unbounded list grew with every question: under load it serialised every ticket on each call and slowed every other request (found by the step 4 load test). A visitor in a protected view gets the tickets their own questions opened, and no other (ADR-021).
          */
         get: operations["listEscalations"];
         put?: never;
@@ -305,7 +305,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get one ticket with its context packet */
+        /**
+         * Get one ticket with its context packet
+         * @description For a reviewer, any ticket. For a visitor in a protected view, one their own question opened; another's is a 404, like one that does not exist (ADR-021).
+         */
         get: operations["getEscalation"];
         put?: never;
         post?: never;
@@ -469,7 +472,7 @@ export interface paths {
         };
         /**
          * The latest requests, newest first; a question or a decision links to its trace
-         * @description What this process still holds in memory: who asked (an opaque ID, or the role), the conversation, the route taken, A8's confidence, whether it escalated, the model calls and their cost. Liveness and metrics polls are left out, and so are the dashboard's own reads (every path under `/ops/`). Only a question and a reviewer's decision are sent to Langfuse, so only they have a `langfuse_url`.
+         * @description What this process still holds in memory: who asked (an opaque ID, or the role), the conversation, the route taken, A8's confidence, whether it escalated, the model calls and their cost. Liveness and metrics polls are left out, and so are the dashboard's own reads (every path under `/ops/`). Only a question and a reviewer's decision are sent to Langfuse, so only they have a `langfuse_url`. A visitor in a protected view is not told who asked another person's question, nor in which conversation: `user` and `session` are null there (ADR-021).
          */
         get: operations["listRecentRequests"];
         put?: never;
@@ -489,7 +492,7 @@ export interface paths {
         };
         /**
          * One request's steps as a timeline
-         * @description Each step with when it started, how long it took and what it decided (route, grade, verdict, triggers, tokens), and for a step of the graph its agent and LangGraph's own node and step number. The same ID finds the request in the log and, for a question or a decision, in Langfuse. 404 once the request has left this process's memory.
+         * @description Each step with when it started, how long it took and what it decided (route, grade, verdict, triggers, tokens), and for a step of the graph its agent and LangGraph's own node and step number. The same ID finds the request in the log and, for a question or a decision, in Langfuse. 404 once the request has left this process's memory. Who asked is told as in the list of requests.
          */
         get: operations["getRequestTrace"];
         put?: never;
@@ -595,7 +598,7 @@ export interface paths {
         put?: never;
         /**
          * Upload a policy document: a PDF whose text joins what every question searches
-         * @description Every role, and a visitor in a protected view. The body is the PDF's bytes (`application/pdf`), at most 5 MB, 40 pages and 400 passages; the file's name is the header `X-FRIIS-Document-Name`, percent-encoded. FRIIS reads it in a process of its own with limits on time and memory and takes its text only. The document screener (agent A9) then takes out every passage that gives its reader an order, masks personal data and keys with a fixed mark, and measures the document against the shipped ones: a document about another subject is refused (422), and so is one of which nothing is left. `screening` in the reply says what was done. The passages are embedded and stored beside the shipped documents'; the file itself is not kept. An upload by one of the four roles is shared with every question at once, unless a passage was taken out of it: then, like a visitor's, it is private (only its uploader's questions read it) until a reviewer shares it. 503 when the document's subject could not be checked. 501 unless `FRIIS_UPLOADS=on`.
+         * @description Every role, and a visitor in a protected view. The body is the PDF's bytes (`application/pdf`), at most 5 MB, 40 pages and 400 passages; the file's name is the header `X-FRIIS-Document-Name`, percent-encoded. FRIIS reads it in a process of its own with limits on time and memory and takes its text only. The document screener (agent A9) then takes out every passage that gives its reader an order, masks personal data and keys with a fixed mark, and measures the document against the shipped ones: a document about another subject is refused (422), and so is one of which nothing is left. `screening` in the reply says what was done. The passages are embedded and stored beside the shipped documents'; the file itself is not kept. With login on an upload is private, whoever made it: only its uploader's questions read it until a reviewer shares it, and one that is not shared is removed by itself (`kept_until`). One upload is read at a time, and the others wait their turn. With `check=true` nothing is stored: the file is read and screened, and the reply (200) says what an upload of it would keep, or refuses it as an upload would. 503 when the document's subject could not be checked. 501 unless `FRIIS_UPLOADS=on`.
          */
         post: operations["uploadDocument"];
         delete?: never;
@@ -1116,6 +1119,11 @@ export interface components {
             ingested_at?: string | null;
             /** @description What the screener did before it was stored; null for a shipped document */
             screening?: components["schemas"]["DocumentScreening"] | null;
+            /**
+             * Kept Until
+             * @description When an upload that is not shared is removed by itself (ADR-021); null for a document that stays until somebody removes it
+             */
+            kept_until?: string | null;
         };
         /**
          * Critiqued
@@ -1298,6 +1306,23 @@ export interface components {
              * @description How many there are in all that the caller may read
              */
             total: number;
+        };
+        /**
+         * DocumentCheck
+         * @description What an upload of this file would store (ADR-021). Nothing was stored, and a file an
+         *     upload would refuse is refused here in the same words.
+         */
+        DocumentCheck: {
+            /**
+             * Name
+             * @example Vendor Risk Policy.pdf
+             */
+            name: string;
+            /** Pages */
+            pages: number;
+            /** Passages */
+            passages: number;
+            screening: components["schemas"]["DocumentScreening"];
         };
         /** DocumentCount */
         DocumentCount: {
@@ -2821,9 +2846,14 @@ export interface components {
             passages: number;
             /**
              * Each
-             * @description How many uploads one person may hold
+             * @description How many uploads one person may hold: so many may be ingested together
              */
             each: number;
+            /**
+             * Keep Hours
+             * @description How long an upload that is not shared is kept; 0: until it is removed
+             */
+            keep_hours: number;
         };
         /** Verified */
         Verified: {
@@ -3516,6 +3546,21 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
                     "X-Request-ID"?: string;
@@ -5483,7 +5528,10 @@ export interface operations {
     };
     uploadDocument: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Say what an upload of this file would keep; store nothing */
+                check?: boolean;
+            };
             header?: {
                 /** @description Required: the file's name, percent-encoded (UTF-8). It travels in a header and never in the address, because an address is written to access logs. */
                 "X-FRIIS-Document-Name"?: string | null;
@@ -5497,6 +5545,21 @@ export interface operations {
             };
         };
         responses: {
+            /** @description `check=true`: what an upload would keep */
+            200: {
+                headers: {
+                    /** @description The caller's X-Request-ID if it is safe, otherwise a new one */
+                    "X-Request-ID"?: string;
+                    /** @description Time the service took, in milliseconds */
+                    "X-Response-Time-ms"?: string;
+                    /** @description `no-store`: no browser or proxy may keep a response and replay it (`no-cache` on a stream) */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentCheck"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {

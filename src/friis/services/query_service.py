@@ -163,7 +163,7 @@ class QueryService:
                     yield item
         if response is None:
             reason = "agent graph not built yet" if self._graph is None else "run stopped"
-            ticket = await self._fail_closed(request, role, request_id, reason)
+            ticket = await self._fail_closed(request, role, request_id, reason, owner_id)
             yield Escalated(
                 seq=next(seq),
                 triggers=ticket.triggers,
@@ -253,7 +253,12 @@ class QueryService:
             yield response
 
     async def _fail_closed(
-        self, request: QueryRequest, role: Role, request_id: str, reason: str
+        self,
+        request: QueryRequest,
+        role: Role,
+        request_id: str,
+        reason: str,
+        owner_id: str | None,
     ) -> Any:
         # Confidence 0 and missing data fire E9 (human analyst).
         # Spans never stay open across a yield (see observability/tracing.py).
@@ -268,6 +273,7 @@ class QueryService:
                     "question": request.question,
                     "thread_id": request.thread_id,
                     "user_role": role.value,
+                    "user_id": owner_id,
                     "request_id": request_id,
                     "route": Route.ESCALATION.value,
                     "reason": f"{reason} (fail closed)",

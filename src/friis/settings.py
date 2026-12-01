@@ -65,14 +65,16 @@ class Settings(BaseSettings):
     auth0_manager_claim: str = "https://friis.example/portfolio_manager"
 
     # Uploaded policy documents (ADR-018). "off": nothing can be uploaded, and a question's
-    # vector search is the request it always was. "on": a person may add a PDF to the
-    # corpus from the Ask screen; one of the four roles' is shared with every question at
-    # once, a protected visitor's is read by that visitor's questions only until a
-    # reviewer shares it. `uploads_each` is how many one person may hold, and
-    # `uploads_in_all` how many the service holds.
+    # vector search is the request it always was. "on": a person may add PDFs to the
+    # corpus from the Documents screen; with login on each is read by that person's
+    # questions only, until a reviewer shares it (ADR-021). `uploads_each` is how many one
+    # person may hold, which is how many they may ingest together; `uploads_in_all` how
+    # many the service holds; and `uploads_keep_hours` how long one that is not shared is
+    # kept (0: until somebody removes it).
     uploads: Literal["off", "on"] = "off"
-    uploads_each: int = Field(default=3, ge=1, le=50)
+    uploads_each: int = Field(default=5, ge=1, le=50)
     uploads_in_all: int = Field(default=50, ge=1, le=500)
+    uploads_keep_hours: int = Field(default=24, ge=0, le=8760)
 
     # How a new account gets in (ADR-016). "dashboard": the owner gives it a role in the
     # Auth0 dashboard, as since Nov 26. "email": the first `open_seats` Google logins are
@@ -84,6 +86,10 @@ class Settings(BaseSettings):
     # `mail_api_key` belongs to. Three secrets, none of them a key to Auth0.
     access_approval: Literal["dashboard", "email"] = "dashboard"
     open_seats: int = Field(5, ge=0, le=100)  # 0: nobody gets in without the owner
+    # The most visitors who may be in at once, however each got in (ADR-021, the owner's
+    # "max hard cap on users is 5 only"): no login takes a seat and no approval is taken
+    # beyond it. One of the four roles, given at Auth0, is no visitor and is not counted.
+    visitors_max: int = Field(default=5, ge=1, le=100)
     access_action_key: SecretStr | None = None  # FRIIS_ACCESS_ACTION_KEY, 32+ characters
     access_link_key: SecretStr | None = None  # FRIIS_ACCESS_LINK_KEY, 32+ characters
     public_url: str | None = None  # e.g. https://friis.example

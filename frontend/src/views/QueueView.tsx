@@ -125,6 +125,7 @@ export function QueueView({
           <h1>Sign-off queue</h1>
           <p className="lede">
             Questions FRIIS would not answer alone. Each ticket holds what a reviewer needs to decide.
+            {protectedView && " You see the tickets your own questions opened, and no other."}
           </p>
         </div>
         <button type="button" className="button button--plain" onClick={() => setReload((n) => n + 1)}>
@@ -148,7 +149,11 @@ export function QueueView({
       {tickets?.length === 0 && (
         <div className="empty">
           <Icon name="check" size={28} />
-          <p>No tickets. Nothing is waiting for a decision.</p>
+          <p>
+            {protectedView
+              ? "No tickets. None of your questions was handed to a person."
+              : "No tickets. Nothing is waiting for a decision."}
+          </p>
         </div>
       )}
 

@@ -487,7 +487,7 @@ describe("AskView, the documents FRIIS searches", () => {
   const on = {
     uploads: "on" as const,
     may_share: false,
-    limits: { megabytes: 5, pages: 40, passages: 400, each: 3 },
+    limits: { megabytes: 5, pages: 40, passages: 400, each: 5, keep_hours: 24 },
     documents: [],
   };
 
@@ -498,7 +498,7 @@ describe("AskView, the documents FRIIS searches", () => {
     expect(screen.getByRole("region", { name: "Documents" }).closest("form")).toHaveClass("composer");
     // A document is added on the Documents screen, and nothing here sends the question.
     expect(line.queryByRole("button")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("A PDF to upload")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("PDFs to ingest")).not.toBeInTheDocument();
   });
 
   it("is the question box it always was where uploads are off", async () => {

@@ -25,7 +25,10 @@ from friis.retrieval.ingestion import _stored
 from friis.retrieval.screening import UploadRefused
 from friis.retrieval.search import HybridRetriever, build_index, write_chunks
 from friis.retrieval.uploads import (
+    changes_for,
+    check_upload,
     file_name,
+    remove_expired,
     remove_upload,
     share_upload,
     store_upload,
@@ -450,10 +453,45 @@ async def test_between_the_two_the_services_model_decides(pool, measuring):
     assert refused.value.code == "off_subject"
     stored = await store_upload(mixed, "Mixed.pdf", **keep(pool, measuring, llm=llm))
     assert stored.screening["judged_by"] == "model" and len(llm.asked) == 2
-    # With no model to ask, it fails closed.
+    # With no model to ask, it fails closed. (Another person's own copy: the same file again
+    # for everybody is refused before it is read.)
     with pytest.raises(UploadRefused) as unasked:
-        await store_upload(mixed, "Again.pdf", **keep(pool, measuring, by=OTHER))
+        await store_upload(mixed, "Again.pdf", **keep(pool, measuring, by=OTHER, private=True))
     assert unasked.value.code == "not_screened"
+
+
+async def test_a_check_measures_what_an_upload_measures_and_embeds_nothing_else(pool, measuring):
+    """ADR-021: the same 24 passages decide either way, and a check embeds those alone."""
+    long = pdf(
+        [
+            [
+                line
+                for n in range(20)
+                for line in (f"{page}.{n + 1} A portfolio keeps to risk limit {page}-{n}.", "")
+            ]
+            for page in (1, 2)
+        ]
+    )
+    embedder = measuring.embedder
+    before = len(embedder.embedded)
+    args = {"by": MANAGER, "private": True, "pool": pool, "retriever": measuring}
+    found = await check_upload(long, "Long.pdf", **args, each=5, in_all=50)
+    assert len(embedder.embedded) - before == 24 < found.passages
+    assert (found.report.measured, found.report.judged_by) == (24, "measure")
+
+    before = len(embedder.embedded)
+    stored = await store_upload(long, "Long.pdf", **keep(pool, measuring))
+    assert len(embedder.embedded) - before == found.passages == stored.chunks
+    assert stored.screening == found.report.as_json()
+
+
+async def test_a_check_refuses_a_document_about_another_subject(pool, measuring):
+    with pytest.raises(UploadRefused) as refused:
+        await check_upload(
+            RECIPE, "Bread.pdf", by=VISITOR, private=True, pool=pool, retriever=measuring,
+            each=5, in_all=50,
+        )  # fmt: skip
+    assert refused.value.code == "off_subject" and "0 of the 4 passages" in refused.value.says
 
 
 async def test_what_the_screener_did_is_kept_with_the_document(pool, retriever):
@@ -551,8 +589,8 @@ async def test_two_uploads_that_end_at_the_same_moment_cannot_pass_a_limit_toget
     pool, retriever, no_uploads
 ):
     """Each reads what is held before it stores, so two that end together both read "room
-    for one more". The second is told to try again: it must not be stored on a count that
-    was true only until the first ended."""
+    for one more". The second must not be stored on a count that was true only until the
+    first ended: it counts again, and there is no room (ADR-021; told to try again before)."""
     held = (
         "INSERT INTO uploaded_documents (doc_id, name, sha256, corpus_version, pages, chunks,"
         " uploaded_by, uploaded_role, shared, shared_by, shared_at) VALUES ('FRIIS-DOC-101',"
@@ -570,7 +608,7 @@ async def test_two_uploads_that_end_at_the_same_moment_cannot_pass_a_limit_toget
         await first.commit()
     with pytest.raises(UploadRefused) as lost:
         await second
-    assert lost.value.code == "busy" and "Try again" in lost.value.says
+    assert lost.value.code == "too_many_yours" and "Remove one first" in lost.value.says
     # One, which is the most this person may hold; and the number after it is still free.
     assert [u.doc_id for u in await uploads_for(pool, MANAGER, True)] == ["FRIIS-DOC-101"]
     [number] = await rows(pool, "SELECT last FROM upload_numbers")
@@ -578,6 +616,35 @@ async def test_two_uploads_that_end_at_the_same_moment_cannot_pass_a_limit_toget
 
     again = await store_upload(POLICY, "second.pdf", **keep(pool, retriever, each=2))
     assert again.doc_id == "FRIIS-DOC-102"  # tried again with room, it is stored
+
+
+async def test_an_upload_that_loses_its_number_takes_the_next_one(pool, retriever, no_uploads):
+    """Two people ingest at the same moment: the second is stored with the next number, and
+    nobody is told to try again."""
+    async with await psycopg.AsyncConnection.connect(no_uploads) as first:
+        await first.execute("UPDATE upload_numbers SET last = last + 1")
+        second = asyncio.ensure_future(
+            store_upload(POLICY, "second.pdf", **keep(pool, retriever, by=VISITOR, private=True))
+        )
+        await waits_for_the_number(pool)
+        await first.commit()
+    assert (await second).doc_id == "FRIIS-DOC-102"
+
+
+async def test_an_upload_that_loses_its_number_every_time_is_told_to_try_again(
+    pool, retriever, monkeypatch
+):
+    real = uploads._one
+
+    async def always_second(pool_: Any, sql: str, values: dict[str, Any]) -> Any:
+        row = await real(pool_, sql, values | {"each": 0} if sql == uploads._ADD else values)
+        return row and row | {"own": 0} if sql == uploads._ADD else row
+
+    monkeypatch.setattr(uploads, "_one", always_second)
+    with pytest.raises(UploadRefused) as lost:
+        await store_upload(POLICY, "second.pdf", **keep(pool, retriever))
+    assert lost.value.code == "busy" and "Try again" in lost.value.says
+    assert await rows(pool, "SELECT 1 FROM uploaded_documents") == []
 
 
 async def test_an_upload_is_refused_once_every_number_has_been_given(pool, retriever):
@@ -634,6 +701,74 @@ async def test_the_same_file_is_kept_once_for_a_person_and_shared_once(pool, ret
             request_id="req",
         )
     assert beside.value.code == "already_shared"
+
+
+# ---- A private upload is kept for a while (ADR-021) ---------------------------------------------
+
+
+async def older(pool: AsyncConnectionPool, doc_id: str, hours: float) -> None:
+    async with pool.connection() as conn:
+        await conn.execute(
+            "UPDATE uploaded_documents SET uploaded_at = uploaded_at - make_interval(mins => %s)"
+            " WHERE doc_id = %s",
+            (int(hours * 60), doc_id),
+        )
+
+
+def other_policy(n: int) -> bytes:
+    return pdf([[f"Policy {n}. Every team reviews its own suppliers each quarter."] * 6])
+
+
+async def test_a_private_upload_is_removed_once_its_time_is_up_and_no_other_document(
+    pool, retriever
+):
+    mine = {"by": VISITOR, "role": "cio (protected view)", "private": True}
+    await store_upload(other_policy(1), "old.pdf", **keep(pool, retriever, **mine))
+    await store_upload(other_policy(2), "young.pdf", **keep(pool, retriever, **mine))
+    await store_upload(other_policy(3), "shared.pdf", **keep(pool, retriever))
+    for doc_id, hours in (("101", 24.1), ("102", 23.9), ("103", 500)):
+        await older(pool, f"FRIIS-DOC-{doc_id}", hours)
+
+    # One is removed, and the next is due when the young one is a day old: in six minutes.
+    removed, next_in_s = await remove_expired(pool, retriever, 24)
+    assert removed == 1 and next_in_s == pytest.approx(360, abs=30)
+    left = [u.doc_id for u in await uploads_for(pool, None, True)]
+    assert left == ["FRIIS-DOC-102", "FRIIS-DOC-103"]
+    # Its passages and its vectors are gone as well, and the seven are untouched.
+    assert await rows(pool, "SELECT 1 FROM document_chunks WHERE doc_id = 'FRIIS-DOC-101'") == []
+    found = retriever.dense(QUESTION, 400, Scope(VISITOR))
+    assert not any(c.startswith("FRIIS-DOC-101") for c in found)
+    assert len([c for c in found if c < "FRIIS-DOC-100"]) == SHIPPED_CHUNKS
+
+    [audit] = await rows(pool, "SELECT * FROM audit_log WHERE event = 'document_removed'")
+    assert audit["actor_role"] == "automatic"
+    assert audit["detail"]["why"] == "not shared within 24 hours"
+    [line] = [c for c in await changes_for(pool, VISITOR, False) if c["change"] == "removed"]
+    assert (line["name"], line["role"]) == ("old.pdf", "automatic")
+
+    assert (await remove_expired(pool, retriever, 24))[0] == 0  # nothing more is due
+
+
+async def test_with_nothing_private_held_nothing_is_due(pool, retriever):
+    await store_upload(POLICY, "shared.pdf", **keep(pool, retriever))
+    assert await remove_expired(pool, retriever, 24) == (0, None)
+
+
+async def test_a_private_upload_whose_vectors_cannot_be_removed_stays_until_they_can(
+    pool, retriever, monkeypatch
+):
+    await store_upload(POLICY, "old.pdf", **keep(pool, retriever, by=VISITOR, private=True))
+    await older(pool, "FRIIS-DOC-101", 30)
+
+    def down(doc_id: str) -> int:
+        raise VectorStoreUnavailable("Astra DB did not remove the vectors: Timeout")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(retriever.store, "delete_document", down)
+        with pytest.raises(VectorStoreUnavailable):
+            await remove_expired(pool, retriever, 24)
+    assert len(await uploads_for(pool, VISITOR, False)) == 1  # whole: its rows as well
+    assert await remove_expired(pool, retriever, 24) == (1, None)
 
 
 # ---- The shipped documents keep their place ----------------------------------------------------

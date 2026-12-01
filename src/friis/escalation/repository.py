@@ -26,13 +26,24 @@ class EscalationRepository(Protocol):
         self, triggers: list[str], assigned_to: str, context: dict[str, Any]
     ) -> EscalationTicket: ...
 
-    async def get(self, ticket_id: str) -> EscalationTicket: ...
+    # `raised_by`: only a ticket this person's own question opened (ADR-021); None: any.
+    # Another's is not found, as if it did not exist.
+    async def get(self, ticket_id: str, raised_by: str | None = None) -> EscalationTicket: ...
 
     async def list_tickets(
-        self, status: TicketStatus | None = None, limit: int | None = None
+        self,
+        status: TicketStatus | None = None,
+        limit: int | None = None,
+        raised_by: str | None = None,
     ) -> list[EscalationTicket]: ...
 
     async def decide(self, ticket_id: str, decision: Decision) -> EscalationTicket: ...
+
+
+def _raised(ticket: EscalationTicket, by: str | None) -> bool:
+    """Whether this person's question opened the ticket (its packet says who asked, once
+    they have logged in); by nobody in particular, every ticket counts."""
+    return by is None or ticket.context.get("user_id") == by
 
 
 class InMemoryEscalationRepository:
@@ -54,18 +65,21 @@ class InMemoryEscalationRepository:
             self._tickets[ticket.ticket_id] = ticket
         return ticket
 
-    async def get(self, ticket_id: str) -> EscalationTicket:
+    async def get(self, ticket_id: str, raised_by: str | None = None) -> EscalationTicket:
         with self._lock:
             ticket = self._tickets.get(ticket_id)
-        if ticket is None:
+        if ticket is None or not _raised(ticket, raised_by):
             raise TicketNotFoundError(ticket_id)
         return ticket
 
     async def list_tickets(
-        self, status: TicketStatus | None = None, limit: int | None = None
+        self,
+        status: TicketStatus | None = None,
+        limit: int | None = None,
+        raised_by: str | None = None,
     ) -> list[EscalationTicket]:
         with self._lock:
-            tickets = list(self._tickets.values())
+            tickets = [t for t in self._tickets.values() if _raised(t, raised_by)]
         if status is not None:
             tickets = [t for t in tickets if t.status == status]
         return sorted(tickets, key=lambda t: t.created_at, reverse=True)[:limit]

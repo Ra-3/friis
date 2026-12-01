@@ -371,6 +371,13 @@ class LangfuseObserver:
         run[1].append(span.name.removeprefix("graph."))
         return run[0]
 
+    def _sends_text(self, span: Span) -> bool:
+        """Whether what a step read and wrote is sent: the switch is on and the request is
+        nobody's private business (a visitor's is, ADR-021). A step whose request is not
+        known any more sends none."""
+        root = span if span.parent_id is None else self._roots.get(span.trace_id)
+        return self.capture_content and root is not None and not root.labels.get("private")
+
     def _end_graph(self, root: Span) -> None:
         run = self._graphs.pop(root.trace_id, None)
         if run is None:
@@ -378,7 +385,7 @@ class LangfuseObserver:
         observation, steps = run
         try:
             update: dict[str, Any] = {"metadata": {"request_id": root.trace_id, "steps": steps}}
-            if self.capture_content:  # what went into the graph, and what came out
+            if self._sends_text(root):  # what went into the graph, and what came out
                 update |= {
                     k: _bounded(root.content[k]) for k in ("input", "output") if k in root.content
                 }
@@ -420,7 +427,7 @@ class LangfuseObserver:
                     update[key] = decided[key]
             if span.name == "llm.complete" and (prompt := prompt_ref(decided.get("version"))):
                 update["prompt"] = prompt  # Langfuse links the call to that prompt version
-            if self.capture_content:
+            if self._sends_text(span):
                 for key in ("input", "output"):
                     if key in span.content:
                         update[key] = _bounded(span.content[key])

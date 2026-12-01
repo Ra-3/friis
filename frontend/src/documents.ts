@@ -43,5 +43,7 @@ export function timeOf(at: string): string {
 export function whoOf(role: string | null | undefined): string | null {
   if (!role) return null;
   if (role.includes("protected")) return "a visitor in a protected view";
+  // An upload nobody shared within its hours is removed by the service (ADR-021).
+  if (role === "automatic") return "FRIIS itself, because nobody shared it in time";
   return `a ${ROLES.find((known) => known.value === role)?.label.toLowerCase() ?? role}`;
 }

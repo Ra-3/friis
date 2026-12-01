@@ -1,8 +1,8 @@
-import type { CorpusDocument, DocumentChange, DocumentChanges, DocumentList } from "../api/types";
+import type { CorpusDocument, DocumentChange, DocumentChanges, DocumentCheck, DocumentList } from "../api/types";
 
 /** Documents as the API lists them, for the tests of the Documents screen. */
 
-export const LIMITS = { megabytes: 5, pages: 40, passages: 400, each: 3 };
+export const LIMITS = { megabytes: 5, pages: 40, passages: 400, each: 5, keep_hours: 24 };
 export const INGESTED = "2026-11-29T15:28:00Z";
 
 const FILES = [
@@ -48,6 +48,17 @@ export function upload(changes: Partial<CorpusDocument> = {}): CorpusDocument {
     uploaded_at: "2026-11-29T15:46:29Z",
     shared_at: "2026-11-29T15:46:29Z",
     ingested_at: "2026-11-29T15:46:29Z",
+    ...changes,
+  };
+}
+
+/** What a check says an upload would keep. */
+export function checked(changes: Partial<DocumentCheck> = {}): DocumentCheck {
+  return {
+    name: "Vendor Risk Policy.pdf",
+    pages: 2,
+    passages: 7,
+    screening: { masked: {}, withheld_pages: [], measured: 7, related: 6, judged_by: "measure" },
     ...changes,
   };
 }

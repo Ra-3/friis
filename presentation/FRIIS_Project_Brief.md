@@ -147,7 +147,7 @@ A request passes five things before any agent runs.
 
 **Measured** on the 129 golden questions: context precision 0.759 (target 0.70), context recall 0.830 (0.75), source attribution 1.000.
 
-**Decisions worth knowing.** Astra DB holds the vectors because the course requires it (ADR-007); PostgreSQL keeps what must join with the rest. Best-per-section replaced MMR after a comparison (F44). No upload: the golden set's ground truth is tied to the seven PDFs. With Astra DB not set, tests use a vector store in memory.
+**Decisions worth knowing.** Astra DB holds the vectors because the course requires it (ADR-007); PostgreSQL keeps what must join with the rest. Best-per-section replaced MMR after a comparison (F44). An evaluation reads the seven PDFs alone, because the golden set's ground truth is tied to them; what a person uploads is searched by their own questions until a reviewer shares it. With Astra DB not set, tests use a vector store in memory.
 
 ## 7. Tools and MCP
 
@@ -269,7 +269,7 @@ The data is generated with a fixed seed, and a test compares the committed SQL w
 
 **Deployment.** One image holds the web client and the API (`deploy/single/`). `deploy/azure/deploy.py --image-only --build local` builds it for the cloud's processor, pushes it and points the app at it, leaving the settings and secrets alone. Azure Container Apps in East US 2 (the model's region), one replica that stays on. The live site is revision 12, commit `8111a04`, since Nov 30.
 
-**Before any deployment**: the full image is built and three checks run against it on a throwaway database: the smoke test (42 calls over the 38 operations), the browser check (78 checks in a real browser, 85 with an upload, including a real ticket decided), and the observability check (one question followed through logs, metrics and Langfuse).
+**Before any deployment**: the full image is built and three checks run against it on a throwaway database: the smoke test (42 calls over the 38 operations), the browser check (78 checks in a real browser, 86 with two uploads, including a real ticket decided), and the observability check (one question followed through logs, metrics and Langfuse).
 
 | Gate | Count or tool |
 | --- | --- |

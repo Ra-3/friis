@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from friis.api import app as app_module
 from friis.api.app import create_app
 from friis.observability.langfuse_trace import LangfuseObserver, observer_from_environment
-from friis.observability.tracing import Tracer
+from friis.observability.tracing import Tracer, trace_private
 from friis.settings import Settings
 
 KEYS = {
@@ -493,6 +493,30 @@ def test_content_is_sent_only_when_switched_on():
             root.content["input"] = {"question": "What is the limit?"}
         [http] = client.observations
         assert http.updates.get("input") == expected
+
+
+def test_a_private_requests_text_is_not_sent_whatever_the_switch_says():
+    """ADR-021: what a visitor asks, and what is quoted to them, stays in FRIIS."""
+    client = FakeLangfuse()
+    tracer = Tracer(sinks=[], observers=[LangfuseObserver(client, capture_content=True)])
+    with tracer.span("http", kind="question") as root:
+        trace_private()
+        root.content |= {"input": {"question": "What is the cap?"}, "output": {"answer": "12%"}}
+        with tracer.span("graph.draft") as step:
+            step.attributes["grade"] = "correct"
+            step.content["output"] = "The cap is 12%."
+    with tracer.span("graph.draft") as another:  # the next request's text is its own matter
+        another.content["output"] = "The limit is 8%."
+    private = [o for o in client.observations if o.updates.get("output") != "The limit is 8%."]
+    assert len(private) == len(client.observations) - 1
+    assert all("input" not in o.updates and "output" not in o.updates for o in private)
+    # What a step decided is sent as before: it never holds text.
+    [draft] = [o for o in private if o.span == "graph.draft"]
+    assert draft.updates["metadata"]["grade"] == "correct"
+
+
+def test_marking_a_request_private_outside_one_does_nothing():
+    trace_private()  # no request, no error
 
 
 def test_content_never_reaches_the_local_log(caplog: pytest.LogCaptureFixture):

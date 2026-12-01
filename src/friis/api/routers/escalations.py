@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Body, HTTPException, Query
 
 from friis.api import examples
-from friis.api.deps import ActingReviewer, CallerDep, Escalations, ReviewerRole
+from friis.api.deps import ActingReviewer, CallerDep, Escalations, ReviewerRole, visitor_only
 from friis.api.errors import PROBLEM_RESPONSE
 from friis.escalation.decide import decision_refused
 from friis.observability.tracing import trace_content, trace_labels
@@ -26,27 +26,35 @@ router = APIRouter(
     description=(
         "At most `limit` tickets, newest first. Bounded because an unbounded list grew "
         "with every question: under load it serialised every ticket on each call and "
-        "slowed every other request (found by the step 4 load test)."
+        "slowed every other request (found by the step 4 load test). A visitor in a "
+        "protected view gets the tickets their own questions opened, and no other (ADR-021)."
     ),
     responses=examples.TICKET_LIST_RESPONSES,
 )
 async def list_escalations(
     repo: Escalations,
     _: ReviewerRole,
+    caller: CallerDep,
     status: TicketStatus | None = None,
     limit: Annotated[int, Query(ge=1, le=200, description="Most tickets to return")] = 50,
 ) -> list[EscalationTicket]:
-    return await repo.list_tickets(status, limit)
+    return await repo.list_tickets(status, limit, visitor_only(caller))
 
 
 @router.get(
     "/{ticket_id}",
     operation_id="getEscalation",
     summary="Get one ticket with its context packet",
+    description=(
+        "For a reviewer, any ticket. For a visitor in a protected view, one their own "
+        "question opened; another's is a 404, like one that does not exist (ADR-021)."
+    ),
     responses={**examples.TICKET_RESPONSES, 404: PROBLEM_RESPONSE},
 )
-async def get_escalation(ticket_id: str, repo: Escalations, _: ReviewerRole) -> EscalationTicket:
-    return await repo.get(ticket_id)
+async def get_escalation(
+    ticket_id: str, repo: Escalations, _: ReviewerRole, caller: CallerDep
+) -> EscalationTicket:
+    return await repo.get(ticket_id, visitor_only(caller))
 
 
 @router.post(

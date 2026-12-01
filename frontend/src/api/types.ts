@@ -20,6 +20,7 @@ export type Citation = Schemas["Citation"];
 /** A document a question searches: one that ships with FRIIS, or an upload (ADR-018). */
 export type CorpusDocument = Schemas["CorpusDocument"];
 /** Every document the caller's questions search, and whether uploading is switched on. */
+export type DocumentCheck = Schemas["DocumentCheck"];
 export type DocumentList = Schemas["DocumentList"];
 export type DocumentScreening = Schemas["DocumentScreening"];
 /** One line of the documents' history, and the newest of them (ADR-020). */

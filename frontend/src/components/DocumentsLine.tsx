@@ -33,7 +33,10 @@ export function DocumentsLine({ api, role }: { api: Api; role: Role }) {
 
   if (!list || list.uploads !== "on") return null;
   const policies = list.documents.filter((document) => !document.uploaded).length;
-  const uploaded = list.documents.filter((document) => document.uploaded && document.shared).length;
+  // What this reader's questions search: a reviewer also lists uploads that wait to be shared.
+  const uploaded = list.documents.filter(
+    (document) => document.uploaded && (document.shared || document.yours),
+  ).length;
   return (
     <section className="searched" aria-label="Documents">
       <p>

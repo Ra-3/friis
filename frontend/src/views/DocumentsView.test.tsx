@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type Api, ApiProblem } from "../api/client";
 import type { DocumentChanges, DocumentList, Role } from "../api/types";
 import { dayOf, timeOf, whenOf } from "../documents";
-import { change, historyOf, INGESTED, listOf, SEVEN_INGESTED, shipped, upload } from "../test/documents";
+import { change, checked, historyOf, INGESTED, listOf, SEVEN_INGESTED, shipped, upload } from "../test/documents";
 import { DocumentsView } from "./DocumentsView";
 
 const WAITING = upload({ shared: false, yours: false, shared_at: null, uploaded_role: "cio (protected view)" });
@@ -104,6 +104,17 @@ describe("the Documents screen: uploads", () => {
     await show({ documents: listed(listOf([upload({ shared: false })])) });
     expect(mine("Vendor Risk Policy.pdf").getByText("Only your questions read it")).toBeInTheDocument();
     expect(mine("Vendor Risk Policy.pdf").getByText(/uploaded by you/)).toBeInTheDocument();
+  });
+
+  it("says until when an upload nobody shares is kept, and nothing of it for one that stays", async () => {
+    const kept_until = "2026-11-30T15:46:29Z";
+    const own = upload({ shared: false, kept_until });
+    await show({ documents: listed(listOf([own, { ...TRAVEL, yours: true }])) });
+    expect(
+      mine("Vendor Risk Policy.pdf").getByText(`Removed by itself on ${whenOf(kept_until)}, unless a reviewer shares it.`),
+    ).toBeInTheDocument();
+    expect(mine("Travel.pdf").queryByText(/Removed by itself/)).not.toBeInTheDocument();
+    expect(screen.getByText(/An upload is its uploader's alone until a reviewer shares it/)).toBeInTheDocument();
   });
 
   it("says what the screener did to each, so a reviewer shares knowing it", async () => {
@@ -205,20 +216,74 @@ describe("the Documents screen: uploads", () => {
     expect(screen.queryByRole("list", { name: "Uploaded documents" })).not.toBeInTheDocument();
   });
 
+  it("removes all of the reader's own documents at once, after asking, and nobody else's", async () => {
+    const second = upload({ doc_id: "FRIIS-DOC-103", name: "Limits.pdf" });
+    const documents = vi
+      .fn<Api["documents"]>()
+      .mockResolvedValueOnce(listOf([upload(), TRAVEL, second]))
+      .mockResolvedValue(listOf([TRAVEL]));
+    const removeDocument = vi.fn(async () => upload());
+    const { user } = await show({ documents, removeDocument });
+    await user.click(screen.getByRole("button", { name: "Remove all my documents" }));
+    expect(removeDocument).not.toHaveBeenCalled(); // asked first
+    expect(screen.getByText(/Both of your documents are removed for good/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Keep them" }));
+    expect(screen.queryByText(/removed for good/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Remove all my documents" }));
+    await user.click(screen.getByRole("button", { name: "Remove them" }));
+    expect(await screen.findByText("2 documents are removed.")).toBeInTheDocument();
+    expect(removeDocument.mock.calls).toEqual([
+      ["portfolio_manager", "FRIIS-DOC-101"],
+      ["portfolio_manager", "FRIIS-DOC-103"],
+    ]);
+    expect(screen.queryByRole("button", { name: "Remove all my documents" })).not.toBeInTheDocument();
+  });
+
+  it("says which of them could not be removed, and that the others are", async () => {
+    const second = upload({ doc_id: "FRIIS-DOC-103", name: "Limits.pdf" });
+    const removeDocument = vi
+      .fn<Api["removeDocument"]>()
+      .mockResolvedValueOnce(upload())
+      .mockRejectedValueOnce(new ApiProblem("Service Unavailable", 503, "The vector store did not answer, so nothing was removed."));
+    const { user, api } = await show({ documents: listed(listOf([upload(), second])), removeDocument });
+    await user.click(screen.getByRole("button", { name: "Remove all my documents" }));
+    await user.click(screen.getByRole("button", { name: "Remove them" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "1 document is removed. Limits.pdf is not: The vector store did not answer, so nothing was removed.",
+    );
+    expect(api.documents).toHaveBeenCalledTimes(2); // what is left is read again
+  });
+
+  it("offers the removal of all only where there is more than one, and while uploads are on", async () => {
+    const own = [upload(), upload({ doc_id: "FRIIS-DOC-103", name: "Limits.pdf" })];
+    const { unmount } = await show({ documents: listed(listOf([upload(), TRAVEL])) });
+    expect(screen.queryByRole("button", { name: "Remove all my documents" })).not.toBeInTheDocument();
+    unmount();
+    await show({ documents: listed(listOf(own, { uploads: "off" })) });
+    expect(screen.queryByRole("button", { name: "Remove all my documents" })).not.toBeInTheDocument();
+  });
+
   it("adds a document, and both lists follow", async () => {
     const documents = vi.fn<Api["documents"]>().mockResolvedValueOnce(listOf()).mockResolvedValue(listOf([upload()]));
     const documentChanges = vi
       .fn<Api["documentChanges"]>()
       .mockResolvedValueOnce(historyOf(SEVEN_INGESTED))
       .mockResolvedValue(historyOf(change(), SEVEN_INGESTED));
-    const { user } = await show({ documents, documentChanges, uploadDocument: vi.fn(async () => upload()) });
+    const { user } = await show({
+      documents,
+      documentChanges,
+      checkDocument: vi.fn(async () => checked()),
+      uploadDocument: vi.fn(async () => upload()),
+    });
     const pdf = new File(["%PDF-1.4"], "Vendor Risk Policy.pdf", { type: "application/pdf" });
-    await user.upload(screen.getByLabelText("A PDF to upload"), pdf);
+    await user.upload(screen.getByLabelText("PDFs to ingest"), pdf);
+    await user.click(await screen.findByRole("button", { name: "Ingest 1 document" }));
     expect(await screen.findByRole("list", { name: "Uploaded documents" })).toBeInTheDocument();
     expect(mine("Vendor Risk Policy.pdf").getByText("Shared with every question")).toBeInTheDocument();
     expect(await history().findByText("Added")).toBeInTheDocument();
     // What became of it is still said after the lists were read again.
-    expect(screen.getByRole("status")).toHaveTextContent("is stored as FRIIS-DOC-101");
+    expect(screen.getByRole("status")).toHaveTextContent("1 document is ingested.");
   });
 });
 
@@ -253,6 +318,12 @@ describe("the Documents screen: what was added and removed", () => {
     expect(shared).toHaveTextContent("by a reviewer");
     expect(added).toHaveTextContent("Only its uploader's questions read it");
     expect(removed).toHaveTextContent("It was never shared");
+  });
+
+  it("says when FRIIS removed a document by itself, and why", async () => {
+    const aged = change({ change: "removed", role: "automatic", shared: false });
+    await show({ documentChanges: told(historyOf(aged)) });
+    expect(history().getByRole("listitem")).toHaveTextContent("by FRIIS itself, because nobody shared it in time.");
   });
 
   it("opens a document that is still here from its line, and only names one that is gone", async () => {

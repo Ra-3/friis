@@ -19,6 +19,7 @@ from friis.memory import ThreadMemory
 from friis.observability.metrics import Metrics
 from friis.observability.ops_feed import OpsFeed
 from friis.observability.ops_view import OpsView
+from friis.observability.tracing import trace_private
 from friis.schemas import REVIEWER_ROLES, Role
 from friis.services.query_service import QueryService
 from friis.settings import Settings
@@ -114,7 +115,12 @@ def get_caller(
     try:
         if settings.auth_mode == "auth0":
             verifier: Auth0Verifier = request.app.state.auth0
-            return verifier.read(bearer.credentials)
+            caller = verifier.read(bearer.credentials)
+            if caller.protected:
+                # What a visitor asks and uploads is theirs: no text of their requests is
+                # sent to the trace store (ADR-021).
+                trace_private()
+            return caller
         secret = settings.jwt_secret.get_secret_value() if settings.jwt_secret else ""
         return read_token(bearer.credentials, secret)
     except InvalidToken:
@@ -176,6 +182,14 @@ def refuse_protected(caller: Caller) -> None:
     """Stop a protected view before anything is changed."""
     if caller.protected:
         raise NamedProblem(403, READS_ONLY, PROTECTED_VIEW)
+
+
+def visitor_only(caller: Caller) -> str | None:
+    """Whose conversations, tickets and requests a caller is kept to (ADR-021): a visitor
+    in a protected view to their own, by the ID of their login; everybody else to none of
+    them, which is what None says. A visitor with no ID, which Auth0 never sends, is the
+    empty ID: it matches nothing that is stored."""
+    return (caller.user_id or "") if caller.protected else None
 
 
 AppSettings = Annotated[Settings, Depends(get_app_settings)]

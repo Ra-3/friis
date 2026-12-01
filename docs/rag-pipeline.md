@@ -93,7 +93,7 @@ A reviewer can start the same pipeline from the web client: Admin, Ingestion (`P
 
 ### An uploaded document (Nov 28, ADR-018)
 
-Off unless `FRIIS_UPLOADS=on`. A person adds a PDF from the Documents screen (`POST /api/v1/documents`, `retrieval/uploads.py`), and it joins the corpus: the same table, the same vector collection, the same search.
+Off unless `FRIIS_UPLOADS=on`. A person adds up to five PDFs from the Documents screen (`POST /api/v1/documents`, `retrieval/uploads.py`), and each joins the corpus: the same table, the same vector collection, the same search. They are checked first and then ingested together ([ADR-021](adr/ADR-021-visitors-kept-apart-documents-ingested-together.md)): a check (`?check=true`, `check_upload`) runs the stages below as far as the subject, embeds only the passages the measure reads, and stores nothing.
 
 | Stage | What happens | Where |
 | --- | --- | --- |
@@ -107,12 +107,13 @@ Off unless `FRIIS_UPLOADS=on`. A person adds a PDF from the Documents screen (`P
 | Store | One statement: the document's row with what the screener did, its passages and an audit row. Then the vectors. If the vectors cannot all be written, those that were are taken out and the rows are removed again | `_ADD`, `VectorStore.upsert` |
 
 - **Its ID is the next from `FRIIS-DOC-101`, and a number is never given twice**, so a citation in an old answer never comes to mean another document.
-- **Who reads it.** One of the four roles' upload is searched by every question at once, unless a passage was taken out of it. Such an upload, and a visitor's, carries its uploader (`document_chunks.only_for`), and both searches refuse it to anybody else until a reviewer shares it from the Documents screen.
+- **Who reads it.** With login on an upload carries its uploader (`document_chunks.only_for`), whoever that is, and both searches refuse it to anybody else until a reviewer shares it from the Documents screen. With login off (development) nobody is known, and it is everybody's at once.
+- **How long it stays.** One that nobody shares is removed by itself after 24 hours (`remove_expired`, `FRIIS_UPLOADS_KEEP_HOURS`): its vectors, then its passages, with an audit row and a line in the history.
 - **When it was ingested, and what was removed.** A passage says when it was stored (`document_chunks.ingested_at`, migration 0011; none is made up for one stored before). A removed upload leaves one line with its name, and the Documents screen tells both ([ADR-020](adr/ADR-020-documents-screen.md)).
 - **PostgreSQL has the last word.** The statement that fetches a hit's text returns no row for a private passage of somebody else's, whatever a search returned. The vector store's filter only keeps a stranger's private text out of the candidates.
 - **An evaluation leaves uploads out** of both searches, so its figures describe the seven documents.
 - **An upload cannot change a limit.** Limits and tiers come from `config/policy_limits.yaml`. An uploaded policy is quoted, cited and marked as uploaded, on the answer and on a ticket that quotes it.
-- **The limits on how many hold exactly.** Three for a person and 50 for the service: two uploads that end at the same moment cannot pass one together; the second is told to try again.
+- **The limits on how many hold exactly.** Five for a person and 50 for the service: two uploads that end at the same moment cannot pass one together, and the second, which counts again, takes the next number or is refused. Uploads are read one at a time and wait their turn.
 
 ## 4. Embeddings and Astra DB
 

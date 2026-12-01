@@ -243,6 +243,20 @@ describe("QueueView", () => {
 });
 
 describe("QueueView, for a visitor in the protected view", () => {
+  it("says whose tickets these are, with some and with none", async () => {
+    const some = render(<QueueView api={fakeApi([pendingTicket()])} role="cio" protectedView />);
+    expect(await screen.findByText(/You see the tickets your own questions opened, and no other\./)).toBeInTheDocument();
+    some.unmount();
+    render(<QueueView api={fakeApi([])} role="cio" protectedView />);
+    expect(await screen.findByText("No tickets. None of your questions was handed to a person.")).toBeInTheDocument();
+  });
+
+  it("does not say so to a reviewer, who sees them all", async () => {
+    render(<QueueView api={fakeApi([pendingTicket()])} role="cio" />);
+    await screen.findByRole("list", { name: "Tickets" });
+    expect(screen.queryByText(/your own questions opened/)).not.toBeInTheDocument();
+  });
+
   it("shows the ticket and its packet, and offers no decision", async () => {
     const ticket = pendingTicket();
     const api = fakeApi([ticket]);

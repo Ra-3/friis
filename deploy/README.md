@@ -104,27 +104,27 @@ To refuse someone, give no role, or block or delete the user in the dashboard. T
 
 ### Open seats and approval by email
 
-Switched on, the first Google logins are let in by themselves and you decide about every later account from an email ([ADR-016](../docs/adr/ADR-016-open-seats-approval-by-email-protected-view.md)). It is off unless `FRIIS_ACCESS_APPROVAL=email` is set, and off FRIIS behaves as the section above says.
+Switched on, the first Google logins are let in by themselves and you decide about every later account from an email ([ADR-016](../docs/adr/ADR-016-open-seats-approval-by-email-protected-view.md)). It is off unless `FRIIS_ACCESS_APPROVAL=email` is set, and off FRIIS behaves as the section above says. **At most five visitors are in at once**, however each got in (`FRIIS_VISITORS_MAX`, [ADR-021](../docs/adr/ADR-021-visitors-kept-apart-documents-ingested-together.md)); the four roles, given at Auth0, are not counted.
 
 **What happens.**
 
 1. Somebody logs in at Auth0 with an account that has no role. The Action asks FRIIS about it (`POST /api/v1/access-requests`, with a key the two share).
 2. **One of the first five Google logins takes a seat** and is in at once, on that same login. You get a short email that says who took which seat, with one button, **Remove this visitor**.
-3. **From the sixth, and for anybody who did not log in with Google,** the person sees "Your account is waiting for approval", and you get an email with **Approve** and **Deny**.
+3. **From the sixth, and for anybody who did not log in with Google,** the person sees "Your account is waiting for approval", and you get an email with **Approve** and **Deny**. While five visitors are in, Approve is refused and says so: remove one first.
 4. A button opens a page of FRIIS, `/access/`, that shows the account and asks once more. Nothing happens until you press a button there: mail programs open the links of a message by themselves to scan them.
 5. After Approve the person chooses "Check again" and is in.
 
-**What they get.** Everybody who gets in this way has one role, `cio_protected`: a Chief Investment Officer in a protected view. They see every screen a CIO sees and may ask questions and preview a plan or the ingestion. They may not decide a ticket and may not run the ingestion. No request, email or link can name another role. A full role is still given in the Auth0 dashboard, by you; do not give `cio_protected` and a full role to one account, because FRIIS refuses a login with two.
+**What they get.** Everybody who gets in this way has one role, `cio_protected`: a Chief Investment Officer in a protected view. They open every screen a CIO opens and may ask questions, preview a plan or the ingestion, and upload documents of their own. **Of what others did they see nothing:** the queue holds the tickets their own questions opened, a conversation is read by whoever started it, and Operations says that others asked and not who (ADR-021). They may not decide a ticket and may not run the ingestion of the policy documents. No request, email or link can name another role. A full role is still given in the Auth0 dashboard, by you; do not give `cio_protected` and a full role to one account, because FRIIS refuses a login with two.
 
 **Set it up, once.**
 
 1. **A mail service.** Make an account at [Resend](https://resend.com) under the address the emails should go to, and an API key with sending access. Without a domain of your own Resend delivers only to that account's address, which is what this needs.
 2. **Two keys of your own**, each made with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. They must differ.
-3. **In `.env`:**
+3. **In `.env`, and never `FRIIS_ACCESS_APPROVAL=email`:** that is named in the command of step 5 alone. In `.env` it stops FRIIS on your laptop from starting, because it runs there without Auth0 login (review log F136).
 
    ```bash
-   FRIIS_ACCESS_APPROVAL=email
-   FRIIS_OPEN_SEATS=5                      # 0: nobody gets in without you
+   FRIIS_OPEN_SEATS=6                      # one more than the cap: your own test login takes one
+   FRIIS_VISITORS_MAX=5                    # the cap: no more visitors than this are in at once
    FRIIS_PUBLIC_URL=https://<the live address>
    FRIIS_OWNER_EMAIL=<where the emails go>
    FRIIS_ACCESS_ACTION_KEY=<the first key>     # also kept at Auth0, step 4
@@ -132,9 +132,10 @@ Switched on, the first Google logins are let in by themselves and you decide abo
    FRIIS_MAIL_API_KEY=<the mail service's key>
    ```
 
-   The service refuses to start with this half done, and says which name is missing. It also needs `FRIIS_AUTH_MODE=auth0` and `FRIIS_TICKET_STORE=postgres`.
+   The deployed service refuses to start with this half done, and says which name is missing. It also needs `FRIIS_AUTH_MODE=auth0` and `FRIIS_TICKET_STORE=postgres`.
 4. **At Auth0, the Action.** Paste [deploy/auth0/post-login.js](auth0/post-login.js) over the Action's code. Under its **Secrets** add `FRIIS_URL` (the live address) and `FRIIS_ACTION_KEY` (the first key). **Deploy.** Auth0 keeps the version before, for a way back.
-5. **On the app that is live:** deploy the new code first (`--image-only`), then `uv run python deploy/azure/deploy.py --approval`. It writes the three secrets and the settings of step 3 and nothing else: the login mode, the database and the image stay as they are. `--plan --approval` prints the two commands with every key hidden.
+5. **On the app that is live:** deploy the new code first (`--image-only`), then `FRIIS_ACCESS_APPROVAL=email uv run python deploy/azure/deploy.py --approval`. It writes the three secrets and the settings of step 3 and nothing else: the login mode, the database and the image stay as they are. With `--plan` as well it prints the two commands with every key hidden, and runs neither.
+6. **Log in with a second Google account.** You are in at once, and the email says it took seat 1. Press **Remove this visitor** in that email: five places are free again, and five seats are left to give.
 
 **Recommended at Auth0 before a demo.**
 
@@ -148,11 +149,11 @@ Switched on, the first Google logins are let in by themselves and you decide abo
 | --- | --- |
 | Remove a visitor | The **Remove** or **Deny** button of their email, for seven days after it. It takes the role away at their next login; a login they hold lasts until it expires, two hours at most |
 | Shut somebody out of Auth0 altogether | **User Management → Users → the user → Block** |
-| Give more seats | Raise `FRIIS_OPEN_SEATS`. A seat is never given back: five are given in all, so removing somebody opens none |
+| Let more in | Raise `FRIIS_VISITORS_MAX` (how many may be in at once) and, for logins that get in by themselves, `FRIIS_OPEN_SEATS`. A seat is never given back: removing somebody opens a place you can approve another account into, and no seat |
 | See who asked | The table `access_requests`: one row for each account, with its state and its seat |
 | Switch it off | `az containerapp update --name friis --resource-group friis-demo --set-env-vars FRIIS_ACCESS_APPROVAL=dashboard`. The Action then gets a 501 and behaves as it did before |
 
-**What cannot be checked from this repository:** a real login with Google through Auth0, and a real email. Do one of each after step 5: log in with a second Google account, and look for the email.
+**What cannot be checked from this repository:** a real login with Google through Auth0, and a real email. Step 6 is the first of each.
 
 **When the site moves** (to Docker, then to a public address), nothing in FRIIS is rebuilt and no setting names the site's address: the page asks Auth0 to return to wherever it is served from. Add the new address to the three lists in step 2 and to `FRIIS_CORS_ORIGINS` on the API, and run the check with `--web`.
 
@@ -162,21 +163,22 @@ Switched on, the first Google logins are let in by themselves and you decide abo
 
 ## Uploaded policy documents
 
-Switched on, a person may add a PDF to the corpus from the Documents screen, and every question searches it ([ADR-018](../docs/adr/ADR-018-uploaded-policy-documents.md)). It is off unless `FRIIS_UPLOADS=on`, and off FRIIS answers from the seven documents that ship with it, as before.
+Switched on, a person may add up to five PDFs to the corpus from the Documents screen ([ADR-018](../docs/adr/ADR-018-uploaded-policy-documents.md)): they are checked, and then ingested together ([ADR-021](../docs/adr/ADR-021-visitors-kept-apart-documents-ingested-together.md)). Their own questions search them; everybody's do once a reviewer shares one. It is off unless `FRIIS_UPLOADS=on`, and off FRIIS answers from the seven documents that ship with it, as before.
 
 **What it needs.** `FRIIS_TICKET_STORE=postgres`: an upload's passages are rows, and the service refuses to start with uploads on and no database. Migrations 0009, 0010 and 0011, which the container applies when it starts. Nothing else: no new key, and no new service. Before an upload is stored, the document screener (agent A9, [ADR-019](../docs/adr/ADR-019-document-screener.md)) takes out passages that give orders, masks personal data and keys, and refuses a document about another subject; it uses the model key the service already has.
 
 | Setting | Default | What it is |
 | --- | --- | --- |
 | `FRIIS_UPLOADS` | `off` | `on` switches uploading, sharing and removing on. Off, the three calls answer 501 and the page shows no upload button |
-| `FRIIS_UPLOADS_EACH` | 3 | How many uploads one person may hold |
+| `FRIIS_UPLOADS_EACH` | 5 | How many uploads one person may hold, and so ingest together |
 | `FRIIS_UPLOADS_IN_ALL` | 50 | How many the service holds |
+| `FRIIS_UPLOADS_KEEP_HOURS` | 24 | How long an upload nobody has shared is kept before it is removed by itself; 0 keeps it |
 
 A file may be 5 MB, 40 pages and 400 passages. Those three are in the code (`retrieval/upload_reader.py`), and the one-container image's nginx lets that one call carry 5 MB: a test holds the two to each other.
 
 **Who may do what.**
 
-- **Upload:** anybody who has logged in. One of the four roles' upload is shared with every question at once, unless the screener took a passage out of it. Such an upload, and a visitor's (an open seat, or an account you approved by email), is read by its uploader's own questions only.
+- **Upload:** anybody who has logged in. An upload is read by its uploader's own questions only, whoever that is, until a reviewer shares it. **One that nobody shares is removed by itself after a day,** yours as well: share what should stay.
 - **Share:** a Risk Manager, a Compliance Officer or a CIO, from the Documents screen, after reading its passages there. No visitor shares anything.
 - **Remove:** the uploader, their own; a reviewer, any. Both on the Documents screen. A removed document's name stays in the history there ([ADR-020](../docs/adr/ADR-020-documents-screen.md)).
 
@@ -193,7 +195,8 @@ az containerapp update --name friis --resource-group friis-demo --set-env-vars F
 1. **New code first** (`deploy.py --image-only --build local`), so the container has migrations 0009 to 0011, the document screener and the nginx rule for an upload.
 2. **Measure SLO 4 again** where it runs (`scripts/cloud_check.py --latency`). With uploads on, every question's vector search carries a filter, and the figure of Nov 27 was measured without one.
 3. **Upload one small PDF and remove it.** No check has written an upload to Astra DB: its vectors, a share and a removal ran against the in-memory store only. What an upload reads there was read back on Nov 29 with no write (a search with its filter and a vector sort together, and the screener's measure). Before that day the filter was read back from the live collection on its own, and the in-memory store is what the tests ran on.
-4. **Know what "private" covers.** No other reader's search returns a visitor's upload. But when that visitor's question goes to a person, the ticket carries the passages the answer quoted, marked as uploaded, and everybody who reads the queue reads the ticket: the reviewers and every protected view. Withholding them from a protected view is not built ([ADR-018](../docs/adr/ADR-018-uploaded-policy-documents.md), Consequences).
+4. **Know what "private" covers.** No other reader's search returns an upload that is not shared, and no other visitor reads the tickets and conversations that quote it (ADR-021). A reviewer who may act reads all of them: that is what sign-off is. After a document is removed, what an answer quoted stays on its ticket for good and in its conversation for 30 days.
+5. **Look at the Documents screen before deploying the code of Dec 1.** Its first start removes every upload older than a day that was never shared. Share what should stay.
 
 **What an upload cannot do:** change a limit. Limits, tiers and approval levels come from `config/policy_limits.yaml`. An uploaded policy is quoted, cited and marked as uploaded.
 

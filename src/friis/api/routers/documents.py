@@ -1,5 +1,5 @@
 """The documents a question searches, what was added to them or removed, and uploading one
-(ADR-018, ADR-020).
+(ADR-018, ADR-020, ADR-021).
 
 Seven operations. Four read: the list of documents (the seven that ship with FRIIS and the
 uploads the caller may read), one document's passages as an answer would quote them, the
@@ -9,14 +9,17 @@ removed. Three change something, and answer 501 unless uploads are switched on
 
 Who may do what:
 
-- **Upload:** anybody who has logged in, a visitor in a protected view included. A
-  visitor's upload is private: only their own questions read it until a reviewer shares
-  it. An upload by one of the four roles is shared at once.
+- **Upload:** anybody who has logged in, a visitor in a protected view included. An
+  upload is private: only its uploader's questions read it until a reviewer shares it, and
+  one that is not shared is removed by itself after a day. With login off nobody is known,
+  so an upload is everybody's at once.
 - **Share:** a reviewer who may act (Risk Manager, Compliance Officer, CIO; no visitor).
 - **Remove:** the uploader, their own; a reviewer who may act, any.
 
 A PDF arrives as the request's body, as bytes (`application/pdf`), with its name in a
-header (`X-FRIIS-Document-Name`, percent-encoded), never in the address. FRIIS reads it
+header (`X-FRIIS-Document-Name`, percent-encoded), never in the address. The same call
+with `check=true` says what an upload of the file would keep and stores nothing, which is
+how the page checks up to five files before it ingests them together. FRIIS reads a PDF
 in a child process with limits and keeps its passages, never the file. Before anything
 is stored the document screener, A9, takes out every passage that gives its reader an
 order, masks personal data and keys, and refuses a document that is not about what the
@@ -25,12 +28,15 @@ shipped documents are about (ADR-019). What it did is part of the document's rec
 
 import asyncio
 import logging
+from dataclasses import asdict
+from datetime import timedelta
 from pathlib import Path as FilePath
 from typing import Annotated, Any
 from urllib.parse import unquote
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException, Path, Request, Response
+from fastapi import APIRouter, Header, HTTPException, Path, Query, Request, Response
+from fastapi.responses import JSONResponse
 
 from friis.api.deps import ActingReviewer, AppSettings, CallerDep, RequestId
 from friis.api.errors import PROBLEM_RESPONSE
@@ -41,6 +47,7 @@ from friis.retrieval.shipped import shipped_files
 from friis.retrieval.upload_reader import MAX_BYTES, MAX_CHUNKS, MAX_PAGES, Unreadable
 from friis.retrieval.uploads import (
     changes_for,
+    check_upload,
     documents_for,
     passages_of,
     remove_upload,
@@ -53,6 +60,7 @@ from friis.schemas import (
     CorpusDocument,
     DocumentChange,
     DocumentChanges,
+    DocumentCheck,
     DocumentList,
     DocumentPassage,
     DocumentScreening,
@@ -60,6 +68,7 @@ from friis.schemas import (
     SharedDocument,
     UploadLimits,
 )
+from friis.settings import Settings
 
 log = logging.getLogger("friis.documents")
 router = APIRouter(prefix="/documents", tags=["documents"], responses={403: PROBLEM_RESPONSE})
@@ -72,6 +81,9 @@ OFF = "Uploads are off here. FRIIS answers from the documents that ship with it.
 NAME_HEADER = "X-FRIIS-Document-Name"
 NOT_READY = "The search index is not ready. Try again in a moment."
 NOT_KEPT = "The vector store did not answer, so nothing was kept. Try again in a moment."
+NOT_CHECKED = (
+    "The vector store did not answer, so the file could not be checked. Try again in a moment."
+)
 # The same words for an upload and for an ID no document has: they tell nothing about one.
 NO_FILE = (
     "No policy document that ships with FRIIS has this ID. FRIIS keeps an uploaded"
@@ -113,9 +125,18 @@ def _as(caller: Caller) -> str:
     return f"{caller.role.value} (protected view)" if caller.protected else caller.role.value
 
 
-def _document(row: dict[str, Any], caller: Caller, files: dict[str, FilePath]) -> CorpusDocument:
+def _private(caller: Caller) -> bool:
+    """Whether an upload is its uploader's alone until a reviewer shares it: whoever has
+    logged in (ADR-021). With login off nobody is known, and nothing can be somebody's."""
+    return caller.user_id is not None
+
+
+def _document(
+    row: dict[str, Any], caller: Caller, files: dict[str, FilePath], settings: Settings
+) -> CorpusDocument:
     """`files`: the PDFs that ship with FRIIS, which name the documents they are."""
     shipped = files.get(row["doc_id"])
+    ends = row["uploaded"] and not row["shared"] and settings.uploads_keep_hours > 0
     return CorpusDocument(
         doc_id=row["doc_id"],
         name=shipped.name if shipped is not None and not row["uploaded"] else row["name"],
@@ -131,6 +152,9 @@ def _document(row: dict[str, Any], caller: Caller, files: dict[str, FilePath]) -
         ingested_at=row["ingested_at"],
         # An upload stored before the screener existed has an empty record.
         screening=DocumentScreening(**row["screening"]) if row["screening"] else None,
+        kept_until=row["uploaded_at"] + timedelta(hours=settings.uploads_keep_hours)
+        if ends
+        else None,
     )
 
 
@@ -158,7 +182,7 @@ async def _one(request: Request, doc_id: str, caller: Caller) -> CorpusDocument:
     rows = await documents_for(request.app.state.db_pool, caller.user_id, _acts(caller), doc_id)
     if not rows:
         raise HTTPException(404, "No document you may read has this ID.")
-    return _document(rows[0], caller, shipped_files())
+    return _document(rows[0], caller, shipped_files(), request.app.state.settings)
 
 
 @router.get(
@@ -186,8 +210,9 @@ async def list_documents(
             pages=MAX_PAGES,
             passages=MAX_CHUNKS,
             each=settings.uploads_each,
+            keep_hours=settings.uploads_keep_hours,
         ),
-        documents=[_document(row, caller, files) for row in rows],
+        documents=[_document(row, caller, files, settings) for row in rows],
     )
 
 
@@ -277,6 +302,7 @@ async def list_document_changes(request: Request, caller: CallerDep) -> Document
     "",
     operation_id="uploadDocument",
     status_code=201,
+    response_model=CorpusDocument,
     summary="Upload a policy document: a PDF whose text joins what every question searches",
     description=(
         "Every role, and a visitor in a protected view. The body is the PDF's bytes "
@@ -288,12 +314,15 @@ async def list_document_changes(request: Request, caller: CallerDep) -> Document
         "the shipped ones: a document about another subject is refused (422), and so is one "
         "of which nothing is left. `screening` in the reply says what was done. The passages "
         "are embedded and stored beside the shipped documents'; the file itself is not kept. "
-        "An upload by one of the four roles is shared with every question at once, unless a "
-        "passage was taken out of it: then, like a visitor's, it is private (only its "
-        "uploader's questions read it) until a reviewer shares it. 503 when the document's "
-        "subject could not be checked. 501 unless `FRIIS_UPLOADS=on`."
+        "With login on an upload is private, whoever made it: only its uploader's questions "
+        "read it until a reviewer shares it, and one that is not shared is removed by itself "
+        "(`kept_until`). One upload is read at a time, and the others wait their turn. With "
+        "`check=true` nothing is stored: the file is read and screened, and the reply (200) "
+        "says what an upload of it would keep, or refuses it as an upload would. 503 when the "
+        "document's subject could not be checked. 501 unless `FRIIS_UPLOADS=on`."
     ),
     responses={
+        200: {"model": DocumentCheck, "description": "`check=true`: what an upload would keep"},
         409: PROBLEM_RESPONSE,
         413: PROBLEM_RESPONSE,
         415: PROBLEM_RESPONSE,
@@ -326,7 +355,10 @@ async def upload_document(
             examples=["Vendor%20Risk%20Policy.pdf"],
         ),
     ] = None,
-) -> CorpusDocument:
+    check: Annotated[
+        bool, Query(description="Say what an upload of this file would keep; store nothing")
+    ] = False,
+) -> Any:
     _switched_on(settings)
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/pdf":
         raise HTTPException(
@@ -341,30 +373,40 @@ async def upload_document(
         if len(data) > MAX_BYTES:
             raise HTTPException(413, f"The file is larger than {MAX_BYTES // (1024 * 1024)} MB.")
     retriever = await _retriever(request)
+    shared: dict[str, Any] = {
+        "by": _uploader(caller),
+        "private": _private(caller),
+        "pool": request.app.state.db_pool,
+        "retriever": retriever,
+        "each": settings.uploads_each,
+        "in_all": settings.uploads_in_all,
+        "llm": request.app.state.llm,
+    }
     try:
+        if check:
+            found = await check_upload(bytes(data), unquote(name), **shared)
+            would_keep = DocumentCheck(
+                name=found.name,
+                pages=found.pages,
+                passages=found.passages,
+                screening=DocumentScreening(**asdict(found.report)),
+            )
+            return JSONResponse(would_keep.model_dump(mode="json"))
         stored = await store_upload(
-            bytes(data),
-            unquote(name),
-            by=_uploader(caller),
-            role=_as(caller),
-            private=caller.protected,
-            pool=request.app.state.db_pool,
-            retriever=retriever,
-            request_id=request_id,
-            each=settings.uploads_each,
-            in_all=settings.uploads_in_all,
-            llm=request.app.state.llm,
+            bytes(data), unquote(name), role=_as(caller), request_id=request_id, **shared
         )
     except (Unreadable, UploadRefused) as problem:
         log.info("upload refused: %s", problem.code)  # the kind only: no name, no text
         raise _refused(problem) from None
     except (VectorStoreUnavailable, httpx.HTTPError) as down:
         log.warning("upload not kept: %s", type(down).__name__)
-        raise HTTPException(503, NOT_KEPT) from None
+        raise HTTPException(503, NOT_CHECKED if check else NOT_KEPT) from None
     log.info(
         "document uploaded",
         extra={"doc_id": stored.doc_id, "pages": stored.pages, "chunks": stored.chunks},
     )
+    if not stored.shared:
+        request.app.state.upload_stored.set()  # its time runs (remove_old_uploads)
     response.headers["Location"] = f"{request.url.path}/{stored.doc_id}"
     return await _one(request, stored.doc_id, caller)
 

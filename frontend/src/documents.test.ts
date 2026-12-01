@@ -40,6 +40,7 @@ describe("a document, in a reader's words", () => {
     expect(whoOf("portfolio_manager")).toBe("a portfolio manager");
     expect(whoOf("cio")).toBe("a chief investment officer");
     expect(whoOf("cio (protected view)")).toBe("a visitor in a protected view");
+    expect(whoOf("automatic")).toBe("FRIIS itself, because nobody shared it in time");
     expect(whoOf("somebody_new")).toBe("a somebody_new"); // a role this page does not know
     expect(whoOf(null)).toBeNull();
   });

@@ -331,6 +331,20 @@ describe("the documents a question searches, and uploads", () => {
     expect(headers.get("X-FRIIS-Role")).toBe("portfolio_manager");
   });
 
+  it("checks a PDF with the same call, asked only what it would do", async () => {
+    const fetcher = vi.fn(async () => json({ name: "a.pdf", pages: 1, passages: 2, screening: {} }));
+    const file = new File(["%PDF-1.4 ..."], "Vendor Risk Policy (v2).pdf", { type: "application/pdf" });
+    const found = await createApi("http://friis.test", fetcher).checkDocument("cio", file);
+    expect(found.passages).toBe(2);
+    const [[url, sent]] = fetcher.mock.calls as unknown as [[string, RequestInit]];
+    expect(url).toBe("http://friis.test/api/v1/documents?check=true"); // and never the file's name
+    expect(sent.method).toBe("POST");
+    expect(sent.body).toBe(file);
+    const headers = new Headers(sent.headers);
+    expect(headers.get("Content-Type")).toBe("application/pdf");
+    expect(headers.get("X-FRIIS-Document-Name")).toBe("Vendor%20Risk%20Policy%20(v2).pdf");
+  });
+
   it("takes a policy document's file for a PDF and for nothing else", async () => {
     const pdf = "%PDF-1.4 the policy";
     // Whatever the reply says it is, the page shows it as a PDF: never as a page of its own.

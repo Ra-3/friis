@@ -3,13 +3,14 @@
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.datastructures import State
 
 from friis import __version__
 from friis.access.desk import AccessDesk
@@ -56,6 +57,8 @@ from friis.orchestration.graph import GraphDeps, LazyRetriever, build_graph, web
 from friis.policy import load_policy
 from friis.prompts import load_prompts
 from friis.retrieval.query import load_glossary
+from friis.retrieval.uploads import remove_expired
+from friis.retrieval.vector_store import VectorStoreUnavailable
 from friis.settings import Settings, get_settings
 
 log = logging.getLogger("friis.api")
@@ -142,6 +145,8 @@ RESPONSE_HEADERS = {
 
 
 VECTOR_STORE_WAKE_S = 180.0
+# When an old upload could not be removed, how soon it is tried again.
+EXPIRY_RETRY_S = 600.0
 
 UNAUTHORISED = {
     "description": "With login on: no token, or an invalid or expired one; log in again",
@@ -176,10 +181,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     purge = asyncio.create_task(
         purge_old_turns(app.state.memory, app.state.settings.memory_retention_days)
     )
+    # And the one for uploads nobody shared (ADR-021), where uploads are on.
+    ends = app.state.settings.uploads == "on" and app.state.settings.uploads_keep_hours > 0
+    app.state.old_uploads = asyncio.create_task(remove_old_uploads(app.state)) if ends else None
     try:
         yield
     finally:
-        for task in (warm, purge):
+        for task in (warm, purge, app.state.old_uploads):
             if task is not None:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -205,6 +213,32 @@ async def purge_old_turns(memory: ThreadMemory, days: int) -> int | None:
         return None
     log.info("conversation turns older than %d days purged at startup: %d", days, removed)
     return removed
+
+
+async def remove_old_uploads(
+    state: State, nap: Callable[[float], Awaitable[object]] = asyncio.sleep
+) -> None:
+    """Remove each upload nobody shared within its hours (ADR-021), for as long as the
+    service runs. It looks once at the start and again when the next one is due; with none
+    held it waits for an upload. So a quiet site's database is asked nothing and can pause
+    (review log F103). What does not answer is asked again later, and never ends the service."""
+    hours = state.settings.uploads_keep_hours
+    while True:
+        state.upload_stored.clear()
+        try:
+            retriever = await state.retriever.get()
+            if retriever is None:
+                raise VectorStoreUnavailable("the search index is not built")
+            removed, next_in_s = await remove_expired(state.db_pool, retriever, hours)
+            if removed:
+                log.info("uploads not shared within %d hours removed: %d", hours, removed)
+        except Exception as exc:  # the kind of fault only: no name, no text
+            log.warning("old uploads not removed: %s", type(exc).__name__)
+            next_in_s = EXPIRY_RETRY_S
+        if next_in_s is None:
+            await state.upload_stored.wait()
+            next_in_s = hours * 3600.0
+        await nap(next_in_s)
 
 
 async def _warm(retriever: LazyRetriever, tracer: Tracer) -> None:
@@ -285,6 +319,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # the request it always was.
     scoped = settings.uploads == "on"
     app.state.retriever = LazyRetriever(pool, scoped=scoped) if pool is not None else None
+    # Set when an upload is stored that nobody has shared yet: `remove_old_uploads` waits
+    # for it while none is held.
+    app.state.upload_stored = asyncio.Event()
     # One model client: a question's graph asks it, and so does the document screener
     # for an upload whose subject its measure does not settle (ADR-019).
     app.state.llm = client_from_environment(settings.writer_model)
@@ -373,6 +410,7 @@ def _access_desk(settings: Settings, pool: Any) -> AccessDesk | None:
         public_url=settings.public_url or "",
         owner_email=settings.owner_email or "",
         seats=settings.open_seats,
+        most=settings.visitors_max,
     )
 
 

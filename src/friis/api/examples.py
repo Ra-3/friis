@@ -251,6 +251,7 @@ PENDING_TICKET: Example = {
         "question": QUESTION,
         "thread_id": "pm-session-1",
         "user_role": "portfolio_manager",
+        "user_id": None,
         "request_id": "6b1e9f0a2c3d",
         "route": "hybrid",
         "use_case": "UC-03",

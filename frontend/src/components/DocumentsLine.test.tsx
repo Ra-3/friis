@@ -13,9 +13,13 @@ function show(documents: () => Promise<DocumentList>) {
 }
 
 describe("the line under the question box", () => {
-  it("says what FRIIS searches, and where the documents are", async () => {
-    show(async () => listOf([upload(), upload({ doc_id: "FRIIS-DOC-102", shared: false })]));
-    expect(await screen.findByText(/FRIIS searches 7 policy documents and 1 uploaded\./)).toBeInTheDocument();
+  it("says what FRIIS searches for this reader, and where the documents are", async () => {
+    // Shared, the reader's own, and one that waits for a reviewer to share it: a reviewer
+    // lists that one and their questions do not search it.
+    const own = upload({ doc_id: "FRIIS-DOC-102", shared: false });
+    const waits = upload({ doc_id: "FRIIS-DOC-103", shared: false, yours: false });
+    show(async () => listOf([upload(), own, waits]));
+    expect(await screen.findByText(/FRIIS searches 7 policy documents and 2 uploaded\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "See the documents or add one" })).toHaveAttribute("href", "/documents/");
   });
 

@@ -112,6 +112,23 @@ def test_an_upload_may_be_as_large_as_the_api_reads_and_only_uploads_are_counted
     assert not limited_location().search("/api/v1/documents")
 
 
+def test_files_checked_and_ingested_in_one_go_are_never_told_to_slow_down():
+    """The page checks each file and then ingests each (ADR-021): two calls a file, one
+    after another, from one address. Small files come faster than the rate alone allows
+    (worked out on Dec 1: at 6 a minute and a burst of 3 the fifth of five was refused)."""
+    from friis.settings import Settings  # noqa: PLC0415
+
+    [rate] = re.findall(r"limit_req_zone \$uploader zone=uploads:10m rate=(\d+)r/m;", TEMPLATE)
+    [burst] = re.findall(r"limit_req zone=uploads burst=(\d+) nodelay;", TEMPLATE)
+    settings = Settings(_env_file=None)
+    calls = 2 * settings.uploads_each
+    assert int(burst) + 1 >= calls  # one person's, all at once
+    # Every visitor there may be, behind one address. FRIIS reads one file at a time, which
+    # takes a second or more, so their calls are spread over as many seconds as there are.
+    everybody = settings.visitors_max * calls
+    assert int(burst) + int(rate) / 60 * everybody >= everybody
+
+
 def test_a_file_over_the_limit_is_refused_in_the_apis_own_error_shape():
     """nginx refuses a body larger than it allows before the API sees it, with a page of
     its own. A caller of the API is told in the API's shape instead (RFC 9457), as for 429."""

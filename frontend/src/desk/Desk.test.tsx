@@ -50,10 +50,11 @@ function fakeApi(mode: LoginConfig["mode"] = "header"): Api {
     documents: vi.fn(async () => ({
       uploads: "off" as const,
       may_share: false,
-      limits: { megabytes: 5, pages: 40, passages: 400, each: 3 },
+      limits: { megabytes: 5, pages: 40, passages: 400, each: 5, keep_hours: 24 },
       documents: [],
     })),
     uploadDocument: vi.fn(),
+    checkDocument: vi.fn(),
     readDocument: vi.fn(),
     documentFile: vi.fn(),
     documentChanges: vi.fn(async () => ({ changes: [], total: 0 })),

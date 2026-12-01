@@ -8,6 +8,7 @@ import type {
   DataOverview,
   DecisionRequest,
   DocumentChanges,
+  DocumentCheck,
   DocumentList,
   DocumentText,
   EscalationTicket,
@@ -102,6 +103,8 @@ export interface Api {
   documents(role: Role): Promise<DocumentList>;
   /** Upload a PDF: its bytes are the request's body, its name is a header. */
   uploadDocument(role: Role, file: File): Promise<CorpusDocument>;
+  /** What an upload of this PDF would keep, or why it would be refused; nothing is stored. */
+  checkDocument(role: Role, file: File): Promise<DocumentCheck>;
   /** One document's passages, as an answer would quote them. */
   readDocument(role: Role, docId: string): Promise<DocumentText>;
   /** The PDF of a policy document that ships with FRIIS; an upload's file is not kept. */
@@ -130,6 +133,20 @@ export interface Api {
 }
 
 type Fetch = typeof fetch;
+
+/** A PDF as a request sends it. The file's name is a header, never part of the address: a
+    server's access log writes every address it is asked for. Percent-encoded, as a header
+    is ASCII. */
+function aPdf(file: File): RequestInit {
+  return {
+    method: "POST",
+    body: file,
+    headers: {
+      "Content-Type": "application/pdf",
+      "X-FRIIS-Document-Name": encodeURIComponent(file.name),
+    },
+  };
+}
 
 export function createApi(baseUrl: string, fetcher: Fetch = fetch): Api {
   const root = baseUrl.replace(/\/+$/, "");
@@ -244,21 +261,8 @@ export function createApi(baseUrl: string, fetcher: Fetch = fetch): Api {
     ingest: (role, mode) =>
       json("/api/v1/ingestions", { method: "POST", body: JSON.stringify({ mode }) }, role),
     documents: (role) => json("/api/v1/documents", {}, role),
-    uploadDocument: (role, file) =>
-      json(
-        "/api/v1/documents",
-        {
-          method: "POST",
-          body: file,
-          // The file's name is a header, never part of the address: a server's access log
-          // writes every address it is asked for. Percent-encoded, as a header is ASCII.
-          headers: {
-            "Content-Type": "application/pdf",
-            "X-FRIIS-Document-Name": encodeURIComponent(file.name),
-          },
-        },
-        role,
-      ),
+    uploadDocument: (role, file) => json("/api/v1/documents", aPdf(file), role),
+    checkDocument: (role, file) => json("/api/v1/documents?check=true", aPdf(file), role),
     readDocument: (role, docId) => json(`/api/v1/documents/${encodeURIComponent(docId)}`, {}, role),
     async documentFile(role, docId) {
       const path = `/api/v1/documents/${encodeURIComponent(docId)}/file`;

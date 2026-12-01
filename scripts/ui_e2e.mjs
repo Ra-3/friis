@@ -15,9 +15,10 @@
 // It never confirms an ingestion run: a run writes the vectors wherever the service
 // keeps them, and that may be the Astra DB collection the live service reads.
 // For the same reason it uploads no document unless asked to: with FRIIS_E2E_UPLOAD=1,
-// against a service with FRIIS_UPLOADS=on, it uploads one small PDF, asks a question
-// the PDF answers, reads where the answer came from, removes the PDF again, and reads
-// both in the history. Ask for that only where the vectors are in memory.
+// against a service with FRIIS_UPLOADS=on, it chooses two small PDFs, reads what their
+// check says, ingests both together, asks a question one of them answers, reads where the
+// answer came from, removes both again, and reads it in the history. Ask for that only
+// where the vectors are in memory.
 // It also fails if any request the page made was refused or the page logged an error.
 // Each step prints PASS or FAIL and saves a screenshot; the exit code is 1 on a failure.
 // To look at one screen by hand instead, use the Playwright MCP server in .mcp.json.
@@ -235,12 +236,13 @@ check(`the way to the documents is named under the question box only where uploa
 await key("Escape", "Escape");
 await until(`!document.getElementById("question")`, "the closed question box");
 
-// 2f. One upload from its first byte to its removal, when asked for (FRIIS_E2E_UPLOAD=1).
+// 2f. Two uploads from their first byte to their removal, when asked for (FRIIS_E2E_UPLOAD=1).
 // It writes an upload's vectors wherever the service keeps them, and removes them again.
 // Run it against a service whose vectors are in memory: this script must stay safe to
 // run against one that reads the Astra DB collection the live service reads.
 if (process.env.FRIIS_E2E_UPLOAD === "1" && corpus.uploads === "on") {
   const NAME = "e2e-frontier-bond-policy.pdf";
+  const SECOND = "e2e-liquidity-risk-policy.pdf";
   const pdf = (pages) => {
     // A small real PDF, written by hand: a correct cross-reference table and only text.
     const objects = ["", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
@@ -288,20 +290,43 @@ if (process.env.FRIIS_E2E_UPLOAD === "1" && corpus.uploads === "on") {
       ],
     ]),
   );
+  const second = `${out}/${SECOND}`;
+  writeFileSync(
+    second,
+    pdf([
+      [
+        "Liquidity Risk Policy",
+        "",
+        "1. Liquidity buffer",
+        "Every portfolio keeps at least 6% of its value in cash or in assets sold within two days.",
+        "",
+        "2. Stress tests",
+        "The Risk Committee runs a liquidity stress test on every portfolio each quarter.",
+      ],
+    ]),
+  );
+  // Chosen together and checked: the page offers to ingest, and the service holds nothing.
   await go("/documents/");
-  await until(`!!document.querySelector("input[aria-label='A PDF to upload']")`, "the upload's file input");
+  await until(`!!document.querySelector("input[aria-label='PDFs to ingest']")`, "the file input");
   await send("DOM.enable");
   const { result: tree } = await send("DOM.getDocument", { depth: 0 });
-  const { result: found } = await send("DOM.querySelector", { nodeId: tree.root.nodeId, selector: "input[aria-label='A PDF to upload']" });
-  await send("DOM.setFileInputFiles", { files: [file], nodeId: found.nodeId });
-  await until(`/is stored as FRIIS-DOC-\\d{3}/.test(document.querySelector(".add .said")?.textContent ?? "") && !!document.querySelector(".uploads .upload")`, "the upload to be stored and listed", 60000);
-  const stored = await js(`({ said: document.querySelector(".add .said").textContent, mine: [...document.querySelectorAll(".uploads .upload")].map(li => li.textContent).join(" | ") })`);
-  const uploadedId = /FRIIS-DOC-\d{3}/.exec(stored.said)[0];
-  check("an uploaded PDF is read, stored and listed as the reader's own, and the page says who reads it", /1 page, \d+ passages\. Every question searches it from now on\./.test(stored.said) && stored.mine.includes(NAME) && /Shared with every question/.test(stored.mine) && /uploaded by you/.test(stored.mine), stored.said);
+  const { result: found } = await send("DOM.querySelector", { nodeId: tree.root.nodeId, selector: "input[aria-label='PDFs to ingest']" });
+  await send("DOM.setFileInputFiles", { files: [file, second], nodeId: found.nodeId });
+  const INGEST = `[...document.querySelectorAll(".batch__foot button")].find(b => /^Ingest/.test(b.textContent.trim()))`;
+  await until(`!!(${INGEST})`, "the button that ingests what passed", 60000);
+  const passed = await js(`({ status: document.querySelector(".batch__foot [role=status]").textContent, button: (${INGEST}).textContent.trim(), files: [...document.querySelectorAll(".batch__file")].map(li => li.textContent) })`);
+  const heldNow = await (await fetch(`${api}/api/v1/documents`, { headers: { "X-FRIIS-Role": "risk_manager" } })).json();
+  check("two PDFs chosen together are checked, the page asks whether to ingest them, and nothing is stored yet", passed.status === "2 files are ready to ingest." && passed.button === "Ingest 2 documents" && passed.files.length === 2 && passed.files.every((f) => /Ready/.test(f) && /1 page, \d+ passages\./.test(f)) && heldNow.documents.every((d) => !d.uploaded), JSON.stringify(passed).slice(0, 300));
+  await shot("ui-4e-checked", 1000);
+  await js(`(${INGEST}).click()`);
+  await until(`/documents are ingested\\./.test(document.querySelector(".batch__foot .said")?.textContent ?? "") && document.querySelectorAll(".uploads .upload").length === 2`, "both documents to be ingested and listed", 60000);
+  const stored = await js(`({ said: document.querySelector(".batch__foot .said").textContent, files: [...document.querySelectorAll(".batch__file")].map(li => li.textContent), mine: [...document.querySelectorAll(".uploads .upload")].map(li => li.textContent).join(" | ") })`);
+  const uploadedId = /FRIIS-DOC-\d{3}/.exec(stored.files.find((f) => f.includes(NAME)))[0];
+  check("both are ingested together and listed as the reader's own, and the page says who reads them", stored.said === "2 documents are ingested. Every question searches them from now on." && stored.files.every((f) => /Ingested/.test(f) && /FRIIS-DOC-\d{3}: 1 page/.test(f)) && stored.mine.includes(NAME) && stored.mine.includes(SECOND) && /Shared with every question/.test(stored.mine) && /uploaded by you/.test(stored.mine), stored.said);
   // What the document screener did (ADR-019). Offline the stand-in embedder measures nothing.
-  check("the page says what the screener did to the upload: how it measures against the shipped documents", /Not measured against the shipped documents|passages measured are close to the policy documents/.test(stored.said), stored.said);
-  await until(`/Added/.test(document.querySelector(".ledger__line")?.textContent ?? "")`, "the upload in the history");
-  const addedLine = await js(`document.querySelector(".ledger__line").textContent`);
+  check("the page says what the screener did to each: how it measures against the shipped documents", stored.files.every((f) => /Not measured against the shipped documents|passages measured are close to the policy documents/.test(f)), stored.files[0]);
+  await until(`[...document.querySelectorAll(".ledger__line")].filter(l => /Added/.test(l.textContent)).length === 2`, "both uploads in the history");
+  const addedLine = await js(`[...document.querySelectorAll(".ledger__line")].find(l => l.textContent.includes(${JSON.stringify(NAME)})).textContent`);
   check("the history has the PDF's name, the role that added it and its ID", addedLine.includes(NAME) && /by a portfolio manager/.test(addedLine) && addedLine.includes(uploadedId), addedLine);
   await shot("ui-4e-upload", 1100);
 
@@ -317,16 +342,17 @@ if (process.env.FRIIS_E2E_UPLOAD === "1" && corpus.uploads === "on") {
   check("the Sources tab names the uploaded document and says which search found the passage", source.includes(`Uploaded document: ${NAME}`) && /Found by the (vector|keyword) search/.test(source), source);
   await shot("ui-4f-upload-sources", 1100);
 
-  // Removed again, by its uploader, after the page asked: the corpus is the seven once more,
-  // and the history keeps the document's name.
+  // Removed again, both at once by their uploader, after the page asked: the corpus is the
+  // seven once more, and the history keeps the documents' names.
   await go("/documents/");
-  await until(`!!document.querySelector(".uploads button[aria-label^='Remove']")`, "the reader's own upload in the list");
-  await click(".uploads button[aria-label^='Remove']");
-  await until(`!!document.querySelector(".asks")`, "the question before a removal");
-  await js(`[...document.querySelectorAll(".asks button")].find(b => b.textContent.trim() === "Remove it")?.click()`);
-  await until(`/is removed\\./.test(document.querySelector(".documents .said")?.textContent ?? "") && !document.querySelector(".uploads") && /Removed/.test(document.querySelector(".ledger__line")?.textContent ?? "")`, "the upload to be removed", 30000);
-  const removedLine = await js(`document.querySelector(".ledger__line").textContent`);
-  check("a removed document's name stays in the history, and opens nothing", removedLine.includes(NAME) && removedLine.includes(uploadedId) && !(await js(`!!document.querySelector(".ledger__line button")`)), removedLine);
+  const ALL = `[...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Remove all my documents")`;
+  await until(`!!(${ALL})`, "the reader's own uploads in the list");
+  await js(`(${ALL}).click()`);
+  await until(`/Both of your documents/.test(document.querySelector(".asks")?.textContent ?? "")`, "the question before a removal");
+  await js(`[...document.querySelectorAll(".asks button")].find(b => b.textContent.trim() === "Remove them")?.click()`);
+  await until(`/2 documents are removed\\./.test(document.querySelector(".documents .said")?.textContent ?? "") && !document.querySelector(".uploads") && [...document.querySelectorAll(".ledger__line")].filter(l => /Removed/.test(l.textContent)).length === 2`, "both to be removed", 30000);
+  const removedLine = await js(`[...document.querySelectorAll(".ledger__line")].find(l => /Removed/.test(l.textContent) && l.textContent.includes(${JSON.stringify(NAME)})).textContent`);
+  check("a removed document's name stays in the history, and opens nothing", removedLine.includes(NAME) && removedLine.includes(uploadedId) && !(await js(`[...document.querySelectorAll(".ledger__line")].some(l => /Removed/.test(l.textContent) && l.querySelector("button"))`)), removedLine);
   await shot("ui-4g-removed", 1100);
   const after = await (await fetch(`${api}/api/v1/documents`, { headers: { "X-FRIIS-Role": "risk_manager" } })).json();
   check("the uploader removes it again, and the corpus is the shipped documents once more", after.documents.every((d) => !d.uploaded) && after.documents.length === corpus.documents.filter((d) => !d.uploaded).length, `${after.documents.length} documents`);

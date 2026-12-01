@@ -1375,6 +1375,9 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
                 [r.text for r in evidence]
                 + [r.parent_text for r in evidence if r.parent_text]
                 + [row for r in evidence for row in r.rows]
+                # A clause is quoted beside the title it stands under. In an upload that may
+                # be the file's name, or a heading on the page before (F138).
+                + [r.section_title for r in evidence]
                 + findings.numbers
                 + [json.dumps(p.params) for p in state.get("provenance", [])]
                 + [json.dumps(c) for c in conflicts]
@@ -1554,6 +1557,9 @@ def build_graph(deps: GraphDeps, plan_only: bool = False) -> CompiledStateGraph:
                         "question": state["question"],
                         "thread_id": state.get("thread_id"),
                         "user_role": state["role"],
+                        # Who asked, once they have logged in: a visitor is shown the
+                        # tickets of their own questions and no other (ADR-021).
+                        "user_id": state.get("reader"),
                         "request_id": state["request_id"],
                         "route": route,
                         "use_case": state["case"],

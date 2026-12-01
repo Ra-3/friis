@@ -103,6 +103,15 @@ def trace_labels(
     known += [tag for tag in tags or [] if tag not in known]
 
 
+def trace_private() -> None:
+    """Keep the current request's text here (ADR-021): what is read and written in it is
+    sent to no trace store, whatever FRIIS_TRACE_CONTENT says. Its steps, their times and
+    what they decided are sent as before. Outside a trace it does nothing."""
+    root = _root_span.get()
+    if root is not None:
+        root.labels["private"] = True
+
+
 def trace_scores(**scores: float) -> None:
     """Grade the current trace with numbers a dashboard can chart (A8's confidence,
     whether the answer was verified, whether it went to a person)."""

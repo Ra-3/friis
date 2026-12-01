@@ -24,7 +24,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from friis.llm.client import LLMClient
-from friis.retrieval.screening import UNNAMED, UploadRefused, screen
+from friis.retrieval.screening import UNNAMED, Screened, Screening, UploadRefused, screen
 from friis.retrieval.search import HybridRetriever
 from friis.retrieval.upload_reader import (
     CODES,
@@ -45,6 +45,8 @@ log = logging.getLogger("friis.uploads")
 READER = [sys.executable, "-m", "friis.retrieval.upload_reader"]
 WALL_S = 30.0  # the clock the parent holds the child to
 _reading = False  # one upload is read at a time, so uploads cannot starve the questions
+WAIT_S = 90.0  # how long an upload waits for its turn: five people with five files each
+LOOK_S = 0.1  # how often it looks whether its turn has come
 # A passage's ID after its document's: ":p3", ":p3b:clause:12", ":p3:row:1". The page is
 # the reader's own count, and the word says which kind of passage it is.
 _PASSAGE_ID = re.compile(r":(p([1-9][0-9]?)[b-z]?)(?::(clause|row):[1-9][0-9]{0,2})?")
@@ -57,12 +59,22 @@ def _bare_environment() -> dict[str, str]:
     return {"PATH": os.environ.get("PATH", ""), "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
 
 
+async def _turn() -> None:
+    """Wait until no other upload is being read. Between the last look and the caller's own
+    mark nothing is awaited, so two cannot take one turn."""
+    clock = asyncio.get_running_loop().time
+    until = clock() + WAIT_S
+    while _reading:
+        if clock() >= until:
+            raise Unreadable("busy", "Another upload is being read. Try again in a moment.")
+        await asyncio.sleep(LOOK_S)
+
+
 async def read_in_child(data: bytes) -> Reading:
     """The passages of an uploaded PDF, read by a child process. Raises Unreadable: for
     the reader's own refusals, and for a child that took too long, died or said nonsense."""
     global _reading  # noqa: PLW0603 - one flag, on the one event loop
-    if _reading:
-        raise Unreadable("busy", "Another upload is being read. Try again in a moment.")
+    await _turn()
     _reading = True
     try:
         child = await asyncio.create_subprocess_exec(
@@ -140,6 +152,9 @@ def _held_to_the_limits(reply: dict[str, Any]) -> Reading:
 
 NAME_CHARS = 120
 LAST_NUMBER = 999  # FRIIS-DOC-999: the last an upload can be given (migration 0009)
+# An upload that loses its number to another that ended at the same moment is stored again
+# with the next one, so many times: nothing of it has to be read or embedded again.
+TRIES = 3
 CHANGES = 100  # how many lines of the history are told at once; the newest first
 
 
@@ -163,6 +178,15 @@ class Upload:
     screening: dict[str, Any]
 
 
+# What is held already, as the statement below counts it: read first, so a file there is no
+# room for is refused before it is read and embedded. What decides is still the statement.
+_HELD = """
+SELECT count(*) FILTER (WHERE uploaded_by = %(by)s) AS own, count(*) AS in_all,
+       count(*) FILTER (WHERE sha256 = %(sha256)s AND uploaded_by = %(by)s) AS same_own,
+       count(*) FILTER (WHERE sha256 = %(sha256)s AND shared) AS same_shared,
+       (SELECT last FROM upload_numbers) AS seen
+FROM uploaded_documents
+"""
 # One statement: the next number, the document, its passages and the audit row. The caps
 # and the check for the same file are part of it, and a refused upload uses no number
 # (upload_numbers is updated only when the document is stored). It always returns one
@@ -286,6 +310,14 @@ WITH doc AS (
 )
 SELECT * FROM doc
 """
+# The uploads nobody has shared, the oldest first, with how long each is still kept
+# (ADR-021). PostgreSQL's clock decides, as it wrote the time of the upload.
+_PRIVATE = """
+SELECT doc_id,
+       extract(epoch FROM uploaded_at + make_interval(hours => %(hours)s) - now())::float AS left_s
+FROM uploaded_documents WHERE NOT shared ORDER BY uploaded_at
+"""
+AUTOMATIC = "automatic"  # who removed it, in its line of the history and in the audit log
 # The history (ADR-020): what was added, shared and removed, and when the shipped documents
 # were last ingested. It is read from what is stored, so it is no second record to keep
 # true: an upload's life is its own row while it is here, and its one line afterwards. A
@@ -345,6 +377,120 @@ def _upload(row: dict[str, Any]) -> Upload:
     return Upload(**{name: row[name] for name in Upload.__dataclass_fields__})
 
 
+def _no_room(
+    held: dict[str, Any], *, each: int, in_all: int, private: bool
+) -> UploadRefused | None:
+    """Why what is held already leaves no room for this file; None when there is room."""
+    if held["same_own"]:
+        return _already_yours()
+    if held["same_shared"] and not private:
+        return _already_shared()
+    if held["own"] >= each:
+        return UploadRefused(
+            "too_many_yours",
+            f"You hold {held['own']} uploaded documents, which is the most one person may."
+            " Remove one first.",
+        )
+    if held["in_all"] >= in_all:
+        return UploadRefused(
+            "too_many",
+            f"The service holds {held['in_all']} uploaded documents, which is its limit.",
+        )
+    if held["seen"] >= LAST_NUMBER:
+        return UploadRefused(
+            "too_many", "FRIIS has given out every document number it has for uploads."
+        )
+    return None
+
+
+def _already_yours() -> UploadRefused:
+    return UploadRefused("already_yours", "You have already uploaded this file.")
+
+
+def _already_shared() -> UploadRefused:
+    return UploadRefused("already_shared", "This document is already in the corpus.")
+
+
+async def _read_and_screened(
+    data: bytes,
+    raw_name: str,
+    *,
+    by: str,
+    private: bool,
+    pool: AsyncConnectionPool,
+    retriever: HybridRetriever,
+    each: int,
+    in_all: int,
+    llm: LLMClient | None,
+    check: bool,
+) -> tuple[str, int, Screened]:
+    """The way into FRIIS that a check and an upload share: the file's hash, its pages, and
+    what the screener keeps of it. Nothing is written. Raises as `store_upload` says."""
+    if b"%PDF-" not in data[:1024]:
+        # Plainly no PDF: refused here, so no process is started for it.
+        raise Unreadable("not_a_pdf", "The file is not a PDF.")
+    digest = hashlib.sha256(data).hexdigest()
+    held = await _one(pool, _HELD, {"by": by, "sha256": digest})
+    if held is not None:  # always: counts are one row
+        refused = _no_room(held, each=each, in_all=in_all, private=private)
+        if refused is not None:
+            raise refused
+    reading = await read_in_child(data)
+    # A9 (ADR-019): orders taken out, personal data and keys masked, the text embedded
+    # as it will be stored, and the document measured against the shipped ones. It
+    # raises for a document that is not kept; nothing has been written by then.
+    screened = await screen(
+        file_name(raw_name),
+        reading.passages,
+        embedder=retriever.embedder,
+        store=retriever.store,
+        llm=llm,
+        check=check,
+    )
+    return digest, reading.pages, screened
+
+
+@dataclass(frozen=True)
+class Checked:
+    """What an upload of a file would keep of it."""
+
+    name: str
+    pages: int
+    passages: int
+    report: Screening
+
+
+async def check_upload(
+    data: bytes,
+    raw_name: str,
+    *,
+    by: str,
+    private: bool,
+    pool: AsyncConnectionPool,
+    retriever: HybridRetriever,
+    each: int,
+    in_all: int,
+    llm: LLMClient | None = None,
+) -> Checked:
+    """What `store_upload` would do with this file, and nothing stored (ADR-021). Raises
+    what it would raise. It reads the file and asks the screener, as an upload does, so a
+    file that passes is refused later only for what has changed since: another upload
+    took the last place, or the model judged a document between the two lines otherwise."""
+    _, pages, screened = await _read_and_screened(
+        data,
+        raw_name,
+        by=by,
+        private=private,
+        pool=pool,
+        retriever=retriever,
+        each=each,
+        in_all=in_all,
+        llm=llm,
+        check=True,
+    )
+    return Checked(screened.name[:NAME_CHARS], pages, len(screened.passages), screened.report)
+
+
 async def store_upload(
     data: bytes,
     raw_name: str,
@@ -364,16 +510,17 @@ async def store_upload(
     settle a document's subject. Raises Unreadable for a file FRIIS will not read,
     UploadRefused for one it will not keep, and VectorStoreUnavailable when the vectors
     cannot be measured or written, in which case nothing is kept."""
-    name = file_name(raw_name)
-    if b"%PDF-" not in data[:1024]:
-        # Plainly no PDF: refused here, so no process is started for it.
-        raise Unreadable("not_a_pdf", "The file is not a PDF.")
-    reading = await read_in_child(data)
-    # A9 (ADR-019): orders taken out, personal data and keys masked, the text embedded
-    # as it will be stored, and the document measured against the shipped ones. It
-    # raises for a document that is not kept; nothing has been written by then.
-    screened = await screen(
-        name, reading.passages, embedder=retriever.embedder, store=retriever.store, llm=llm
+    digest, pages, screened = await _read_and_screened(
+        data,
+        raw_name,
+        by=by,
+        private=private,
+        pool=pool,
+        retriever=retriever,
+        each=each,
+        in_all=in_all,
+        llm=llm,
+        check=False,
     )
     name = screened.name[:NAME_CHARS]  # a mask can be longer than what it stands for
     passages, vectors, report = screened.passages, screened.vectors, screened.report
@@ -381,14 +528,13 @@ async def store_upload(
     # it: it is its uploader's alone until a reviewer has read what is left and shares it.
     private = private or bool(report.withheld_pages)
 
-    digest = hashlib.sha256(data).hexdigest()
     values: dict[str, Any] = {
         "by": by,
         "role": role,
         "name": name,
         "sha256": digest,
         "version": f"upload-{digest[:12]}",
-        "pages": reading.pages,
+        "pages": pages,
         "chunks": len(passages),
         "shared": not private,
         "each": each,
@@ -402,40 +548,25 @@ async def store_upload(
         "parents": [p.parent for p in passages],
         "texts": [p.text for p in passages],
         "screening": Jsonb(report.as_json()),
-        "withheld": len(reading.passages) - len(passages),
+        "withheld": screened.taken_out,
         "masked": sum(report.masked.values()),
     }
-    already_yours = UploadRefused("already_yours", "You have already uploaded this file.")
-    already_shared = UploadRefused("already_shared", "This document is already in the corpus.")
-    try:
-        row = await _one(pool, _ADD, values)
-    except errors.UniqueViolation as taken:
-        # Two uploads of the same file at the same moment: the index decides.
-        own = taken.diag.constraint_name == "uploaded_documents_own_file_idx"
-        raise (already_yours if own else already_shared) from None
-    if row is None:  # never: the statement always returns its one row
-        raise UploadRefused("busy", "The upload was not stored. Try again in a moment.")
-    if row["doc_id"] is None:
-        if row["same_own"]:
-            raise already_yours
-        if row["same_shared"] and not private:
-            raise already_shared
-        if row["own"] >= each:
-            raise UploadRefused(
-                "too_many_yours",
-                f"You hold {row['own']} uploaded documents, which is the most one person may."
-                " Remove one first.",
-            )
-        if row["in_all"] >= in_all:
-            raise UploadRefused(
-                "too_many",
-                f"The service holds {row['in_all']} uploaded documents, which is its limit.",
-            )
-        if row["seen"] >= LAST_NUMBER:
-            raise UploadRefused(
-                "too_many", "FRIIS has given out every document number it has for uploads."
-            )
-        # There was room when this upload counted, and another was stored before it.
+    row: dict[str, Any] | None = None
+    for _ in range(TRIES):
+        try:
+            row = await _one(pool, _ADD, values)
+        except errors.UniqueViolation as taken:
+            # Two uploads of the same file at the same moment: the index decides.
+            own = taken.diag.constraint_name == "uploaded_documents_own_file_idx"
+            raise (_already_yours() if own else _already_shared()) from None
+        if row is None or row["doc_id"] is not None:
+            break
+        refused = _no_room(row, each=each, in_all=in_all, private=private)
+        if refused is not None:
+            raise refused
+        # There was room when this upload counted, and another was stored before it: it
+        # counts again.
+    if row is None or row["doc_id"] is None:
         raise UploadRefused(
             "busy", "Another upload was stored at the same moment. Try again in a moment."
         )
@@ -560,6 +691,37 @@ async def share_upload(
     except VectorStoreUnavailable:
         return _upload(row), False
     return _upload(row), True
+
+
+async def remove_expired(
+    pool: AsyncConnectionPool, retriever: HybridRetriever, hours: int
+) -> tuple[int, float | None]:
+    """Remove every upload that was not shared within its hours (ADR-021), each as a person
+    would: the vectors first, then the rows, with an audit row. Returns how many went, and
+    in how many seconds the next is due: None when no private upload is held. Raises
+    VectorStoreUnavailable when the vectors of one cannot be removed: it then stays whole,
+    and is due again the next time."""
+    async with pool.connection() as conn:
+        cur = await conn.cursor(row_factory=dict_row).execute(_PRIVATE, {"hours": hours})
+        held = list(await cur.fetchall())
+    due = [row["doc_id"] for row in held if row["left_s"] <= 0]
+    for doc_id in due:
+        await asyncio.to_thread(retriever.store.delete_document, doc_id)
+        await _one(
+            pool,
+            _REMOVE,
+            {
+                "doc_id": doc_id,
+                "any": True,
+                "by": AUTOMATIC,
+                "role": AUTOMATIC,
+                "request_id": AUTOMATIC,
+                "why": f"not shared within {hours} hours",
+                "was_added": True,
+            },
+        )
+    later = [float(row["left_s"]) for row in held if row["left_s"] > 0]
+    return len(due), min(later, default=None)
 
 
 async def remove_upload(

@@ -195,13 +195,13 @@ Paths in this section are under `src/friis/`. Every module with code in it is li
 | File | Responsibility |
 | --- | --- |
 | `main.py` | The ASGI entry point: the `app` Uvicorn serves |
-| `app.py` | `create_app` joins settings, stores, the graph, middleware, error handlers and routers. `lifespan` opens the pool, warms the search index and purges old turns. `finish_openapi` documents the headers and error shapes every response has |
+| `app.py` | `create_app` joins settings, stores, the graph, middleware, error handlers and routers. `lifespan` opens the pool, warms the search index and purges old turns, and runs `remove_old_uploads` while uploads are on: an upload nobody shared within a day is removed, and the database is asked only when one is due. `finish_openapi` documents the headers and error shapes every response has |
 | `middleware.py` | `RequestContextMiddleware`: a request ID, the root span, the response time, `Cache-Control: no-store`, and the fail-closed 500. It also decides whether a request becomes a Langfuse trace |
-| `deps.py` | FastAPI dependencies. `get_caller` says who is asking in each login mode; `require_reviewer` refuses a non-reviewer; `get_query_service` builds the service from what `app.state` holds |
+| `deps.py` | FastAPI dependencies. `get_caller` says who is asking in each login mode; `require_reviewer` refuses a non-reviewer; `visitor_only` says whose tickets, conversations and requests a visitor is kept to (ADR-021); `get_query_service` builds the service from what `app.state` holds |
 | `errors.py` | Every error as an RFC 9457 problem with the request ID (`problem`, `server_error`, `register_error_handlers`). `NamedProblem` gives a problem a `type` the page can recognise |
 | `examples.py` | The example requests and responses Swagger shows |
 | `routers/queries.py` | `create_query`, `preview_plan`, `stream_query`: a question as JSON, the plan before a run, and the run as a stream |
-| `routers/threads.py` | `get_thread`: a conversation's turns |
+| `routers/threads.py` | `get_thread`: a conversation's turns, where `may_read` says the caller may read it |
 | `routers/escalations.py` | `list_escalations`, `get_escalation`, `decide_escalation`: the sign-off queue |
 | `routers/tools.py` | The three deterministic tools over HTTP: risk tier, limit check, approval route |
 | `routers/policy.py` | The limits and the triggers E1 to E9, each with its source clause |
@@ -210,7 +210,7 @@ Paths in this section are under `src/friis/`. Every module with code in it is li
 | `routers/ops.py` | What the Operations screen reads, and its live feed |
 | `routers/admin.py` | What the Admin screen reads: the configuration and what the database holds |
 | `routers/ingestions.py` | `start_ingestion`: read the PDFs again, as a preview or as a run |
-| `routers/documents.py` | The documents a question searches, and uploads (ADR-018, ADR-020): `list_documents`, `read_document`, `read_document_file` (the PDF of one that ships with FRIIS), `list_document_changes`, `upload_document`, `share_document`, `remove_document`. The three that change something answer 501 unless `FRIIS_UPLOADS=on` |
+| `routers/documents.py` | The documents a question searches, and uploads (ADR-018, ADR-020): `list_documents`, `read_document`, `read_document_file` (the PDF of one that ships with FRIIS), `list_document_changes`, `upload_document` (with `check=true`, what it would keep and nothing stored), `share_document`, `remove_document`. The three that change something answer 501 unless `FRIIS_UPLOADS=on` |
 | `routers/health.py` | `health`, `ready`, `metrics`, `version` |
 | `routers/planned.py` | The payments webhook, which answers 501: designed and not built |
 
@@ -259,7 +259,7 @@ Paths in this section are under `src/friis/`. Every module with code in it is li
 | `ingest.py` | `parse_document` reads one PDF with pdfplumber into `Chunk` objects, tables first. `read_signs` gives a character drawn in a font of signs the sign it draws (≤, →). `corpus_version` is a hash of the PDFs |
 | `ingestion.py` | `ingest`: the same pipeline as a reviewer starts it from the Admin screen, with a report of each stage |
 | `upload_reader.py` | Reads an uploaded PDF into passages (ADR-018), in a process of its own. `read_pdf` takes text only and cites a passage by its page; `clean` removes the characters a screen does not draw; `Unreadable` says why a file is refused, with one of the codes in `CODES`; `main` is the child's entry point, which limits its own time and memory and may write no file |
-| `uploads.py` | An upload from its bytes to passages every search reads. `read_in_child` runs the reader as a child with no key in its environment, and `_held_to_the_limits` checks what the child sends back before anything is stored; `store_upload` reads the file, hands its passages to the document screener (`screening.screen`), and stores what comes back in one statement, with the screener's record; `share_upload` and `remove_upload` change who reads it; `documents_for` and `passages_of` list and read; `changes_for` tells what was added, shared and removed (ADR-020), read from what is stored and from the one line a removed document leaves |
+| `uploads.py` | An upload from its bytes to passages every search reads. `read_in_child` runs the reader as a child with no key in its environment, and `_held_to_the_limits` checks what the child sends back before anything is stored; `store_upload` reads the file, hands its passages to the document screener (`screening.screen`), and stores what comes back in one statement, with the screener's record; `check_upload` does the same and stores nothing (ADR-021); one file is read at a time and the others wait; `remove_expired` removes what nobody shared within its hours; `share_upload` and `remove_upload` change who reads it; `documents_for` and `passages_of` list and read; `changes_for` tells what was added, shared and removed (ADR-020), read from what is stored and from the one line a removed document leaves |
 | `screening.py` | The document screener, agent A9 (ADR-019): what an upload goes through before it is stored. `withhold_orders` takes out every passage that gives its reader an order; `corpus_relevance` counts the passages close to a shipped document's, and `settled` says what that count decides; `screen` is the agent's run, which also masks (`redact_text`), embeds, and asks GPT-5 Mini for a label where the count is undecided. `Screening` is the record kept with the document; `UploadRefused` is how an upload is turned away |
 | `shipped.py` | The policy documents that ship with FRIIS, as files (ADR-020): `shipped_files` finds each PDF by its document's ID. It names them on the Documents screen and is the only thing a file is served from |
 | `embeddings.py` | `OpenAIEmbedder` for the real model; `HashingEmbedder`, an offline stand-in of the same size |
@@ -303,9 +303,9 @@ Paths in this section are under `src/friis/`. Every module with code in it is li
 | --- | --- |
 | `access/__init__.py` | `PROTECTED_ROLE`: the one role these paths can give, a constant |
 | `access/links.py` | `sign` and `read`: the link an email carries, signed with HMAC-SHA256, for one account, for seven days. `BadLink`, `EndedLink` |
-| `access/store.py` | `AccessStore`: the seats and the requests (the table `access_requests`), in memory and in PostgreSQL, one statement per operation. A seat's number is unique and is never given back |
+| `access/store.py` | `AccessStore`: the seats and the requests (the table `access_requests`), in memory and in PostgreSQL, one statement per operation. A seat's number is unique and is never given back, and no more accounts are in than the cap (ADR-021) |
 | `access/mail.py` | `asked_message` and `seated_message`: the two emails, with every value from an account escaped. `Mailer`, and `ResendMailer`, the mail service's HTTPS API |
-| `access/desk.py` | `AccessDesk`: `asked` answers the Action, `notify` emails the owner once, `read` and `decide` serve the page. `key_matches` compares the Action's key in constant time |
+| `access/desk.py` | `AccessDesk`: `asked` answers the Action, `notify` emails the owner once, `read` and `decide` serve the page (`NoPlace` when as many visitors are in as may be). `key_matches` compares the Action's key in constant time |
 | `auth/__init__.py` | `Caller` (role, user, the manager a login is). `issue_token` and `read_token` for FRIIS's own login. `limit_of`: the limit on a portfolio manager |
 | `auth/auth0.py` | `Auth0Verifier.read`: signature, issuer, audience, expiry, and exactly one FRIIS role. `NoRole` says what the token carried |
 | `auth/users.py` | `UserRepository`: the `users` table, one statement per operation |
@@ -666,7 +666,7 @@ All 38 operations, read from `docs/openapi.json`. The probes are at the root; th
 | `GET /documents/{doc_id}` | `readDocument` | | `DocumentText`: one document's passages | Every role, for a document its questions search |
 | `GET /documents/{doc_id}/file` | `readDocumentFile` | | The PDF of a document that ships with FRIIS; 404 for an upload, whose file is never kept | Every role |
 | `GET /document-changes` | `listDocumentChanges` | | `DocumentChanges`: what was added, shared and removed, and when the shipped documents were last ingested | Every role, for what it may read |
-| `POST /documents` | `uploadDocument` | A PDF's bytes; its name in a header | `CorpusDocument`; 501 while uploads are off | Every role, a visitor in a protected view too |
+| `POST /documents` | `uploadDocument` | A PDF's bytes; its name in a header; `check` | `CorpusDocument`, or `DocumentCheck` with nothing stored; 501 while uploads are off | Every role, a visitor in a protected view too |
 | `POST /documents/{doc_id}/share` | `shareDocument` | | `SharedDocument`; 501 while uploads are off | Reviewers who may act |
 | `DELETE /documents/{doc_id}` | `removeDocument` | | `CorpusDocument`; 501 while uploads are off | The uploader; a reviewer who may act, any |
 | `GET /version` | `getVersion` | | Name, version, environment | Anyone |

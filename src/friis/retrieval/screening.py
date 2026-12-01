@@ -219,6 +219,7 @@ class Screened:
     passages: list[Passage]
     vectors: list[list[float]]
     report: Screening
+    taken_out: int = 0  # how many passages gave an order and were not kept
 
 
 def heading_of(name: str) -> str:
@@ -288,10 +289,14 @@ async def screen(
     embedder: Embedder,
     store: VectorStore,
     llm: LLMClient | None,
+    check: bool = False,
 ) -> Screened:
     """A9's run for one upload. Raises UploadRefused for a document that is not kept:
     nothing of it is left, it is about another subject, or nobody could say what it is
-    about. Raises VectorStoreUnavailable when the measure could not be made."""
+    about. Raises VectorStoreUnavailable when the measure could not be made.
+
+    `check`: nothing will be stored, so only the passages the measure reads are embedded,
+    and there is a vector for those alone. The same passages are measured either way."""
     with child_span("upload.screen", agent=AGENT) as span:
         with child_span("tool.withhold_orders", observation_type="tool") as tool:
             # In a thread, like the embedding: a large document's patterns take a few
@@ -310,6 +315,8 @@ async def screen(
         heading = heading_of(name)
         stored = [replace(p, title=p.title or heading) for p in masked_passages]
         texts = [_embedding_text(p.title or heading, p.text) for p in stored]
+        if check:
+            texts = _spread(texts, SAMPLE)
         with using(Usage()):  # the embedding's cost is this upload's, not a question's
             vectors = await asyncio.to_thread(embedder.embed, texts)
 
@@ -362,4 +369,4 @@ async def screen(
             "measured": found.measured,
             "related": found.related,
         }
-        return Screened(name, stored, vectors, report)
+        return Screened(name, stored, vectors, report, len(passages) - len(stored))

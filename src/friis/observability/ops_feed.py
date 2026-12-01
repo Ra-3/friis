@@ -231,13 +231,16 @@ class ObservedEscalations:
         )
         return ticket
 
-    async def get(self, ticket_id: str) -> EscalationTicket:
-        return await self._inner.get(ticket_id)
+    async def get(self, ticket_id: str, raised_by: str | None = None) -> EscalationTicket:
+        return await self._inner.get(ticket_id, raised_by)
 
     async def list_tickets(
-        self, status: TicketStatus | None = None, limit: int | None = None
+        self,
+        status: TicketStatus | None = None,
+        limit: int | None = None,
+        raised_by: str | None = None,
     ) -> list[EscalationTicket]:
-        return await self._inner.list_tickets(status, limit)
+        return await self._inner.list_tickets(status, limit, raised_by)
 
     async def decide(self, ticket_id: str, decision: Decision) -> EscalationTicket:
         ticket = await self._inner.decide(ticket_id, decision)

@@ -28,6 +28,16 @@ FRIIS is at a public address since Nov 27 (tracker Task 56, open item A7), check
 - **The way back across a migration:** `deploy/undo-0008-0011.sql`, and the runbook says when an older image alone is not enough.
 - **SLO 4 measured with uploads on**, twice, beside the live site (F133): 2.950 s and 2.431 s on a single route (3 s), 2.618 s and 2.559 s multi-agent (6 s).
 
+**Dec 1, not deployed** (ADR-021; review log F134 to F139):
+
+- **Fixed:** an upload whose file name holds a number, or whose page begins under a numbered heading of the page before, could send a good answer to a person (F138).
+- **One visitor sees nothing of another's:** conversations and tickets are their own, and Operations does not say who asked. Until now a visitor could read another's conversation and the tickets that quote a private upload.
+- **Every upload is its uploader's alone** until a reviewer shares it, one of the four roles' as well, and one that nobody shares is removed by itself after a day. "Remove all my documents" removes them at once.
+- **Up to five PDFs together:** chosen, checked with nothing stored, then ingested with one button (`?check=true` on the upload call). A person holds five, uploads wait their turn, and a file there is no room for is refused before it is read.
+- **At most five visitors** are in at once, however each got in (`FRIIS_VISITORS_MAX`).
+- **What a visitor asks is never sent to Langfuse,** whatever `FRIIS_TRACE_CONTENT` says.
+- No migration, and no new operation (38).
+
 **On the live site since Nov 30, not switched on** (built on Nov 28; ADR-016; review log F121 to F123):
 
 - **Open seats and approval by email**, behind `FRIIS_ACCESS_APPROVAL=email`: the first five Google logins get in by themselves, and for every later account the owner gets an email with Approve and Deny. Three operations (`askAccess`, `readAccessRequest`, `decideAccessRequest`), migration 0008, and a page outside the login, `/access/`.

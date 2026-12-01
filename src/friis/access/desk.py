@@ -34,6 +34,14 @@ class NoSuchRequest(LookupError):
     """A link FRIIS signed, for an account FRIIS has no row of."""
 
 
+class NoPlace(Exception):
+    """Nobody more can be let in: `most` accounts are in already (ADR-021)."""
+
+    def __init__(self, most: int) -> None:
+        super().__init__(f"{most} visitors are in")
+        self.most = most
+
+
 @dataclass(frozen=True)
 class Answer:
     """What Auth0's Action is told about a login."""
@@ -73,6 +81,7 @@ class AccessDesk:
         public_url: str,
         owner_email: str,
         seats: int,
+        most: int,
         now: Callable[[], datetime] = _now,
     ) -> None:
         self._store = store
@@ -82,6 +91,7 @@ class AccessDesk:
         self._public_url = public_url
         self._owner_email = owner_email
         self._seats = seats
+        self._most = most
         self._now = now
 
     def key_matches(self, presented: str) -> bool:
@@ -105,7 +115,13 @@ class AccessDesk:
             # confirmed it, the account takes no seat and causes no email.
             return Answer("unconfirmed", None), None
         row = await self._store.ask(
-            subject, email, name, connection, seats=self._seats, may_seat=connection == GOOGLE
+            subject,
+            email,
+            name,
+            connection,
+            seats=self._seats,
+            may_seat=connection == GOOGLE,
+            most=self._most,
         )
         answer = Answer(row.state.value, PROTECTED_ROLE if row.admitted else None)
         waiting_to_tell = row.notified_at is None and row.state in (State.SEATED, State.ASKED)
@@ -156,10 +172,13 @@ class AccessDesk:
 
     async def decide(self, token: str, decision: Decision) -> View:
         """Approve or deny the one account a link names. Pressing the same button
-        twice changes nothing the second time."""
+        twice changes nothing the second time. Raises NoPlace for an approval while as
+        many visitors are in as may be."""
         row = await self._named_by(token)
         if decision not in CHOICES[row.state]:
             return self._view(row)  # already as asked: in, or refused
         wanted = State.APPROVED if decision == "approve" else State.DENIED
-        decided = await self._store.decide(row.subject, wanted)
+        decided = await self._store.decide(row.subject, wanted, most=self._most)
+        if decided is None and wanted is State.APPROVED:
+            raise NoPlace(self._most)
         return self._view(decided or row)

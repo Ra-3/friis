@@ -5,12 +5,18 @@ database, with the in-memory vector store and the offline embedder. A full role,
 visitor in a protected view and a reviewer each call it with a token of their own.
 """
 
+import asyncio
 import os
+import threading
+import time
 from collections.abc import Iterator
+from datetime import datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import quote
 
 import hypothesis
+import psycopg
 import pytest
 import schemathesis
 from fastapi.testclient import TestClient
@@ -19,6 +25,7 @@ from schemathesis.specs.openapi.checks import positive_data_acceptance
 from test_auth0 import ROLE_CLAIM, V1, bearer, verifier
 
 from friis.access import PROTECTED_ROLE
+from friis.api import app as app_module
 from friis.api.app import create_app
 from friis.api.routers import documents
 from friis.retrieval import uploads
@@ -80,6 +87,30 @@ def upload(
     return api.post(DOCS, content=data, headers=by | PDF | {documents.NAME_HEADER: quote(name)})
 
 
+def share(api: TestClient, doc_id: str = "FRIIS-DOC-101") -> None:
+    assert api.post(f"{DOCS}/{doc_id}/share", headers=REVIEWER).status_code == 200
+
+
+def check(
+    api: TestClient,
+    by: dict[str, str],
+    data: bytes = POLICY,
+    name: str = "Vendor Risk Policy.pdf",
+) -> Any:
+    """The same call as an upload, asked only what it would do."""
+    return api.post(
+        DOCS,
+        params={"check": "true"},
+        content=data,
+        headers=by | PDF | {documents.NAME_HEADER: quote(name)},
+    )
+
+
+def policy(n: int) -> bytes:
+    """Another small policy for each number."""
+    return pdf([[f"Policy {n}. Every team reviews its own suppliers each quarter."] * 6])
+
+
 def listed(api: TestClient, by: dict[str, str]) -> dict[str, dict[str, Any]]:
     found = api.get(DOCS, headers=by)
     assert found.status_code == 200
@@ -100,10 +131,17 @@ def test_off_by_default_nothing_can_be_uploaded_shared_or_removed(no_uploads: st
             d["shared"] and not d["uploaded"] and d["name"].endswith(".pdf")
             for d in found["documents"]
         )
-        assert found["limits"] == {"megabytes": 5, "pages": 40, "passages": 400, "each": 3}
+        assert found["limits"] == {
+            "megabytes": 5,
+            "pages": 40,
+            "passages": 400,
+            "each": 5,
+            "keep_hours": 24,
+        }
 
         for refused in (
             upload(off, MANAGER),
+            check(off, MANAGER),
             off.post(f"{DOCS}/FRIIS-DOC-101/share", headers=REVIEWER),
             off.delete(f"{DOCS}/FRIIS-DOC-101", headers=MANAGER),
         ):
@@ -120,10 +158,43 @@ def test_without_a_database_the_list_is_empty_and_uploads_cannot_be_switched_on(
         Settings(_env_file=None, uploads="on")
 
 
-# ---- A full role's upload ----------------------------------------------------------------------
+# ---- An upload, and who reads it ---------------------------------------------------------------
 
 
-def test_a_full_roles_upload_is_shared_at_once_and_every_caller_lists_it(api: TestClient):
+@pytest.mark.parametrize("by", [VISITOR, MANAGER, REVIEWER], ids=["visitor", "manager", "reviewer"])
+def test_an_upload_is_its_uploaders_alone_until_a_reviewer_shares_it(api: TestClient, by):
+    """ADR-021: one of the four roles' as well as a visitor's. A reviewer who may act reads
+    what waits, so for a reviewer's own upload the person kept out is anybody else."""
+    stored = upload(api, by).json()
+    assert (stored["shared"], stored["yours"]) == (False, True)
+    others = [who for who in (VISITOR, OTHER, MANAGER) if who is not by]
+    for other in others:
+        assert "FRIIS-DOC-101" not in listed(api, other)
+        assert api.get(f"{DOCS}/FRIIS-DOC-101", headers=other).status_code == 404
+    share(api)
+    assert all(listed(api, other)["FRIIS-DOC-101"]["shared"] for other in others)
+
+
+def test_with_login_off_nobody_is_known_so_an_upload_is_everybodys(no_uploads: str):
+    """Development's header mode: no upload can be somebody's, so none is private."""
+    settings = Settings(
+        _env_file=None,
+        ticket_store="postgres",
+        database_url=no_uploads,
+        fallback_database_url=None,
+        uploads="on",
+    )
+    with TestClient(create_app(settings)) as open_to_all:
+        stored = upload(open_to_all, {"X-FRIIS-Role": "cio"}).json()
+        assert (stored["shared"], stored["kept_until"]) == (True, None)
+        assert "FRIIS-DOC-101" in listed(open_to_all, {"X-FRIIS-Role": "portfolio_manager"})
+        # Nothing of it runs out, so what removes old uploads is not woken for it.
+        assert not open_to_all.app.state.upload_stored.is_set()  # type: ignore[attr-defined]
+
+
+def test_a_stored_upload_says_what_it_is_and_every_caller_lists_it_once_it_is_shared(
+    api: TestClient,
+):
     stored = upload(api, MANAGER)
     assert stored.status_code == 201 and stored.headers["Location"].endswith("/FRIIS-DOC-101")
     document = stored.json()
@@ -131,7 +202,7 @@ def test_a_full_roles_upload_is_shared_at_once_and_every_caller_lists_it(api: Te
     assert (document["name"], document["uploaded"], document["shared"], document["yours"]) == (
         "Vendor Risk Policy.pdf",
         True,
-        True,
+        False,
         True,
     )
     assert (document["pages"], document["passages"], document["uploaded_role"]) == (
@@ -148,6 +219,7 @@ def test_a_full_roles_upload_is_shared_at_once_and_every_caller_lists_it(api: Te
         "related": 0,
         "judged_by": "nobody",
     }
+    share(api)
     for other in (REVIEWER, VISITOR):
         theirs = listed(api, other)
         assert len(theirs) == 8 and theirs["FRIIS-DOC-101"]["yours"] is False
@@ -162,7 +234,7 @@ def test_a_full_roles_upload_is_shared_at_once_and_every_caller_lists_it(api: Te
 
 
 def test_an_answer_says_which_passage_came_from_an_upload_and_how_it_was_found(api: TestClient):
-    upload(api, MANAGER)
+    upload(api, VISITOR)
     answer = api.post(f"{V1}/queries", json={"question": QUESTION}, headers=VISITOR).json()
     from_upload = [c for c in answer["citations"] if c["doc"] == "FRIIS-DOC-101"]
     assert from_upload and all(
@@ -176,6 +248,49 @@ def test_an_answer_says_which_passage_came_from_an_upload_and_how_it_was_found(a
     # A shipped document's citation says how it was found too, and names no upload.
     shipped = [c for c in answer["citations"] if c["doc"] < "FRIIS-DOC-100"]
     assert all(not c["uploaded"] and c["title"] is None for c in shipped)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Vendor Risk Policy 8463.pdf", "8463_Vendor_Risk_Policy.pdf", "Vendor Risk Policy (8463).pdf"],
+)
+def test_a_number_in_a_files_name_does_not_send_its_answer_to_a_person(api: TestClient, name: str):
+    """A passage under no heading is titled by its file's name, and an answer quotes the
+    title beside the passage: the number in it is the document's, not the answer's (F138)."""
+    line = "A single vendor may hold at most 15% of the client records of the firm."
+    unheaded = pdf([[line] * 4])
+    upload(api, VISITOR, unheaded, name)
+    answer = api.post(f"{V1}/queries", json={"question": QUESTION}, headers=VISITOR).json()
+    assert f"FRIIS-DOC-101 §p1 ({name.removesuffix('.pdf')}): A single vendor" in answer["answer"]
+    assert answer["escalation"]["triggers"] == []
+
+
+def test_a_numbered_heading_that_runs_on_to_the_next_page_does_not_either(api: TestClient):
+    """What stands at the top of a page is titled by the heading before it, whose number is
+    on the page before (F138)."""
+    two_pages = pdf(
+        [
+            ["63. Yearly review", "Each team looks at its list in the first week of the year."],
+            ["A single vendor may hold at most 15% of the client records of the firm."] * 4,
+        ]
+    )
+    upload(api, VISITOR, two_pages, "Vendor Risk Policy.pdf")
+    answer = api.post(f"{V1}/queries", json={"question": QUESTION}, headers=VISITOR).json()
+    assert "FRIIS-DOC-101 §p2 (63. Yearly review): A single vendor" in answer["answer"]
+    assert answer["escalation"]["triggers"] == []
+
+
+def test_a_number_no_source_holds_still_sends_an_answer_to_a_person(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    """The check itself stays: a number the answer adds to what it quotes is refused."""
+    monkeypatch.setattr(
+        "friis.orchestration.compose._snippet", lambda text: f"{text} The limit is 77431%."
+    )
+    upload(api, VISITOR)
+    answer = api.post(f"{V1}/queries", json={"question": QUESTION}, headers=VISITOR).json()
+    assert "77431" not in answer["answer"]
+    assert answer["escalation"]["triggers"] == ["E9"]
 
 
 # ---- A visitor's upload --------------------------------------------------------------------------
@@ -350,6 +465,7 @@ def test_an_upload_waits_for_the_search_index_and_a_busy_reader_says_so(
     monkeypatch.setattr(lazy, "get", real)
 
     monkeypatch.setattr(uploads, "_reading", True)  # another upload is being read
+    monkeypatch.setattr(uploads, "WAIT_S", 0.0)
     busy = upload(api, MANAGER)
     assert busy.status_code == 503 and "Another upload is being read" in busy.json()["detail"]
     monkeypatch.setattr(uploads, "_reading", False)
@@ -384,6 +500,207 @@ def test_a_method_a_path_does_not_have_is_told_every_method_it_has(api: TestClie
     assert "DELETE" not in allowed(DOCS)
 
 
+# ---- Five together: checked first, then ingested (ADR-021) -------------------------------------
+
+
+def stored_rows(api: TestClient, sql: str) -> list[Any]:
+    with psycopg.connect(api.app.state.database.url) as conn:  # type: ignore[attr-defined]
+        return conn.execute(sql).fetchall()  # type: ignore[call-overload]
+
+
+def test_a_check_says_what_an_upload_would_keep_and_keeps_nothing(api: TestClient):
+    masked = pdf(
+        [
+            ["Vendor risk policy. Write to ana.lopez@example.com about a limit."] * 4,
+            [ORDER] * 3,
+        ]
+    )
+    assert api.portal is not None
+    store = api.portal.call(api.app.state.retriever.get).store  # type: ignore[attr-defined]
+    before = len(store)
+    found = check(api, VISITOR, masked, "Vendors.pdf")
+    assert found.status_code == 200 and "Location" not in found.headers
+    said = found.json()
+    assert (said["name"], said["pages"], said["passages"]) == ("Vendors.pdf", 2, 1)
+    assert said["screening"]["withheld_pages"] == [2]
+    assert said["screening"]["masked"]["email address"] >= 1
+    assert "ana.lopez" not in found.text and "Ignore" not in found.text
+
+    # Nothing of it is anywhere: no document, no passage, no vector, no number, no record.
+    assert len(listed(api, VISITOR)) == 7 and len(store) == before
+    for table in ("uploaded_documents", "removed_documents", "audit_log"):
+        assert stored_rows(api, f"SELECT 1 FROM {table}") == []  # noqa: S608 - a fixed name
+    assert stored_rows(api, "SELECT last FROM upload_numbers") == [(100,)]
+
+    # And it is what the upload then does.
+    stored = upload(api, VISITOR, masked, "Vendors.pdf").json()
+    assert (stored["doc_id"], stored["passages"], stored["screening"]) == (
+        "FRIIS-DOC-101",
+        said["passages"],
+        said["screening"],
+    )
+
+
+def test_a_check_refuses_what_an_upload_would_refuse_in_the_same_words(
+    api: TestClient, monkeypatch
+):
+    def same(data: bytes, name: str = "a.pdf") -> tuple[int, str]:
+        asked, sent = check(api, VISITOR, data, name), upload(api, VISITOR, data, name)
+        assert (asked.status_code, asked.json()["detail"]) == (
+            sent.status_code,
+            sent.json()["detail"],
+        )
+        return asked.status_code, asked.json()["detail"]
+
+    assert same(b"MZ this is a program")[0] == 422
+    assert same(pdf([[ORDER] * 4]))[0] == 422
+    assert same(pdf([[""]]))[0] == 422  # a page with no text: a scan
+    assert upload(api, VISITOR).status_code == 201
+    assert same(POLICY, "renamed.pdf")[0] == 409  # already this visitor's
+    for n in range(4):
+        assert upload(api, VISITOR, policy(n)).status_code == 201
+    status, full = same(policy(9))
+    assert status == 409 and "5 uploaded documents" in full and "Remove one first" in full
+    assert check(api, OTHER, policy(9)).status_code == 200  # another visitor has their own five
+
+    monkeypatch.setattr(documents, "MAX_BYTES", 300)
+    assert same(POLICY)[0] == 413
+
+
+def test_a_file_there_is_no_room_for_is_refused_before_it_is_read(api: TestClient, monkeypatch):
+    """So a person who holds five cannot make FRIIS read and embed a sixth."""
+    for n in range(5):
+        assert upload(api, VISITOR, policy(n)).status_code == 201
+
+    async def never(_data: bytes) -> Any:
+        raise AssertionError("the file was read")
+
+    monkeypatch.setattr(uploads, "read_in_child", never)
+    assert check(api, VISITOR, policy(9)).status_code == 409
+    assert upload(api, VISITOR, policy(9)).status_code == 409
+    assert upload(api, VISITOR, policy(0), "again.pdf").status_code == 409  # the same file
+
+
+def test_a_check_asks_for_no_more_than_it_needs_and_the_services_model_is_its_to_ask(
+    api: TestClient, monkeypatch
+):
+    seen: dict[str, Any] = {}
+
+    async def refuse(*_args: Any, **given: Any) -> None:
+        seen.update(given)
+        raise UploadRefused("off_subject", "another subject")
+
+    monkeypatch.setattr(documents, "check_upload", refuse)
+    refused = check(api, VISITOR)
+    assert (refused.status_code, refused.json()["detail"]) == (422, "another subject")
+    assert seen["llm"] is api.app.state.llm and seen["private"] is True  # type: ignore[attr-defined]
+
+
+def test_a_check_that_cannot_measure_the_document_says_so(api: TestClient, monkeypatch):
+    async def down(*_args: Any, **_given: Any) -> None:
+        raise VectorStoreUnavailable("Astra DB did not answer: Timeout")
+
+    monkeypatch.setattr(documents, "check_upload", down)
+    lost = check(api, VISITOR)
+    assert lost.status_code == 503 and "could not be checked" in lost.json()["detail"]
+
+
+def test_an_upload_waits_for_the_one_before_it(api: TestClient, monkeypatch):
+    """Two people who ingest at the same moment are both served, one after the other."""
+    monkeypatch.setattr(uploads, "_reading", True)
+    threading.Timer(0.6, lambda: monkeypatch.setattr(uploads, "_reading", False)).start()
+    started = time.monotonic()
+    assert upload(api, VISITOR).status_code == 201
+    assert time.monotonic() - started >= 0.5
+
+
+# ---- An upload that is not shared is kept for a while (ADR-021) ---------------------------------
+
+
+def test_a_private_upload_says_until_when_it_is_kept(no_uploads: str):
+    with TestClient(app_for(no_uploads, uploads="on", uploads_keep_hours=6)) as api:
+        stored = upload(api, VISITOR).json()
+        assert api.app.state.upload_stored.is_set()  # type: ignore[attr-defined]  # its time runs
+        kept, came = (
+            datetime.fromisoformat(stored[when]) for when in ("kept_until", "uploaded_at")
+        )
+        assert kept - came == timedelta(hours=6)
+        assert listed(api, VISITOR)["FRIIS-DOC-101"]["kept_until"] == stored["kept_until"]
+        assert listed(api, VISITOR)["FRIIS-DOC-001"]["kept_until"] is None  # ships with FRIIS
+        share(api)  # shared: it is part of what FRIIS knows, until somebody removes it
+        assert listed(api, VISITOR)["FRIIS-DOC-101"]["kept_until"] is None
+
+
+def test_where_uploads_are_kept_for_good_none_has_a_time_and_none_is_removed(no_uploads: str):
+    for_good = app_for(no_uploads, uploads="on", uploads_keep_hours=0)
+    with TestClient(for_good) as api:
+        assert upload(api, VISITOR).json()["kept_until"] is None
+        assert for_good.state.old_uploads is None  # nothing runs that would remove one
+    with TestClient(app_for(no_uploads)) as off:
+        assert off.app.state.old_uploads is None  # type: ignore[attr-defined]
+
+
+def test_the_service_removes_a_private_upload_whose_time_is_up(no_uploads: str):
+    """At a start, and while it runs: it looks again when the next one is due."""
+    with TestClient(app_for(no_uploads, uploads="on")) as api:
+        assert upload(api, VISITOR).status_code == 201
+        assert upload(api, VISITOR, policy(1), "shared.pdf").status_code == 201
+        share(api, "FRIIS-DOC-102")
+        stored_rows(api, "UPDATE uploaded_documents SET uploaded_at = now() - interval '25 hours'"
+                    " RETURNING doc_id")  # fmt: skip
+    with TestClient(app_for(no_uploads, uploads="on")) as later:
+        for _ in range(100):
+            if "FRIIS-DOC-101" not in listed(later, VISITOR):
+                break
+            time.sleep(0.05)
+        here = listed(later, VISITOR)
+        assert "FRIIS-DOC-101" not in here and here["FRIIS-DOC-102"]["shared"]
+        assert ("removed", "Vendor Risk Policy.pdf", "automatic") in told(later, VISITOR)
+
+
+@pytest.mark.anyio
+async def test_the_service_asks_the_database_only_when_a_private_upload_is_due(monkeypatch):
+    """Neon pauses a database nobody asks (review log F103): with nothing private held the
+    service waits for an upload, and with one held it waits until that one is due."""
+    looks: list[str] = []
+    naps: list[float] = []
+    answers: list[Any] = [(0, None), (0, 500.0), VectorStoreUnavailable("down"), (1, None)]
+
+    async def look(*_args: Any) -> Any:
+        looks.append("look")
+        answer = answers[len(looks) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def nap(seconds: float) -> None:
+        naps.append(seconds)
+        await asyncio.sleep(0)
+
+    async def built() -> Any:
+        return object()
+
+    monkeypatch.setattr(app_module, "remove_expired", look)
+    state = SimpleNamespace(
+        settings=SimpleNamespace(uploads_keep_hours=24),
+        db_pool=None,
+        retriever=SimpleNamespace(get=built),
+        upload_stored=asyncio.Event(),
+    )
+    running = asyncio.create_task(app_module.remove_old_uploads(state, nap))  # type: ignore[arg-type]
+    await asyncio.sleep(0.05)
+    assert (looks, naps) == (["look"], [])  # nothing is held: it waits, and asks nobody
+    state.upload_stored.set()  # somebody uploads
+    for _ in range(50):
+        await asyncio.sleep(0.01)
+    # A day until the first is due; then 500 s; the store that did not answer is asked
+    # again after a while; then nothing is held, and it waits for the next upload.
+    assert naps[0] == pytest.approx(24 * 3600, abs=5)
+    assert naps[1] == pytest.approx(500, abs=5) and naps[2] == app_module.EXPIRY_RETRY_S
+    assert len(looks) == 4
+    running.cancel()
+
+
 # ---- The Documents screen: names, files and the history (ADR-020) ------------------------------
 
 CHANGES = f"{V1}/document-changes"
@@ -402,7 +719,7 @@ def told(api: TestClient, by: dict[str, str]) -> list[tuple[str, Any, Any]]:
 
 
 def test_the_list_names_each_pdf_and_says_when_it_was_last_ingested(api: TestClient):
-    stored = upload(api, MANAGER).json()
+    stored = upload(api, VISITOR).json()
     listed_ = listed(api, VISITOR)
     # The seven are named by the PDFs that ship with FRIIS, and they all have a time.
     files = {path.name for path in DOCUMENTS_DIR.glob("*.pdf")}
@@ -510,7 +827,8 @@ def test_the_history_is_told_while_uploads_are_off(no_uploads: str):
     with TestClient(app_for(no_uploads, uploads="on")) as on:
         assert upload(on, MANAGER).status_code == 201
     with TestClient(app_for(no_uploads)) as off:
-        assert told(off, VISITOR) == [("added", "Vendor Risk Policy.pdf", "portfolio_manager")]
+        assert told(off, MANAGER) == [("added", "Vendor Risk Policy.pdf", "portfolio_manager")]
+        assert told(off, VISITOR) == []  # and it is as private as it was
 
 
 # ---- The calls, fuzzed from the contract with uploads switched on -------------------------------

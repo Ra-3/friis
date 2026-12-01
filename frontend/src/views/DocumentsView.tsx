@@ -218,6 +218,11 @@ function Upload({
           {whenOf(document.ingested_at) ?? "at a time that was not recorded"}
           {who && `, uploaded by ${who}`}.
         </p>
+        {document.kept_until && (
+          <p className="quiet">
+            Removed by itself on {whenOf(document.kept_until)}, unless a reviewer shares it.
+          </p>
+        )}
         {document.screening && <p className="quiet">{screeningSaid(document.screening).join(" ")}</p>}
         {asked && (
           <p className="asks">
@@ -351,6 +356,7 @@ export function DocumentsView({ api, role }: { api: Api; role: Role }) {
   const [again, setAgain] = useState(0); // read both again: after an upload, a share, a removal
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<Ask | null>(null);
+  const [askingAll, setAskingAll] = useState(false); // remove every document of the reader's
   const [said, setSaid] = useState<{ kind: "ok" | "problem"; text: string } | null>(null);
   const [opened, setOpened] = useState<CorpusDocument | null>(null);
   const close = useCallback(() => setOpened(null), []);
@@ -405,10 +411,33 @@ export function DocumentsView({ api, role }: { api: Api; role: Role }) {
     }
   }
 
+  /** Every document of the reader's own, one after another: one that stays is named. */
+  async function removeAll(own: CorpusDocument[]) {
+    let removed = 0;
+    const stayed: string[] = [];
+    setAskingAll(false);
+    setBusy(true);
+    setSaid(null);
+    for (const document of own) {
+      try {
+        await api.removeDocument(role, document.doc_id);
+        removed += 1;
+      } catch (caught) {
+        stayed.push(`${titleOf(document)} is not: ${why(caught)}`);
+      }
+    }
+    const gone = `${counted(removed, "document")} ${removed === 1 ? "is" : "are"} removed.`;
+    setSaid({ kind: stayed.length > 0 ? "problem" : "ok", text: [gone, ...stayed].join(" ") });
+    setBusy(false);
+    setAgain((count) => count + 1);
+  }
+
   const documents = list?.documents ?? [];
   const policies = documents.filter((document) => !document.uploaded);
   const uploads = documents.filter((document) => document.uploaded);
   const waiting = uploads.filter((document) => !document.shared).length;
+  const own = uploads.filter((document) => document.yours);
+  const mayRemoveAll = list?.uploads === "on" && own.length > 1;
 
   return (
     <div className="view view--wide">
@@ -445,11 +474,38 @@ export function DocumentsView({ api, role }: { api: Api; role: Role }) {
                 <header className="documents__head">
                   <h2>Uploaded documents</h2>
                   <p className="quiet">
-                    An upload by one of the four roles is searched by every question at once. A
-                    visitor&apos;s, and one a passage was taken out of, is its uploader&apos;s alone until a
-                    reviewer shares it.
+                    An upload is its uploader&apos;s alone until a reviewer shares it: nobody else&apos;s
+                    questions read it, and nobody else sees its name. Where nobody logs in, every
+                    question reads it at once.
                     {waiting > 0 && ` ${waiting} ${waiting === 1 ? "waits" : "wait"} for a reviewer.`}
                   </p>
+                  {mayRemoveAll && !askingAll && (
+                    <p>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        disabled={busy}
+                        onClick={() => setAskingAll(true)}
+                      >
+                        <Icon name="close" size={14} />
+                        <span>Remove all my documents</span>
+                      </button>
+                    </p>
+                  )}
+                  {mayRemoveAll && askingAll && (
+                    <p className="asks">
+                      <span>
+                        {own.length === 2 ? "Both" : `All ${own.length}`} of your documents are removed for
+                        good, with their passages and vectors. Their names stay in the history.
+                      </span>
+                      <button type="button" className="button button--plain" onClick={() => void removeAll(own)}>
+                        Remove them
+                      </button>
+                      <button type="button" className="button button--plain" onClick={() => setAskingAll(false)}>
+                        Keep them
+                      </button>
+                    </p>
+                  )}
                 </header>
                 {said && <Said said={said} />}
                 {uploads.length === 0 ? (

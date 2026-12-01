@@ -84,6 +84,80 @@
   border-top: 1px solid var(--line);
 }
 
+/* The files that were chosen, each with how its check or its ingestion stands. */
+.batch {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.batch__file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 14px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.batch__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 28px;
+}
+
+/* The turning circle is white for a button's colour; on a pale badge it takes the words'. */
+.batch__head .badge .spinner {
+  width: 11px;
+  height: 11px;
+  border-color: color-mix(in oklab, currentColor 28%, transparent);
+  border-top-color: currentColor;
+}
+
+/* What was found takes the row's whole width, under the file's name. */
+.batch__says {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 2px 10px;
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+
+.batch__file--refused .batch__says {
+  color: var(--bad);
+}
+
+/* Where the list stands, and the button that ingests what passed. */
+.batch__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin-top: 12px;
+  font-size: 13.5px;
+}
+
+.batch__foot > div {
+  display: grid;
+  flex: 1 1 320px;
+  gap: 3px;
+}
+
+.add .batch__foot .said {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 /* ---- The lists, and the history beside them ---------------------------------------------- */
 
 .documents {
@@ -108,6 +182,11 @@
 
 .documents__head h2 {
   font-size: 16px;
+}
+
+/* Its icon stands under the words above it, not a button's padding to their right. */
+.documents__head .icon-button {
+  margin-left: -8px;
 }
 
 .documents__head p {

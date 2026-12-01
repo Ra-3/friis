@@ -9,7 +9,7 @@ Langfuse from the start, the trace of a question, how the code sends it, what FR
 3. **A trace reads in LangGraph's and LangChain's words:** it opens on the run of the graph (`LangGraph`), then each step by its agent (`A2 classify`), each model call (`ChatModel …`), each tool and each search. A call that leaves the process ends with the service it went to (`· Azure OpenAI`, `· Astra DB`, `· PostgreSQL`), so which agent called which API is read off the tree.
 4. **A trace is found by its request ID.** The `X-Request-ID` a user sees is the seed of the Langfuse trace ID.
 5. **Each model call is a generation**, with the model snapshot, the tokens and the cost in dollars, and it is linked to its prompt version in Langfuse's prompt management, where every FRIIS prompt is published under the same name and number.
-6. **Text is sent only with `FRIIS_TRACE_CONTENT=1`.** Without it, Langfuse gets step names, timings, decisions, tokens and cost.
+6. **Text is sent only with `FRIIS_TRACE_CONTENT=1`,** and never for a visitor in a protected view, whatever the switch says ([ADR-021](adr/ADR-021-visitors-kept-apart-documents-ingested-together.md)). Without it, Langfuse gets step names, timings, decisions, tokens and cost.
 7. **Langfuse is never on the critical path.** If its keys are wrong or the service is down, FRIIS logs it once and answers as usual.
 8. **Langfuse holds more of FRIIS than its traces:** every prompt version, the four specialists as skills, a definition for every score, a dashboard, and a queue for a person who reads the answers. One command makes them from FRIIS's own definitions (section 8).
 
