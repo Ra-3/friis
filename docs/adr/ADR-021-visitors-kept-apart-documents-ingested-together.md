@@ -1,7 +1,7 @@
 # ADR-021: Visitors kept apart, and documents ingested together
 
 - Date: Dec 1, 2026
-- Status: Implemented on Dec 1 at the owner's decision D31. Checked on the laptop: in tests; with the real models, as one visitor in a browser and as two visitors and a reviewer over HTTP; and by the browser check with two uploads. Not deployed. Not seen by any check: a real Google login, two visitors on the live site, an upload's writes to Astra DB (open items A16 and A17), and a private upload that was removed because its day was over on a running service (the tests move the clock in the database)
+- Status: Implemented on Dec 1 at the owner's decision D31. Checked on the laptop: in tests; with the real models, as one visitor in a browser and as two visitors and a reviewer over HTTP; and by the browser check with two uploads. **On the live site since Dec 1** (revision `friis--0000013`, image `friis:1454484-202612011113`), with approval by email still off ([log](../../eval/reports/sprint9-2026-12-01/azure-image-only-deploy-2026-12-01.log)). Not seen by any check: a real Google login, two visitors on the live site, an upload's writes to Astra DB (open items A16 and A17), and a private upload that was removed because its day was over on a running service (the tests move the clock in the database)
 - Related: ADR-016 (open seats and the protected view, which this changes in two places), ADR-018 (uploaded documents, which this changes in four), ADR-019 (the document screener), ADR-020 (the Documents screen), ADR-012 (nothing cached), FR-13 and FR-14 (ingestion and retrieval)
 
 ## Context

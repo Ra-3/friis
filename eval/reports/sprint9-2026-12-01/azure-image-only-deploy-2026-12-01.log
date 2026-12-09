@@ -1,0 +1,21 @@
+# The live site, after the code of Dec 1 was put there (commit 1454484), read back without a login
+
+At the owner's word ("commit push and deploy"). Command: deploy/azure/deploy.py --image-only --build local
+Image:    friisf7c6a19f51.azurecr.io/friis:1454484-202612011113 (digest sha256:a7784c063ebd2002783ae375a0eb19d266066e12e74c26c2b6390cf6a5d7d2b2)
+Revision: friis--0000013, healthy, the only one that is active, 100% of the traffic
+Before:   friis--0000012, image friis:8111a04-202611301622 (the way back, with no undo: there is no migration between the two)
+
+Settings and secrets: the same names and values as before (an unset value reads back as null before and as an empty text after); scale, resources and ingress the same.
+Migrations at start: applied: nothing (up to date)
+GET  /ready                        200  ready: database primary Neon (friis), search index ready (astra-db), tracing langfuse
+GET  /api/v1/auth/config           200  mode auth0, approval dashboard
+POST /api/v1/queries               401  with no token
+POST /api/v1/queries               401  with the development header
+GET  /api/v1/documents             401  with no token
+POST /api/v1/documents?check=true  401  with no token
+POST /api/v1/access-requests       501  approval by email is off
+GET  /openapi.json                 38 operations; uploadDocument has `check`, and DocumentCheck is in the contract
+GET  /documents/                   its scripts hold "Choose PDFs", "PDFs to ingest", "Remove all my documents" and the sentence of F139
+The container's log since its start: 36 lines, no warning and no error. No line says that an old upload was removed, so none was: the live database held no upload older than a day that nobody had shared.
+
+Not read back, because it needs a login: the Documents screen as a person sees it, an upload, a question. Approval by email is still off (open item A16), and no upload has been written to Astra DB from there that this log knows of (A17).

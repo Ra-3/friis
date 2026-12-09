@@ -28,7 +28,7 @@ FRIIS is at a public address since Nov 27 (tracker Task 56, open item A7), check
 - **The way back across a migration:** `deploy/undo-0008-0011.sql`, and the runbook says when an older image alone is not enough.
 - **SLO 4 measured with uploads on**, twice, beside the live site (F133): 2.950 s and 2.431 s on a single route (3 s), 2.618 s and 2.559 s multi-agent (6 s).
 
-**Dec 1, not deployed** (ADR-021; review log F134 to F139):
+**On the live site since Dec 1, its open seats not switched on** (ADR-021; review log F134 to F139):
 
 - **Fixed:** an upload whose file name holds a number, or whose page begins under a numbered heading of the page before, could send a good answer to a person (F138).
 - **One visitor sees nothing of another's:** conversations and tickets are their own, and Operations does not say who asked. Until now a visitor could read another's conversation and the tickets that quote a private upload.
