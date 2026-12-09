@@ -5,7 +5,7 @@
 # environment (ADR-005). Build:  docker build -t friis-api .
 
 # ---- build: resolve and install the locked dependencies ---------------------------------
-FROM python:3.12-slim AS build
+FROM python:3.13-slim AS build
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.7 /uv /usr/local/bin/uv
 
@@ -23,7 +23,7 @@ COPY src ./src
 RUN uv sync --frozen --no-dev --extra observability
 
 # ---- run: the installed environment and the files the API reads, nothing else ------------
-FROM python:3.12-slim AS run
+FROM python:3.13-slim AS run
 
 # A user with no shell and no password: the API never runs as root.
 RUN groupadd --system --gid 10001 friis \
