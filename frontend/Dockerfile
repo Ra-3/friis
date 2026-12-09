@@ -13,7 +13,7 @@ COPY frontend ./
 RUN npm run build
 
 # nginx as a non-root user, listening on 8080.
-FROM nginxinc/nginx-unprivileged:1.29-alpine AS run
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS run
 COPY frontend/nginx/default.conf.template /etc/nginx/templates/default.conf.template
 # The static export: one folder of plain files, no Node.js at run time.
 COPY --from=build /repo/frontend/out /usr/share/nginx/html
