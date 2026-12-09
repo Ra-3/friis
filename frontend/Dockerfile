@@ -5,7 +5,7 @@
 # Turbopack) into static files; nginx serves them. Build from the repository root:
 #   docker build -f frontend/Dockerfile -t friis-web .
 
-FROM node:24-slim AS build
+FROM node:26-slim AS build
 WORKDIR /repo/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
