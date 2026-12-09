@@ -55,7 +55,7 @@ jobs:
         run: |
           printf '{\n  "apiUrl": "%s"\n}\n' "$FRIIS_API_URL" > frontend/out/config.json
           cat frontend/out/config.json
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: frontend/out
 
